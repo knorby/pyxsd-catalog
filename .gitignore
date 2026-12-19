@@ -1,0 +1,15 @@
+# --- OS junk ---
+.DS_Store
+Thumbs.db
+
+# --- Editors ---
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# --- Misc ---
+*.log
+*.bak
+.env*
