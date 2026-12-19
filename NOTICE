@@ -28,7 +28,8 @@ resource. These files are fetched separately and are not relicensed by this
 distribution. Preserve their upstream notices and terms:
 
 * bpmn.toml: OMG BPMN 2.0 schemas carry Object Management Group copyright
-  (Apache-2.0 mirror); the bpmn-moddle example documents are MIT.
+  (Apache-2.0 mirror); the bpmn-io bpmn-js and bpmn-js-examples example
+  documents are MIT.
 * citygml.toml: CityGML 2.0 and GML 3.1.1 carry Open Geospatial Consortium
   notices; the recursive schema closures also reference W3C documents and an
   OASIS xAL document under their respective notices.

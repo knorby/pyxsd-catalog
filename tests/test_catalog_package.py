@@ -13,6 +13,7 @@ import textwrap
 import tomllib
 import zipfile
 from email import message_from_bytes
+from importlib.util import find_spec
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -68,12 +69,38 @@ RESOURCES = {
 LICENSES = {"LICENSE", "NOTICE", "licenses/BSD-3-Clause.txt", "licenses/GPL-2.0.txt"}
 LICENSE_EXPRESSION = "Apache-2.0 AND BSD-3-Clause AND GPL-2.0-or-later"
 PACKAGE_CONTENT = {
+    "pyxsd_catalog/__init__.py",
+    "pyxsd_catalog/adapters/__init__.py",
+    "pyxsd_catalog/adapters/_cli.py",
+    "pyxsd_catalog/adapters/_cli_hook.py",
+    "pyxsd_catalog/adapters/_pdf.py",
+    "pyxsd_catalog/adapters/html5lib.py",
+    "pyxsd_catalog/adapters/pandoc.py",
+    "pyxsd_catalog/adapters/weasyprint.py",
+    "pyxsd_catalog/adapters/xhtml.py",
+    "pyxsd_catalog/adapters/xrechnung_reportlab.py",
+    "pyxsd_catalog/manifests/__init__.py",
+    "pyxsd_catalog/runners/__init__.py",
+    "pyxsd_catalog/runners/_protocol.py",
+    "pyxsd_catalog/runners/reportlab.py",
+    "pyxsd_catalog/runners/weasyprint.py",
     *(f"pyxsd_catalog/manifests/{name}.toml" for name in MANIFESTS),
     *(f"pyxsd_catalog/manifests/resources/{name}" for name in RESOURCES),
 }
 LOCAL_PATH = re.compile(
-    rb"(?:file://(?:/|localhost/)|/(?:Users|home|Volumes|private/var/folders)/|[A-Za-z]:\\Users\\)"
+    rb"(?:/(?:Users|home|Volumes|private/var/folders)/|[A-Za-z]:[\\/]Users[\\/])"
 )
+FILE_URI = re.compile(rb"file:[/][/](?:/|localhost/)")
+TEMPLATE_MARKERS = re.compile(rb"general-purpose\s+starter\s+template|repo[-]template", re.I)
+RENDERER_MODULES = ("html5lib", "reportlab", "weasyprint")
+
+
+def _assert_clean_content(name, data):
+    assert not LOCAL_PATH.search(data), f"{name}: machine-specific path"
+    assert not TEMPLATE_MARKERS.search(data), f"{name}: template text"
+    if not name.startswith("tests/"):
+        # Transport tests use synthetic file URIs to exercise local policy.
+        assert not FILE_URI.search(data), f"{name}: file URI"
 
 
 def test_project_metadata_and_ruff():
@@ -141,7 +168,7 @@ def test_wheel_metadata_and_contents(distributions):
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         _assert_archive_is_clean(names)
-        assert names >= PACKAGE_CONTENT
+        assert {name for name in names if name.startswith("pyxsd_catalog/")} == PACKAGE_CONTENT
         assert {f"{info}/licenses/{path}" for path in LICENSES} <= names
         assert {name.split("/")[0] for name in names} == {"pyxsd_catalog", info}
         points = configparser.ConfigParser()
@@ -162,8 +189,8 @@ def test_wheel_metadata_and_contents(distributions):
             "reportlab<6,>=5; extra == 'xrechnung'",
             "weasyprint<71,>=70; extra == 'xrechnung'",
         }
-        assert not LOCAL_PATH.search(metadata_bytes)
-        assert b"general-purpose starter template" not in metadata_bytes
+        for name in names:
+            _assert_clean_content(name, archive.read(name))
         for name in PACKAGE_CONTENT:
             assert archive.read(name) == (ROOT / "src" / name).read_bytes()
         for name in LICENSES:
@@ -179,14 +206,16 @@ def test_sdist_contents(distributions):
             if member.isfile()
         }
         _assert_archive_is_clean(files)
-        assert {f"src/{name}" for name in PACKAGE_CONTENT} <= files.keys()
+        assert {name for name in files if name.startswith("src/pyxsd_catalog/")} == {
+            f"src/{name}" for name in PACKAGE_CONTENT
+        }
         assert files.keys() >= LICENSES
         assert {"README.md", "pyproject.toml", "tests/test_catalog_package.py"} <= files.keys()
         assert archive.extractfile(files["README.md"]).read().startswith(b"# pyxsd-catalog\n")
         for name in LICENSES | {f"src/{name}" for name in PACKAGE_CONTENT}:
             assert archive.extractfile(files[name]).read() == (ROOT / name).read_bytes()
-        for name in ("pyproject.toml", "PKG-INFO", "README.md"):
-            assert not LOCAL_PATH.search(archive.extractfile(files[name]).read())
+        for name, member in files.items():
+            _assert_clean_content(name, archive.extractfile(member).read())
 
 
 def _run(script: str) -> dict:
@@ -253,6 +282,9 @@ def test_discover_loads_official_records_and_sentinel():
     assert sentinel.entry_point == "pyxsd.pipeline.xslt:XsltProvider"
 
 
+@pytest.mark.skipif(
+    not all(map(find_spec, RENDERER_MODULES)), reason="requires the HTML and PDF provider extras"
+)
 def test_base_import_loads_no_renderer_and_probes_available():
     payload = _run(
         """
@@ -293,47 +325,70 @@ def test_base_import_loads_no_renderer_and_probes_available():
     assert reportlab["available"] is True and "render.xrechnung.pdf" in reportlab["capabilities"]
 
 
-def test_probes_unavailable_with_remediation_when_renderers_blocked():
-    payload = _run(
-        """
+@pytest.mark.skipif(not os.environ.get("PYXSD_WHEEL"), reason="requires an explicit core wheel")
+def test_installed_base_wheel_discovers_catalog_and_reports_missing_extras(distributions, tmp_path):
+    wheel, _ = distributions
+    core = Path(os.environ["PYXSD_WHEEL"]).resolve(strict=True)
+    assert core.suffix == ".whl" and core.is_file(), "PYXSD_WHEEL must name a core wheel"
+    venv = tmp_path / "base"
+
+    def run(*args):
+        completed = subprocess.run(
+            args, cwd=tmp_path, capture_output=True, text=True, timeout=120, check=False
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+
+    run("uv", "--no-config", "venv", "--python", sys.executable, str(venv))
+    python = str(venv / "bin" / "python")
+    run("uv", "--no-config", "pip", "install", "--python", python, str(core), str(wheel))
+    run(
+        python,
+        "-I",
+        "-c",
+        textwrap.dedent(
+            """
         import json
         import sys
+        from importlib.metadata import distribution
+        from importlib.util import find_spec
+        from pathlib import Path
 
-        class _Blocker:
-            def find_spec(self, fullname, path=None, target=None):
-                if fullname.split(".")[0] in {"reportlab", "weasyprint", "html5lib"}:
-                    raise ImportError(f"blocked: {fullname}")
-                return None
-
-        sys.meta_path.insert(0, _Blocker())
+        import pyxsd
+        import pyxsd_catalog
         from pyxsd.catalog import Catalog
         from pyxsd.providers import ProviderRegistry
 
+        for package in (pyxsd, pyxsd_catalog):
+            assert Path(package.__file__).resolve().is_relative_to(Path(sys.prefix))
+        optional = {"reportlab", "weasyprint", "html5lib"}
+        assert all(find_spec(name) is None for name in optional)
+        points = {}
+        for point in distribution("pyxsd-catalog").entry_points:
+            points.setdefault(point.group, {})[point.name] = point.value
+        assert points == json.loads(sys.argv[1])
+
         catalog = Catalog.discover()
+        assert "installed:pyxsd-catalog:official:core.toml" in catalog.sources
+        catalog.get("catalog:pyxsd.official/formula/xhtml-pdf@1")
+        assert not any(name.startswith("pyxsd_catalog.adapters") for name in sys.modules)
+        assert optional.isdisjoint(sys.modules)
+
         registry = ProviderRegistry(catalog=catalog)
-        probes = {}
-        for provider_id in (
-            "catalog:pyxsd.official/provider/html5lib@adapter-1",
-            "catalog:pyxsd.official/provider/weasyprint@adapter-1",
-            "catalog:pyxsd.official/provider/xrechnung-reportlab@adapter-1",
+        for provider, advice in (
+            ("html5lib", "pyxsd-catalog[html5lib]"),
+            ("weasyprint", "WeasyPrint and its native libraries"),
+            ("xrechnung-reportlab", "pyxsd-catalog[reportlab]"),
         ):
+            provider_id = f"catalog:pyxsd.official/provider/{provider}@adapter-1"
             probe = registry.probe(provider_id)
-            probes[provider_id] = {
-                "available": probe.available,
-                "remediation": probe.remediation.summary if probe.remediation else None,
-            }
-        print(json.dumps(probes))
+            assert not probe.available, provider_id
+            assert probe.remediation is not None, provider_id
+            assert advice in probe.remediation.summary, probe.remediation
+        assert optional.isdisjoint(sys.modules)
         """
+        ),
+        json.dumps(ENTRY_POINTS),
     )
-    html5lib = payload["catalog:pyxsd.official/provider/html5lib@adapter-1"]
-    weasy = payload["catalog:pyxsd.official/provider/weasyprint@adapter-1"]
-    reportlab = payload["catalog:pyxsd.official/provider/xrechnung-reportlab@adapter-1"]
-    assert html5lib["available"] is False
-    assert "pyxsd-catalog[html5lib]" in html5lib["remediation"]
-    assert weasy["available"] is False
-    assert "WeasyPrint" in weasy["remediation"]
-    assert reportlab["available"] is False
-    assert "pyxsd-catalog[reportlab]" in reportlab["remediation"]
 
 
 def test_package_import_does_not_load_optional_adapters():
@@ -357,6 +412,7 @@ def test_package_import_does_not_load_optional_adapters():
     assert payload["loaded"] == []
 
 
+@pytest.mark.skipif(find_spec("html5lib") is None, reason="requires the html5lib extra")
 def test_installed_html5lib_adapter_parses_html():
     from pyxsd.pipeline import AdapterContext, DocumentProvenance, Occurrence, SourceRef
     from pyxsd.xdm import as_xdm
