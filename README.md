@@ -182,14 +182,37 @@ requirement `catalog:pyxsd.official/requirement/html5lib-python@1` (Python
 extra `html5lib` on `pyxsd-catalog`, setup remediation naming
 `pyxsd-catalog[html5lib]`). Its provider entry point is
 `pyxsd_catalog.adapters.html5lib:provider` and its public adapter classes are
-`HtmlImportAdapter` and `Html5libProvider`; `HtmlImportAdapter` imports HTML
+`HtmlImportAdapter` and `Html5libProvider`. `HTML_FORMAT` describes the output;
+`HtmlImportReport` and `HtmlImportIssue` carry recovery evidence.
+`HtmlImportAdapter` (`import.html5.xdm`) imports HTML
 text into XHTML-namespaced XDM with parser-version, encoding, and located
 recovery evidence. The optional extra installs `html5lib>=1.1`; importing the
 catalog package, the adapter module, or either class never imports html5lib
 or renderers. Missing or broken html5lib yields an unavailable probe with
 remediation naming `pyxsd-catalog[html5lib]` and a `CapabilityUnavailable`
 error on import. Recovery never executes scripts, fetches subresources, or
-validates DTDs.
+validates DTDs. HTML elements use the XHTML namespace; SVG and MathML
+elements and XLink attributes retain their own namespaces.
+
+```python
+from pyxsd.pipeline import AdapterContext, DocumentProvenance, Occurrence, SourceRef
+from pyxsd.xdm import XdmAtomic
+from pyxsd_catalog.adapters.html5lib import HtmlImportAdapter
+
+origin = DocumentProvenance(SourceRef("page.html"))
+occurrence = Occurrence(
+    XdmAtomic.string("<!DOCTYPE html><p>Recovered <b>HTML"),
+    "select",
+    origin,
+    0,
+    None,
+    None,
+)
+html_outcome = HtmlImportAdapter().import_occurrence(occurrence, AdapterContext("import"))
+assert html_outcome.document.format.media_type == "text/html"
+assert html_outcome.document.tree.root_element.name == "{http://www.w3.org/1999/xhtml}html"
+assert html_outcome.native.issues
+```
 
 ```sh
 pyxsd catalog show catalog:pyxsd.official/provider/html5lib@adapter-1
@@ -207,11 +230,22 @@ requirement `catalog:pyxsd.official/requirement/pandoc@1` (non-Python
 executable `pandoc`, version `>=3`). The provider entry point is
 `pyxsd_catalog.adapters.pandoc:provider`; `PandocProvider`, `PandocLimits`,
 `PandocImportAdapter`, and `PandocExportAdapter` implement the capability.
+`PANDOC_AST_FORMAT` and `PANDOC_XML_AST_FORMAT` describe the JSON and XML
+intermediates respectively.
 The provider probes explicit absolute `paths["pandoc"]` or `pandoc` on `PATH`
 with bounded `--version`, `--list-input-formats`, and `--list-output-formats`
 commands, requires Pandoc 3 or later, and supports only explicit `cli`
 transport. Import produces a strict JSON Pandoc AST map; export requires a
-validated AST and an explicit text, XHTML, or binary target. Conversions use
+validated AST and an explicit output format.
+
+| Representation | Output |
+| --- | --- |
+| `xdm-sequence` or unspecified | One `xs:string` atomic decoded from UTF-8 |
+| `binary` | One `xs:base64Binary` atomic |
+| `xdm-document` | One parsed `XdmDocument`; XML fragments are rejected |
+
+`application/xhtml+xml` document targets require an `html` root in the XHTML namespace.
+Conversions use
 only `--sandbox`, `--from=...`, `--to=...`, `-o -`, and optional
 `--standalone`, with allowlisted `from`, `to`, `standalone`, `extensions`, and
 `limits` settings and bounded `PandocLimits` bytes and time. Filters, Lua,
@@ -221,6 +255,29 @@ ships no formula or transform of its own, and the catalog never installs
 tools or Python extras. The schema-backed Pandoc XML AST formula
 `catalog:pyxsd.official/formula/xhtml-docx@1` and its transforms are declared
 in `pandoc-xml.toml`; the private project below nests that implementation.
+
+| `PandocLimits` field | Default |
+| --- | --- |
+| `max_stdin_bytes` | 16 MiB (16,777,216 bytes) |
+| `max_stdout_bytes` | 64 MiB (67,108,864 bytes) |
+| `max_stderr_bytes` | 1 MiB (1,048,576 bytes) |
+| `max_time_seconds` | 30.0 seconds |
+
+To inspect the provider without running a conversion:
+
+```python
+from pyxsd.catalog import Catalog
+from pyxsd.providers import ProviderRegistry
+
+registry = ProviderRegistry(catalog=Catalog.discover())
+probe = registry.probe("catalog:pyxsd.official/provider/pandoc@adapter-1")
+if probe.available:
+    assert probe.capabilities == {"transform.pandoc"}
+    assert probe.observed_version
+else:
+    assert probe.remediation is not None
+    assert "Pandoc 3" in probe.remediation.summary
+```
 
 ```sh
 pyxsd catalog show catalog:pyxsd.official/provider/pandoc@adapter-1

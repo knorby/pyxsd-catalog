@@ -12,12 +12,16 @@ uv run --locked pre-commit install
 uv run --locked pre-commit run --all-files
 ```
 
-Build both distributions and run the installed-wheel and real-tool checks:
+Build the catalog wheel and install both candidates into a fresh environment
+with the real-tool extras:
 
 ```sh
 uv build
 export PYXSD_CATALOG_WHEEL="$PWD/dist/pyxsd_catalog-0.1.0-py3-none-any.whl"
-PYXSD_REQUIRE_PANDOC=1 uv run --locked --all-extras --with "$PYXSD_WHEEL[mcp,bundles]" pytest tests -q
+uv venv --python 3.13 "$TEST_ENV"
+uv pip install --python "$TEST_ENV/bin/python" "$PYXSD_WHEEL[mcp,bundles]" \
+  "$PYXSD_CATALOG_WHEEL[html5lib,xrechnung]" pytest pypdf
+PYXSD_REQUIRE_PANDOC=1 VIRTUAL_ENV="$TEST_ENV" uv run --no-project --active pytest tests -q -rs
 ```
 
 The full suite installs the catalog's optional HTML and PDF dependencies in
@@ -33,6 +37,35 @@ For a focused packaging run, use `tests/test_catalog_package.py` with the
 same candidate core. Run branch coverage on the affected tests and check
 100% statement and branch coverage on changed lines. Keep third-party
 resource bytes and notices intact; update pins when adding a new revision.
+
+### Cross-distribution integration
+
+Use the environment above, with `PYXSD_WHEEL`, `PYXSD_CATALOG_WHEEL`, and
+`PYXSD_REQUIRE_PANDOC=1` set. Set `TEST_ENV` to an absolute path for the fresh
+environment, and use its Python for the following commands.
+
+**Installed wheels, real Pandoc, and MCP** (from the catalog checkout):
+
+```sh
+python -m pytest -q -rs tests/integration tests/test_core_wheel_*.py \
+  tests/test_pandoc_integration.py
+python -m pytest -q -rs tests/test_pandoc_adapter.py::test_real_pandoc_round_trip
+```
+
+**Official example families** (from the core checkout, using the same
+installed wheels, plus `fastapi`, `httpx`, and `matplotlib`). The examples
+live in core. This command includes their official pin, cached asset, and
+rendering checks alongside family-local tests in the same files.
+Point `TMPDIR` at an existing scratch directory before fetching and testing.
+
+```sh
+for family in bpmn citygml musicxml opendrive xrechnung; do
+  python -m "examples.$family.download_sources" || exit
+done
+python -m pytest -q -rs tests/test_{bpmn,citygml,musicxml,opendrive,xrechnung}_examples.py \
+  tests/test_example_sources.py tests/test_xrechnung_server.py \
+  tests/catalog/test_xrechnung_example_sources.py
+```
 
 For design constraints and public import paths, see
 [Architecture](docs/architecture.md). For bundled and upstream terms, see

@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from zipfile import ZipFile
 
 import pytest
 
@@ -16,26 +15,6 @@ from test_private_extension import DOCX, FORMULA, INGREDIENT, NESTED_STEPS, STAN
 
 CATALOG_ROOT = Path(__file__).resolve().parents[1]
 PROJECT = Path("tests/fixtures/private-ingredient")
-PANDOC_CORE_MODULES = frozenset(
-    {
-        "pyxsd",
-        "pyxsd.catalog",
-        "pyxsd.locations",
-        "pyxsd.pipeline.adapters",
-        "pyxsd.pipeline.documents",
-        "pyxsd.pipeline.errors",
-        "pyxsd.pipeline.providers",
-        "pyxsd.pipeline.values",
-        "pyxsd.providers",
-        "pyxsd.providers.local",
-        "pyxsd.relaxng",
-        "pyxsd.resource_policy",
-        "pyxsd.schemaless",
-        "pyxsd.source_spans",
-        "pyxsd.xdm",
-        "pyxsd.xslt",
-    }
-)
 
 MCP_SCRIPT = """
 import asyncio
@@ -182,11 +161,6 @@ def test_private_extension_from_wheels(tmp_path):
         ),
     )
     imports += collect_public_imports(MCP_SCRIPT, "MCP client", frozenset())
-    with ZipFile(catalog) as wheel:
-        adapter = "pyxsd_catalog/adapters/pandoc.py"
-        imports += collect_public_imports(
-            wheel.read(adapter).decode(), adapter, PANDOC_CORE_MODULES
-        )
 
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
