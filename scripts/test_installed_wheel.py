@@ -1,0 +1,367 @@
+"""Run installed-wheel gates in fresh environments, or check production patch coverage."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASED_CORE = "pyxsd>=1.6,<2"
+PRODUCTION = "src/pyxsd_catalog/"
+RENDERERS = ("html5lib", "reportlab", "weasyprint")
+
+CROSS_FILES = (
+    "tests/integration/test_installed_wheel.py",
+    "tests/integration/test_pandoc_routes.py",
+    "tests/integration/test_pipeline_uvx_catalog.py",
+    "tests/test_core_wheel_private_extension.py",
+    "tests/test_core_wheel_xhtml.py",
+    "tests/test_pandoc_integration.py",
+    "tests/test_xrechnung_cli.py",
+)
+CROSS_NODES = (
+    "tests/test_pandoc_adapter.py::test_real_pandoc_round_trip",
+    "tests/test_pandoc_formulas.py::test_real_xhtml_docx_formula",
+    "tests/test_xrechnung_local_transports.py::test_real_reportlab_prepared_runner_route",
+    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_prepared_runner_route",
+)
+LAZY_TESTS = (
+    "tests/test_catalog_package.py::test_wheel_metadata_and_contents",
+    "tests/test_catalog_package.py::test_sdist_contents",
+    "tests/test_catalog_package.py::test_installed_base_wheel_discovers_catalog_and_reports_missing_extras",
+    "tests/integration/test_installed_wheel.py::test_installed_wheel_discovery_and_preflight",
+)
+CLEAN_WORKER_TESTS = (
+    "tests/integration/test_pipeline_uvx_catalog.py::test_uvx_base_catalog_backend_disabled_blocks_without_install",
+    "tests/integration/test_pipeline_uvx_catalog.py::test_uvx_base_catalog_trusted_local_refuses_external_route",
+)
+
+
+def core_wheel(work, env):
+    local = env.get("PYXSD_WHEEL")
+    url = env.get("PYXSD_WHEEL_URL")
+    expected = env.get("PYXSD_WHEEL_SHA256")
+    if not (local or url or expected):
+        subprocess.run(
+            [
+                "uv",
+                "--no-config",
+                "run",
+                "--no-project",
+                "--python",
+                sys.executable,
+                "--with",
+                "pip",
+                "python",
+                "-I",
+                "-m",
+                "pip",
+                "download",
+                "--only-binary=:all:",
+                "--no-deps",
+                "--dest",
+                str(work),
+                RELEASED_CORE,
+            ],
+            cwd=work,
+            env=env,
+            check=True,
+        )
+        (wheel,) = work.glob("pyxsd-*.whl")
+        return wheel
+    if bool(local) == bool(url):
+        raise ValueError("provide exactly one of PYXSD_WHEEL and PYXSD_WHEEL_URL")
+    if not expected:
+        raise ValueError("candidate wheels require PYXSD_WHEEL_SHA256")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+        raise ValueError("PYXSD_WHEEL_SHA256 must be 64 hexadecimal digits")
+    if local:
+        source = Path(local).resolve(strict=True)
+        name = source.name
+    else:
+        link = urlsplit(url)
+        if link.scheme != "https" or not link.hostname or link.username is not None:
+            raise ValueError("PYXSD_WHEEL_URL must be an HTTPS URL without credentials")
+        name = unquote(link.path.rsplit("/", 1)[-1])
+    if not re.fullmatch(r"pyxsd-[A-Za-z0-9_.+-]+\.whl", name):
+        raise ValueError("candidate must name a pyxsd wheel (.whl)")
+    target = work / name
+    if local:
+        shutil.copyfile(source, target)
+    else:
+        subprocess.run(
+            [
+                "curl",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--location",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "--max-time",
+                "120",
+                "--output",
+                str(target),
+                "--",
+                url,
+            ],
+            cwd=work,
+            env=env,
+            check=True,
+        )
+    with target.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if actual != expected.lower():
+        raise ValueError(f"core wheel SHA-256 mismatch: expected {expected}, got {actual}")
+    print(f"Verified {target.name} (SHA-256 {actual})", flush=True)
+    return target
+
+
+def pytest_gate(run, work, name, paths, options=()):
+    print(f"=== {name} ===", flush=True)
+    report = Path(name + ".xml")
+    run(
+        "-m",
+        "pytest",
+        "-q",
+        "-rs",
+        "-p",
+        "no:cacheprovider",
+        f"--junitxml={report}",
+        *options,
+        *(str(ROOT / path) for path in paths),
+    )
+    skips = [
+        f"{case.attrib['name']}: {skip.attrib.get('message', '')}"
+        for case in ElementTree.parse(work / report).iter("testcase")
+        for skip in case.findall("skipped")
+    ]
+    if skips:
+        raise ValueError(f"{name} requires every selected test to run:\n" + "\n".join(skips))
+
+
+def require_pandoc():
+    version = subprocess.check_output(["pandoc", "--version"], text=True).splitlines()[0]
+    match = re.fullmatch(r"pandoc (\d+)\.(\d+)(?:\.\d+)*", version)
+    if not match or tuple(map(int, match.groups())) < (3, 8):
+        raise ValueError(f"Pandoc >=3.8 is required (found {version})")
+    for option in ("--list-input-formats", "--list-output-formats"):
+        formats = subprocess.check_output(["pandoc", option], text=True).splitlines()
+        if "xml" not in formats:
+            raise ValueError(f"Pandoc must support XML ({option})")
+    print(version, flush=True)
+
+
+def run_gates(args, work):
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key
+        not in {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "COVERAGE_FILE", "COVERAGE_RCFILE"}
+    }
+    mode = args.mode
+    if mode != "core-only":
+        catalog = Path(env.get("PYXSD_CATALOG_WHEEL", "")).resolve()
+        if not catalog.is_file() or not re.fullmatch(
+            r"pyxsd_catalog-[A-Za-z0-9_.+-]+\.whl", catalog.name
+        ):
+            raise ValueError("PYXSD_CATALOG_WHEEL must name a catalog wheel (.whl)")
+        env["PYXSD_CATALOG_WHEEL"] = str(catalog)
+    core = core_wheel(work, env)
+    venv = work / "venv"
+    subprocess.run(
+        ["uv", "--no-config", "venv", "--python", sys.executable, str(venv)],
+        cwd=work,
+        env=env,
+        check=True,
+    )
+    python = venv / "bin/python"
+    if mode == "suite":
+        env["PATH"] = os.pathsep.join((str(python.parent), env["PATH"]))
+    else:
+        tools = work / "tools"
+        tools.mkdir()
+        # Relocated uvx console scripts use dirname and realpath in their shebang wrapper.
+        allowed = ("uv", "uvx", "dirname", "realpath") if mode == "clean-worker" else ("uv",)
+        for name in allowed:
+            executable = shutil.which(name)
+            if not executable:
+                raise ValueError(f"{mode} requires {name} on PATH")
+            (tools / name).symlink_to(Path(executable).resolve())
+        env["PATH"] = os.pathsep.join((str(python.parent), str(tools)))
+    env["PYXSD_WHEEL"] = str(core)
+    packages = [str(core)]
+    if mode != "core-only":
+        packages += [str(catalog), "pytest>=8.4", "pypdf>=6"]
+    if mode == "clean-worker":
+        packages[0] = f"{core}[mcp]"
+    if mode == "suite":
+        require_pandoc()
+        env["PYXSD_REQUIRE_PANDOC"] = "1"
+        packages = [
+            f"{core}[mcp,bundles]",
+            f"{catalog}[html5lib,reportlab,weasyprint,xrechnung]",
+            *packages[2:],
+            "pytest-cov>=7",
+            "pyyaml>=6",
+        ]
+    subprocess.run(
+        ["uv", "--no-config", "pip", "install", "--python", str(python), *packages],
+        cwd=work,
+        env=env,
+        check=True,
+    )
+
+    def run(*command):
+        subprocess.run([str(python), "-I", *command], cwd=work, env=env, check=True)
+
+    print(f"=== {mode}: installed core {core.name} ===", flush=True)
+    run(
+        "-c",
+        """
+import sys
+from shutil import which
+from importlib.util import find_spec
+from pathlib import Path
+
+for name in ("pyxsd", "pyxsd_catalog", "html5lib", "reportlab", "weasyprint"):
+    spec = find_spec(name)
+    if name in sys.argv[1:]:
+        assert spec and Path(spec.origin).resolve().is_relative_to(Path(sys.prefix)), (name, spec)
+    else:
+        assert spec is None, (name, spec)
+if "weasyprint" not in sys.argv[1:]:
+    assert not any(which(name) for name in ("pandoc", "weasyprint"))
+""",
+        *{
+            "core-only": ("pyxsd",),
+            "lazy-base": ("pyxsd", "pyxsd_catalog"),
+            "clean-worker": ("pyxsd", "pyxsd_catalog"),
+            "suite": ("pyxsd", "pyxsd_catalog", *RENDERERS),
+        }[mode],
+    )
+    if mode == "core-only":
+        run("-c", "from pyxsd.catalog import Catalog; assert not Catalog.discover().sources")
+    elif mode == "lazy-base":
+        pytest_gate(run, work, "lazy-base", LAZY_TESTS)
+    elif mode == "clean-worker":
+        pytest_gate(run, work, "cross-distribution-clean-worker", CLEAN_WORKER_TESTS)
+    else:
+        run(
+            "-c",
+            "import html5lib, reportlab, weasyprint; weasyprint.HTML(string='<p>CI</p>').write_pdf()",
+        )
+        cov = ("--cov", f"--cov-config={ROOT / 'pyproject.toml'}", "--cov-report=")
+        excluded = (
+            *(f"--ignore={ROOT / path}" for path in CROSS_FILES),
+            *(f"--deselect={path}" for path in CROSS_NODES),
+        )
+        pytest_gate(run, work, "catalog-only", ("tests",), (*cov, *excluded))
+        pytest_gate(
+            run, work, "cross-distribution", (*CROSS_FILES, *CROSS_NODES), (*cov, "--cov-append")
+        )
+        run(
+            "-m",
+            "coverage",
+            "json",
+            "--rcfile",
+            str(ROOT / "pyproject.toml"),
+            "-o",
+            str(args.coverage_json.resolve()),
+        )
+
+
+def patch_coverage(base, coverage_json):
+    report = json.loads(coverage_json.read_text(encoding="utf-8"))
+    if not report["meta"]["branch_coverage"]:
+        raise ValueError("patch coverage requires branch coverage data")
+    files = {}
+    for path, file_data in report["files"].items():
+        normalized = path.replace(os.sep, "/")
+        _, marker, relative = normalized.rpartition("pyxsd_catalog/")
+        if not marker or relative in files:
+            raise ValueError(f"expected one coverage entry per production file: {path}")
+        files[relative] = file_data
+    if not files:
+        raise ValueError("missing production coverage data")
+
+    def git_diff(*options, paths):
+        return subprocess.check_output(
+            [
+                "git",
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                *options,
+                base,
+                "--",
+                *paths,
+            ],
+            text=True,
+        )
+
+    changed = git_diff("--name-only", "-z", "--diff-filter=AM", paths=(PRODUCTION,))
+    misses = []
+    lines = branches = 0
+    for path in changed.rstrip("\0").split("\0"):
+        if not path.endswith(".py"):
+            continue
+        touched = set()
+        diff = git_diff("--unified=0", paths=(path,))
+        for start, size in re.findall(r"^@@ .* \+(\d+)(?:,(\d+))? @@", diff, re.MULTILINE):
+            touched.update(range(int(start), int(start) + int(size or "1")))
+        data = files.get(path.removeprefix(PRODUCTION))
+        if data is None:
+            misses.append(f"{path}: missing coverage data")
+            continue
+        statements = set(data["executed_lines"]) | set(data["missing_lines"])
+        lines += len(touched & statements)
+        lines_uncovered = touched.intersection(data["missing_lines"])
+        misses.extend(f"{path}:{line}: uncovered statement" for line in sorted(lines_uncovered))
+        executed = {tuple(arc) for arc in data["executed_branches"]}
+        missing = {tuple(arc) for arc in data["missing_branches"]}
+        branches += sum(start in touched or end in touched for start, end in executed | missing)
+        for start, end in sorted(missing):
+            if start in touched or end in touched:
+                misses.append(f"{path}:{start}: uncovered branch to {end}")
+    if misses:
+        raise ValueError("\n".join(misses))
+    print(
+        f"Production patch: {lines}/{lines} statements; {branches}/{branches} branch destinations covered"
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "mode", choices=("core-only", "lazy-base", "clean-worker", "suite", "patch")
+    )
+    parser.add_argument("--coverage-json", type=Path, default=Path("coverage.json"))
+    parser.add_argument("--base", default="HEAD^", help="base Git revision for the patch gate")
+    args = parser.parse_args()
+    try:
+        if args.mode == "patch":
+            patch_coverage(args.base, args.coverage_json)
+        else:
+            scratch = Path(tempfile.gettempdir()).resolve()
+            if any((directory / ".git").exists() for directory in (scratch, *scratch.parents)):
+                raise ValueError("temporary directory must be outside a checkout (check TMPDIR)")
+            with tempfile.TemporaryDirectory(prefix="catalog-wheel-", dir=scratch) as work:
+                run_gates(args, Path(work))
+    except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"{args.mode}: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

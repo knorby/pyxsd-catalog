@@ -1,0 +1,63 @@
+name: Catalog real-tool integration
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      core_wheel_url:
+        description: HTTPS URL to a prebuilt pyxsd wheel
+        type: string
+        required: true
+      core_wheel_sha256:
+        description: Expected SHA-256 digest of the candidate wheel
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  real-tools:
+    name: Installed html5lib, Pandoc, PDF, CLI, runner, and MCP / Python ${{ matrix.python }}
+    # The mandatory confined CLI cases need Darwin's sandbox-exec.
+    runs-on: macos-15
+    # Coverage on older interpreters adds substantial time to real invoice validation.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    env:
+      PYXSD_WHEEL_URL: ${{ inputs.core_wheel_url || vars.PYXSD_WHEEL_URL }}
+      PYXSD_WHEEL_SHA256: ${{ inputs.core_wheel_sha256 || vars.PYXSD_WHEEL_SHA256 }}
+      PYXSD_REQUIRE_PANDOC: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Provision real tools in the test runner
+        run: |
+          brew install pandoc pango
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+      - name: Build catalog wheel and sdist
+        run: uv build
+      - name: Catalog-only and cross-distribution suites (separate pytest reports)
+        shell: bash
+        run: |
+          wheel=(dist/pyxsd_catalog-*.whl)
+          PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite
+      - name: Require changed production statements and branch destinations
+        env:
+          PATCH_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="${PATCH_BASE:-HEAD^}"
+          if [[ "$base" = 0000000000000000000000000000000000000000 ]]; then
+            base=HEAD^
+          fi
+          python -I scripts/test_installed_wheel.py patch --base "$base"
