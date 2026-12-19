@@ -302,7 +302,10 @@ def test_base_import_loads_no_renderer_and_probes_available():
         )
         catalog = Catalog.discover()
         registry = ProviderRegistry(catalog=catalog)
+        optional = {"html5lib", "reportlab", "weasyprint"}
+        assert optional.isdisjoint(sys.modules)
         probes = {}
+        after = []
         for provider_id in (
             "catalog:pyxsd.official/provider/html5lib@adapter-1",
             "catalog:pyxsd.official/provider/weasyprint@adapter-1",
@@ -313,10 +316,16 @@ def test_base_import_loads_no_renderer_and_probes_available():
                 "available": probe.available,
                 "capabilities": sorted(probe.capabilities),
             }
-        print(json.dumps({"before": before, "probes": probes}))
+            after.append(sorted(optional.intersection(sys.modules)))
+        print(json.dumps({"before": before, "after": after, "probes": probes}))
         """
     )
     assert payload["before"] == [False, False, False]
+    assert payload["after"] == [
+        ["html5lib"],
+        ["html5lib", "weasyprint"],
+        ["html5lib", "reportlab", "weasyprint"],
+    ]
     html5lib = payload["probes"]["catalog:pyxsd.official/provider/html5lib@adapter-1"]
     weasy = payload["probes"]["catalog:pyxsd.official/provider/weasyprint@adapter-1"]
     reportlab = payload["probes"]["catalog:pyxsd.official/provider/xrechnung-reportlab@adapter-1"]

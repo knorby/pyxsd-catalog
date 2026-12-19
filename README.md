@@ -190,8 +190,8 @@ recovery evidence. The optional extra installs `html5lib>=1.1`; importing the
 catalog package, the adapter module, or either class never imports html5lib
 or renderers. Missing or broken html5lib yields an unavailable probe with
 remediation naming `pyxsd-catalog[html5lib]` and a `CapabilityUnavailable`
-error on import. Recovery never executes scripts, fetches subresources, or
-validates DTDs. HTML elements use the XHTML namespace; SVG and MathML
+error on import. During recovery, no script is executed. The adapter does
+not fetch subresources or validate DTDs. HTML elements use the XHTML namespace; SVG and MathML
 elements and XLink attributes retain their own namespaces.
 
 ```python
@@ -249,12 +249,18 @@ Conversions use
 only `--sandbox`, `--from=...`, `--to=...`, `-o -`, and optional
 `--standalone`, with allowlisted `from`, `to`, `standalone`, `extensions`, and
 `limits` settings and bounded `PandocLimits` bytes and time. Filters, Lua,
-templates, defaults, includes, resource paths, URLs, extra arguments, and PDF
+templates, defaults, includes, `extract-media`, resource paths, URLs, extra arguments, and PDF
 or `chunkedhtml` outputs are rejected before a process starts. This manifest
 ships no formula or transform of its own, and the catalog never installs
 tools or Python extras. The schema-backed Pandoc XML AST formula
-`catalog:pyxsd.official/formula/xhtml-docx@1` and its transforms are declared
-in `pandoc-xml.toml`; the private project below nests that implementation.
+`catalog:pyxsd.official/formula/xhtml-docx@1` chains
+`catalog:pyxsd.official/transform/xhtml-to-pandoc-ast@1` and
+`catalog:pyxsd.official/transform/pandoc-ast-to-docx@1`. The latter writes
+`catalog:pyxsd.official/format/docx@1` (`binary`, extension `docx`).
+The two steps use the packaged validation grammar, a derivative of
+`catalog:pyxsd.official/resource/pandoc-xml-rnc@3.8`. Both grammar records
+use `application/relax-ng-compact-syntax` and are licensed `GPL-2.0-or-later`.
+The private project below nests the formula's implementation.
 
 | `PandocLimits` field | Default |
 | --- | --- |

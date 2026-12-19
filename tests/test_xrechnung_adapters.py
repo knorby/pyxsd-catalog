@@ -6,6 +6,7 @@ Renderer fakes exercise lazy loading and runtime error handling.
 from __future__ import annotations
 
 import importlib
+import subprocess
 import sys
 from base64 import b64decode
 from dataclasses import replace
@@ -102,12 +103,40 @@ DASH = "\u2014"
 
 @pytest.fixture
 def adapters():
+    modules_before_import = set(sys.modules)
     return SimpleNamespace(
+        modules_before_import=modules_before_import,
         html5lib=importlib.import_module("pyxsd_catalog.adapters.html5lib"),
         reportlab=importlib.import_module("pyxsd_catalog.adapters.xrechnung_reportlab"),
         weasyprint=importlib.import_module("pyxsd_catalog.adapters.weasyprint"),
         xhtml=importlib.import_module("pyxsd_catalog.adapters.xhtml"),
     )
+
+
+def test_adapter_modules_import_without_optional_dependencies(tmp_path):
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            """
+from importlib import import_module
+import sys
+
+optional = {"html5lib", "reportlab", "weasyprint"}
+for name in ("html5lib", "xrechnung_reportlab", "weasyprint", "xhtml"):
+    adapter = import_module(f"pyxsd_catalog.adapters.{name}")
+    adapter.provider()
+    assert optional.isdisjoint(sys.modules), (name, optional.intersection(sys.modules))
+""",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
 def provider_context(provider_id: str) -> ProviderContext:
@@ -419,7 +448,6 @@ def general_compose(
 
 
 def test_composition_probe_and_package(adapters):
-    before = set(sys.modules)
     provider = adapters.xhtml.provider()
     probe = provider.probe(
         provider_context("catalog:pyxsd.official/provider/xhtml-resources@formula-1")
@@ -455,7 +483,8 @@ def test_composition_probe_and_package(adapters):
     assert css_member.origin == source
     assert source.sha256 == sha256(xhtml_member.read_bytes()).hexdigest()
     assert source.sha256 == xhtml_member.sha256
-    assert {"weasyprint", "reportlab"}.isdisjoint(sys.modules.keys() - before)
+    added_modules = sys.modules.keys() - adapters.modules_before_import
+    assert {"html5lib", "reportlab", "weasyprint"}.isdisjoint(added_modules)
 
 
 def test_legacy_invoice_package_contract_is_unchanged(adapters):

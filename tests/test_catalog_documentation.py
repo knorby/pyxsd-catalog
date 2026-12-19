@@ -1,8 +1,10 @@
 """Keep catalog-owned provider, resource, and recipe documentation accurate."""
 
+import tomllib
 from dataclasses import fields
 from importlib import import_module
 from importlib.metadata import distribution
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,25 @@ from pyxsd_catalog.adapters.pandoc import PandocLimits
 
 README = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
 NS = "catalog:pyxsd.official"
+ADAPTER_EXPORTS = {
+    "html5lib": {
+        "HTML_FORMAT",
+        "Html5libProvider",
+        "HtmlImportAdapter",
+        "HtmlImportIssue",
+        "HtmlImportReport",
+        "provider",
+    },
+    "pandoc": {
+        "PANDOC_AST_FORMAT",
+        "PANDOC_XML_AST_FORMAT",
+        "PandocExportAdapter",
+        "PandocImportAdapter",
+        "PandocLimits",
+        "PandocProvider",
+        "provider",
+    },
+}
 
 
 def test_readme_describes_the_official_families_and_provisioning():
@@ -24,6 +45,7 @@ def test_readme_describes_the_official_families_and_provisioning():
         "sources.toml",
         "no dependencies of its own",
         "never installed automatically",
+        "never installs",
         "html5lib>=1.1",
         "pyxsd-catalog[html5lib]",
         "Pandoc 3 or later",
@@ -48,6 +70,7 @@ def test_readme_names_installed_import_adapters_and_their_records(catalog):
         setup = catalog.get(f"{NS}/requirement/{requirement}")
         point = points[declared_provider.entry_point]
         adapter = import_module(point.module)
+        assert set(adapter.__all__) == ADAPTER_EXPORTS[provider]
         for token in (
             str(declared_provider.id),
             str(format_record.id),
@@ -62,16 +85,76 @@ def test_readme_names_installed_import_adapters_and_their_records(catalog):
             assert token in text, token
 
 
-def test_readme_names_the_schema_backed_pandoc_recipe(catalog):
-    for suffix in (
-        "format/pandoc-ast@2",
-        "requirement/pandoc-xml@1",
-        "resource/pandoc-xml-validation-rnc@1",
-        "formula/xhtml-docx@1",
-        "implementation/xhtml-docx-pandoc@1",
+@pytest.mark.parametrize("name", ["html5lib.toml", "pandoc.toml", "pandoc-xml.toml"])
+def test_readme_documents_the_installed_import_manifests(name, catalog):
+    manifest = tomllib.loads(files("pyxsd_catalog.manifests").joinpath(name).read_text("utf-8"))
+    assert manifest["catalog_version"] == 2
+    assert manifest["namespace"] == "pyxsd.official"
+    text = " ".join(README.split())
+    for section in (
+        "formats",
+        "providers",
+        "requirements",
+        "resources",
+        "transforms",
+        "formulas",
+        "implementations",
     ):
-        record = catalog.get(f"{NS}/{suffix}")
-        assert str(record.id) in README
+        for key, declaration in manifest.get(section, {}).items():
+            record = catalog.get(f"{NS}/{section[:-1]}/{key}@{declaration['revision']}")
+            tokens = [str(record.id)]
+            if section == "formats":
+                tokens.extend([record.media_type, record.representation, *record.extensions])
+            elif section == "providers":
+                tokens.extend([record.entry_point, record.distribution, *record.capabilities])
+            elif section == "requirements":
+                if "extra" in record.requires:
+                    tokens.append(record.requires["extra"])
+                if "executable" in record.requires:
+                    version = record.requires["version"].removeprefix(">=")
+                    tokens.extend([record.requires["executable"], f"Pandoc {version} or later"])
+            elif section == "resources":
+                tokens.extend([record.media_type, record.license])
+            for token in tokens:
+                assert token in text, (name, str(record.id), token)
+
+
+def test_readme_states_html_and_pandoc_boundaries():
+    html, pandoc = README.split("## HTML recovery", 1)[1].split(
+        "## Sandboxed Pandoc conversions", 1
+    )
+    html = " ".join(html.split())
+    pandoc = " ".join(pandoc.split("## Extend the catalog", 1)[0].split())
+    for phrase in ("no script is executed", "does not fetch subresources", "or validate DTDs"):
+        assert phrase in html
+    assert "all recovered elements" not in html.lower()
+    for phrase in (
+        "--sandbox",
+        "--from=",
+        "--to=",
+        "-o -",
+        "--standalone",
+        "--version",
+        "--list-input-formats",
+        "--list-output-formats",
+        "never installs",
+    ):
+        assert phrase in pandoc
+    rejection = pandoc.split("Filters, ", 1)[1].split(" are rejected before a process starts.", 1)[
+        0
+    ]
+    for phrase in (
+        "PDF",
+        "Lua",
+        "template",
+        "defaults",
+        "extract-media",
+        "resource path",
+        "URL",
+        "chunkedhtml",
+    ):
+        assert phrase in rejection
+    assert "string atomic for text, XHTML, or document targets" not in pandoc
 
 
 def test_readme_describes_import_and_export_shapes():

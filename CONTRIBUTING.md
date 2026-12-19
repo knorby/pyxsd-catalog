@@ -44,12 +44,22 @@ Use the environment above, with `PYXSD_WHEEL`, `PYXSD_CATALOG_WHEEL`, and
 `PYXSD_REQUIRE_PANDOC=1` set. Set `TEST_ENV` to an absolute path for the fresh
 environment, and use its Python for the following commands.
 
-**Installed wheels, real Pandoc, and MCP** (from the catalog checkout):
+**Installed wheels, real Pandoc, and MCP.** From the catalog checkout:
 
 ```sh
 python -m pytest -q -rs tests/integration tests/test_core_wheel_*.py \
   tests/test_pandoc_integration.py
 python -m pytest -q -rs tests/test_pandoc_adapter.py::test_real_pandoc_round_trip
+```
+
+From the core checkout, run these official-only MCP cases while their test
+files remain in core:
+
+```sh
+python -m pytest -q -rs \
+  tests/mcp/test_pipeline_tools.py::test_mcp_discovers_installed_catalog_without_uploaded_manifests \
+  tests/mcp/test_pipeline_tools.py::test_mcp_rejects_duplicate_catalog_id_across_sources \
+  tests/mcp/test_pipeline_uvx_catalog.py::test_worker_executor_environment_is_only_operator_provider_slices
 ```
 
 **Official example families** (from the core checkout, using the same
