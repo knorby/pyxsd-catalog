@@ -1,0 +1,45 @@
+pyxsd-catalog
+
+Catalog-owned code and content are licensed under the Apache License 2.0
+(LICENSE). This distribution includes work first published as part of pyxsd
+under the BSD 3-Clause License, Copyright (c) 2026 Kali Norby. The original
+notice and disclaimer are retained in licenses/BSD-3-Clause.txt.
+
+Bundled third-party material
+---------------------------
+
+src/pyxsd_catalog/manifests/resources/pandoc/pandoc-xml.rnc is the upstream
+Pandoc 3.8 XML grammar, Copyright (C) 2025- Massimiliano Farinella. The adjacent
+pandoc-xml-validation.rnc is a modified copy that excludes declared attributes
+from RELAX NG attribute wildcards. Both retain their original GNU GPL version 2
+or later notice. See licenses/GPL-2.0.txt for the full GPL version 2 text.
+The editable grammars are shipped in both the source distribution and wheel.
+
+The OASIS XML catalog mappings for CityGML, MusicXML, and UBL under
+src/pyxsd_catalog/manifests/resources/, and the XRechnung invoice stylesheet
+and CSS there, are catalog-owned Apache-2.0 files. Licensing of the XML
+sources they reference is separate.
+
+Referenced upstream material (not bundled)
+-----------------------------------------
+
+The manifest license fields identify the terms for each pinned upstream
+resource. These files are fetched separately and are not relicensed by this
+distribution. Preserve their upstream notices and terms:
+
+* bpmn.toml: OMG BPMN 2.0 schemas carry Object Management Group copyright
+  (Apache-2.0 mirror); the bpmn-moddle example documents are MIT.
+* citygml.toml: CityGML 2.0 and GML 3.1.1 carry Open Geospatial Consortium
+  notices; the recursive schema closures also reference W3C documents and an
+  OASIS xAL document under their respective notices.
+* musicxml.toml: the W3C MusicXML 4.0 schemas are recorded under the W3C
+  Community Final Specification Agreement (FSA).
+* opendrive.toml: ASAM e.V. schema copyright, with MPL-2.0 terms on the
+  qc-opendrive mirror; sample road files are MIT (CARLA) or MPL-2.0 (esmini).
+* ubl.toml: the UBL 2.3 archive carries the OASIS copyright notice; the
+  manifest records permission to redistribute it unmodified with that notice.
+* xrechnung.toml: the EN 16931 and KoSIT XRechnung validation artifacts and
+  KoSIT test suite are Apache-2.0 under their upstream notices.
+
+Provider dependencies and executables retain their own licenses. Their entry
+points and setup records do not distribute copies of those tools.

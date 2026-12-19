@@ -13,3 +13,17 @@ Thumbs.db
 *.log
 *.bak
 .env*
+
+# Python build and test outputs
+.venv/
+__pycache__/
+.cache/
+.coverage*
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Local agent notes and working documents
+AGENTS.local.md
+docs/superpowers/
