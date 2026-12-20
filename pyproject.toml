@@ -7,8 +7,8 @@ name = "pyxsd-catalog"
 version = "0.1.0"
 description = "Schema and resource collections, vocabulary operations, and declarative formulas for pyxsd."
 readme = "README.md"
-license = "Apache-2.0 AND BSD-3-Clause AND GPL-2.0-or-later"
-license-files = ["LICENSE", "NOTICE", "licenses/BSD-3-Clause.txt", "licenses/GPL-2.0.txt"]
+license = "Apache-2.0 AND GPL-2.0-or-later"
+license-files = ["LICENSE", "NOTICE", "licenses/GPL-2.0.txt"]
 authors = [{ name = "Kali Norby", email = "kali.norby@gmail.com" }]
 maintainers = [{ name = "Kali Norby", email = "kali.norby@gmail.com" }]
 requires-python = ">=3.11"

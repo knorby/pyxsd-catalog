@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import importlib.resources
 import sys
 from hashlib import sha256
 from types import SimpleNamespace
 from typing import cast
 
+from conftest import COMPONENT_ROOT, seed_components
 from pyxsd.catalog import (
     CatalogResourcePolicy,
     FetchMode,
@@ -154,6 +154,7 @@ def test_generalized_xhtml_records_are_installed_without_invoice_members(catalog
 
 def test_xrechnung_v2_composition_without_renderers(catalog, tmp_path):
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    seed_components(catalog, store)
     providers = ProviderRegistry(catalog=catalog, entry_points=lambda: [])
     providers.register(
         catalog.get(f"{NS}/provider/xhtml-resources@formula-1"), XhtmlResourcesProvider
@@ -178,11 +179,7 @@ def test_xrechnung_v2_composition_without_renderers(catalog, tmp_path):
         "invoice.xhtml",
         "styles/invoice.css",
     ]
-    css_bytes = (
-        importlib.resources.files("pyxsd_catalog.manifests")
-        .joinpath("resources/xrechnung/invoice.css")
-        .read_bytes()
-    )
+    css_bytes = (COMPONENT_ROOT / "xrechnung" / "invoice.css").read_bytes()
     assert inspection.resources.get("styles/invoice.css").read_bytes() == css_bytes
     assert "weasyprint" not in sys.modules
     assert "reportlab" not in sys.modules
@@ -190,6 +187,7 @@ def test_xrechnung_v2_composition_without_renderers(catalog, tmp_path):
 
 def test_legacy_invoice_composition_still_passes_package_inspection(catalog, tmp_path):
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    seed_components(catalog, store)
     providers = ProviderRegistry(catalog=catalog, entry_points=lambda: [])
     providers.register(
         catalog.get(f"{NS}/provider/xhtml-resources@formula-1"), XhtmlResourcesProvider

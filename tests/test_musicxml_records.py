@@ -7,6 +7,7 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
+from conftest import COMPONENT_ROOT, component_url, seed_components
 from pyxsd.catalog import (
     FormatRecord,
     ManifestReader,
@@ -83,12 +84,12 @@ def test_musicxml_manifest_publishes_archive_closure_and_rewrite_resources(catal
     mapped = catalog.get(cid("resource", "musicxml-oasis-catalog"))
     assert isinstance(mapped, ResourceRecord)
     assert mapped.revision == "1"
-    assert mapped.url is None
-    assert mapped.path == "resources/musicxml/catalog.xml"
+    assert mapped.url == component_url("musicxml/catalog.xml")
+    assert mapped.path is None
     assert mapped.sha256 == CATALOG_SHA
     assert mapped.media_type == "application/xml"
     assert mapped.license == "Apache-2.0"
-    data = (MANIFESTS / mapped.path).read_bytes()
+    data = (COMPONENT_ROOT / "musicxml" / "catalog.xml").read_bytes()
     assert len(data) == mapped.byte_size
     assert sha256(data).hexdigest() == mapped.sha256
 
@@ -148,7 +149,9 @@ def test_musicxml_schema_and_format_records(catalog):
 def test_musicxml_oasis_catalog_maps_absolute_urls_to_verified_resources(catalog, tmp_path):
     record = catalog.get(cid("resource", "musicxml-oasis-catalog"))
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    view = store.read_local(record, provenance=record.provenance)
+    seed_components(catalog, store)
+    view = store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
+    assert view is not None
     data = view.read_bytes()
     assert sha256(data).hexdigest() == CATALOG_SHA
     parsed = XmlCatalog.parse(data, uri=CATALOG_URI)

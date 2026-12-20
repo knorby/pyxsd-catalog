@@ -42,7 +42,39 @@ from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.resource_policy import ResourceData
 from pyxsd.xdm.nodes import XdmDocument
 
+ROOT = Path(__file__).resolve().parents[1]
+COMPONENT_ROOT = ROOT / "components"
 NS = "catalog:pyxsd.official"
+COMPONENT_COMMIT = "98afd6ee12ccef42e876458d0ec609eacf8bcae5"
+COMPONENT_FILES = {
+    f"{NS}/resource/citygml-oasis-catalog@1": "citygml/catalog.xml",
+    f"{NS}/resource/musicxml-oasis-catalog@1": "musicxml/catalog.xml",
+    f"{NS}/resource/ubl-invoice-xhtml-xsl@1": "xrechnung/invoice-xhtml.xsl",
+    f"{NS}/resource/ubl-oasis-catalog@1": "ubl/catalog.xml",
+    f"{NS}/resource/xrechnung-invoice-css@1": "xrechnung/invoice.css",
+}
+
+
+def component_url(relative: str) -> str:
+    return (
+        f"https://raw.githubusercontent.com/knorby/pyxsd-catalog/"
+        f"{COMPONENT_COMMIT}/components/{relative}"
+    )
+
+
+def seed_components(catalog: Catalog, store: VerifiedResourceStore) -> None:
+    """Publish local component bytes under their canonical immutable URLs."""
+    for resource_id, relative in COMPONENT_FILES.items():
+        record = catalog.get(resource_id)
+        assert record.url == component_url(relative)
+        assert record.path is None
+        store.put(
+            record,
+            ResourceData(record.url, (ROOT / "components" / relative).read_bytes()),
+            provenance=record.provenance,
+        )
+
+
 UBL_FORMAT = FormatRef(
     "application/xml",
     catalog_id=f"{NS}/format/ubl-invoice@1",
@@ -179,6 +211,7 @@ def assets(catalog: Catalog, tmp_path_factory: pytest.TempPathFactory) -> Simple
         )
         store.put(record, ResourceData(url, content), provenance=record.provenance)
         contents[resource_id] = content
+    seed_components(catalog, store)
 
     with zipfile.ZipFile(io.BytesIO(contents[SAMPLE_RESOURCE_ID])) as archive:
         sample_xml = archive.read(SAMPLE_ENTRY)

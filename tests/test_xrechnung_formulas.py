@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import re
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
@@ -357,13 +358,12 @@ def test_direct_reportlab_route(direct_run, catalog):
     resources = {
         (name, resource_id): digest for name, resource_id, digest in provenance.formula_resources
     }
-    for name, resource_id in [
-        ("ubl-catalog", PACKAGE_RESOURCES[0]),
-        ("invoice-xhtml-xsl", PACKAGE_RESOURCES[1]),
-        ("invoice-css", PACKAGE_RESOURCES[2]),
-    ]:
-        record = catalog.get(resource_id)
-        assert resources[(name, resource_id)] == record.sha256
+    record = catalog.get(PACKAGE_RESOURCES[0])
+    assert resources[("ubl-catalog", PACKAGE_RESOURCES[0])] == record.sha256
+    resource_ids = {resource_id for _, resource_id in resources}
+    assert resource_ids >= VALIDATION_RESOURCES | {PACKAGE_RESOURCES[0]}
+    assert PACKAGE_RESOURCES[1] not in resource_ids
+    assert PACKAGE_RESOURCES[2] not in resource_ids
     binding = result.bindings["ubl"]
     assert binding.name == "ubl" and binding.source_action == "ubl-xsd"
 
@@ -396,6 +396,7 @@ def test_chained_weasyprint_route(chained_run, catalog):
     assert provenance.step_transports == ("in-process", "in-process", "in-process")
     assert WEASYPRINT_TRANSFORM in provenance.adapter_ids
     resources = {(name, resource_id) for name, resource_id, _ in provenance.formula_resources}
+    assert ("stylesheet", PACKAGE_RESOURCES[1]) in resources
     assert ("stylesheet", PACKAGE_RESOURCES[2]) in resources
     assert ("ubl-catalog", PACKAGE_RESOURCES[0]) in resources
 
@@ -423,9 +424,30 @@ def test_chained_v2_weasyprint_route(chained_v2_run, catalog):
     assert WEASYPRINT_TRANSFORM_V2 in provenance.adapter_ids
     assert WEASYPRINT_TRANSFORM not in provenance.adapter_ids
     resources = {(name, resource_id) for name, resource_id, _ in provenance.formula_resources}
+    assert ("stylesheet", PACKAGE_RESOURCES[1]) in resources
     assert ("stylesheet", PACKAGE_RESOURCES[2]) in resources
     assert ("ubl-catalog", PACKAGE_RESOURCES[0]) in resources
     assert result.original_document.xdm is chained_v2_run.document.xdm
+
+
+def test_selected_invoice_closures_scope_xsl_and_css_to_xhtml(catalog):
+    from pyxsd.catalog import CatalogLock
+
+    resolved = resolve_formula(catalog, FORMULA)
+    assert set(resolved.resources) == {"ubl-catalog"}
+    assert str(resolved.resources["ubl-catalog"].id) == PACKAGE_RESOURCES[0]
+
+    def resources_for(implementation):
+        lock = CatalogLock.create(catalog, FORMULA, implementation=implementation)
+        return set(json.loads(lock.to_json())["resources"])
+
+    direct = resources_for(DIRECT_IMPLEMENTATION)
+    assert PACKAGE_RESOURCES[0] in direct
+    assert PACKAGE_RESOURCES[1] not in direct
+    assert PACKAGE_RESOURCES[2] not in direct
+    for implementation in (CHAINED_IMPLEMENTATION, CHAINED_IMPLEMENTATION_V2):
+        xhtml = resources_for(implementation)
+        assert {*PACKAGE_RESOURCES} <= xhtml
 
 
 # ---------------------------------------------------------------------------
@@ -693,10 +715,15 @@ def test_release_bundle_and_local_import(catalog, assets, tmp_path):
     index = build_bundle(resolved, assets.store, destination, catalog=catalog)
     bundled_ids = {item.resource_id for item in index.resources}
     # The bundle carries the full declared closure: the three upstream
-    # validation archives plus the package-backed XSLT/CSS/catalog
-    # resources (recorded with a null source URL and verified on import).
+    # validation archives plus the externally pinned XSLT/CSS/catalog
+    # components (recorded with their canonical HTTPS source URLs).
     assert bundled_ids == VALIDATION_RESOURCES | set(PACKAGE_RESOURCES)
     assert destination.is_file()
+    source_urls = {item.resource_id: item.source_url for item in index.resources}
+    for resource_id in PACKAGE_RESOURCES:
+        record = catalog.get(resource_id)
+        assert record.url is not None and record.path is None
+        assert source_urls[resource_id] == record.url
 
     from pyxsd.catalog import CatalogLock
 
@@ -707,9 +734,9 @@ def test_release_bundle_and_local_import(catalog, assets, tmp_path):
     lock = CatalogLock.create(catalog, FORMULA)
     report = import_bundle(destination, catalog=catalog, store=fresh, lock=lock)
     assert set(report.resources) == bundled_ids
-    assert set(report.imported) == VALIDATION_RESOURCES
-    assert set(report.existing) == set(PACKAGE_RESOURCES)
-    for resource_id in VALIDATION_RESOURCES:
+    assert set(report.imported) == bundled_ids
+    assert report.existing == ()
+    for resource_id in bundled_ids:
         record = catalog.get(resource_id)
         assert fresh.contains(record)
         view = fresh.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
@@ -718,13 +745,9 @@ def test_release_bundle_and_local_import(catalog, assets, tmp_path):
             assert view.archive is not None
             assert view.archive.read_bytes() is not None
             assert len(view.archive.read_bytes()) > 0
-
-    # All package resources verify from the installed wheel in the fresh store.
-    for resource_id in PACKAGE_RESOURCES:
-        record = catalog.get(resource_id)
-        view = fresh.read_local(record, provenance=record.provenance)
-        assert view.digest == record.sha256
-        assert hashlib.sha256(view.read_bytes()).hexdigest() == record.sha256
+        else:
+            assert view.digest == record.sha256
+            assert hashlib.sha256(view.read_bytes()).hexdigest() == record.sha256
 
     # The KoSIT sample is the input document, cached and verified separately.
     sample_record = catalog.get(SAMPLE_RESOURCE)
@@ -738,7 +761,7 @@ def test_release_bundle_and_local_import(catalog, assets, tmp_path):
     assert b">336.9<" in sample_view.read_bytes()
 
     # The locked, freshly imported store executes the chained route
-    # fully offline (package resources come from the installed wheel).
+    # fully offline from the imported verified resources.
     pipeline = make_pipeline(catalog, fresh)
     _candidate, result = run_formula(
         pipeline, invoice_document(assets.sample_xml), CHAINED_IMPLEMENTATION

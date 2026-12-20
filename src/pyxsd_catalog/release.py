@@ -52,7 +52,6 @@ CHECKSUMS_NAME = "SHA256SUMS"
 LEGAL_MEMBERS = (
     "LICENSE",
     "NOTICE",
-    "licenses/BSD-3-Clause.txt",
     "licenses/GPL-2.0.txt",
 )
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import configparser
+import hashlib
 import json
 import os
 import re
@@ -18,10 +19,17 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+from conftest import (
+    COMPONENT_COMMIT,
+    COMPONENT_FILES,
+    component_url,
+    seed_components,
+)
 from pyxsd.catalog import Catalog
 
 NS = "catalog:pyxsd.official"
 ROOT = Path(__file__).resolve().parents[1]
+COMPONENT_ROOT = ROOT / "components"
 EXTRAS = {
     "html5lib": ["html5lib>=1.1"],
     "reportlab": ["reportlab>=5,<6"],
@@ -58,16 +66,45 @@ MANIFESTS = {
     "xrechnung",
 }
 RESOURCES = {
-    "citygml/catalog.xml",
-    "musicxml/catalog.xml",
     "pandoc/pandoc-xml-validation.rnc",
     "pandoc/pandoc-xml.rnc",
-    "ubl/catalog.xml",
-    "xrechnung/invoice-xhtml.xsl",
-    "xrechnung/invoice.css",
 }
-LICENSES = {"LICENSE", "NOTICE", "licenses/BSD-3-Clause.txt", "licenses/GPL-2.0.txt"}
-LICENSE_EXPRESSION = "Apache-2.0 AND BSD-3-Clause AND GPL-2.0-or-later"
+COMPONENTS = {
+    "citygml-oasis-catalog": (
+        "citygml/catalog.xml",
+        "61429ece6d881b9cad87a01c419ff847b39a45fc9ab2d7bc99b97c720ba7091d",
+        12984,
+    ),
+    "musicxml-oasis-catalog": (
+        "musicxml/catalog.xml",
+        "4b27c759b1de17415148c0c65293092a74f1bad8576ca5f4fb59305526143937",
+        1164,
+    ),
+    "ubl-invoice-xhtml-xsl": (
+        "xrechnung/invoice-xhtml.xsl",
+        "c5546bea0c4135cf210d8aac7507666bbe57acfa6487364d0f7e145dca2efb6b",
+        11563,
+    ),
+    "ubl-oasis-catalog": (
+        "ubl/catalog.xml",
+        "bb65097d633c44f4a39b603de638c7e657b68fe2793f94b33ea69b81b13bdca8",
+        814,
+    ),
+    "xrechnung-invoice-css": (
+        "xrechnung/invoice.css",
+        "2de569a6f3e2bc5ccf30a1a570a4a83b3ffe6b4f2cfbd99a9f0f7913a2afade7",
+        3074,
+    ),
+}
+MOVED_SOURCE_PATHS = {
+    "src/pyxsd_catalog/manifests/resources/citygml/catalog.xml",
+    "src/pyxsd_catalog/manifests/resources/musicxml/catalog.xml",
+    "src/pyxsd_catalog/manifests/resources/ubl/catalog.xml",
+    "src/pyxsd_catalog/manifests/resources/xrechnung/invoice-xhtml.xsl",
+    "src/pyxsd_catalog/manifests/resources/xrechnung/invoice.css",
+}
+LICENSES = {"LICENSE", "NOTICE", "licenses/GPL-2.0.txt"}
+LICENSE_EXPRESSION = "Apache-2.0 AND GPL-2.0-or-later"
 PACKAGE_CONTENT = {
     "pyxsd_catalog/__init__.py",
     "pyxsd_catalog/_schemas.py",
@@ -132,7 +169,14 @@ def test_project_metadata_and_ruff():
     assert project["optional-dependencies"] == EXTRAS
     assert project["entry-points"] == ENTRY_POINTS
     assert project["license"] == LICENSE_EXPRESSION
+    assert LICENSE_EXPRESSION == "Apache-2.0 AND GPL-2.0-or-later"
+    assert "BSD" not in project["license"]
     assert set(project["license-files"]) == LICENSES
+    assert not (ROOT / "licenses" / "BSD-3-Clause.txt").exists()
+    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert "BSD" not in notice
+    for family in ("citygml", "musicxml", "ubl", "xrechnung"):
+        assert f"components/{family}/" in notice
     assert {
         item.removeprefix("Programming Language :: Python :: ")
         for item in project["classifiers"]
@@ -175,8 +219,17 @@ def _assert_archive_is_clean(names):
             ".pytest_cache",
             ".ruff_cache",
             ".github",
+            "components",
         }.intersection(path.parts), name
         assert path.suffix not in {".gz", ".whl", ".zip", ".tgz", ".xz", ".bz2", ".pyc"}, name
+        assert "BSD-3-Clause" not in name, name
+
+
+def _assert_no_moved_component_payloads(names):
+    for name in names:
+        assert name not in MOVED_SOURCE_PATHS, name
+        normalized = name.removeprefix("pyxsd_catalog-0.1.0/")
+        assert normalized not in MOVED_SOURCE_PATHS, name
 
 
 def test_wheel_metadata_and_contents(distributions):
@@ -185,6 +238,8 @@ def test_wheel_metadata_and_contents(distributions):
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         _assert_archive_is_clean(names)
+        _assert_no_moved_component_payloads(names)
+        assert not any(name.startswith("components/") for name in names)
         assert {name for name in names if name.startswith("pyxsd_catalog/")} == PACKAGE_CONTENT
         assert {f"{info}/licenses/{path}" for path in LICENSES} <= names
         assert {name.split("/")[0] for name in names} == {"pyxsd_catalog", info}
@@ -223,10 +278,20 @@ def test_sdist_contents(distributions):
             if member.isfile()
         }
         _assert_archive_is_clean(files)
+        _assert_no_moved_component_payloads(files)
+        assert not any(
+            PurePosixPath(name).parts[1] == "components"
+            for name in files
+            if name.startswith("pyxsd_catalog-0.1.0/")
+        )
         assert {name for name in files if name.startswith("src/pyxsd_catalog/")} == {
             f"src/{name}" for name in PACKAGE_CONTENT
         }
         assert files.keys() >= LICENSES
+        for relative in MOVED_SOURCE_PATHS:
+            assert relative not in files
+            assert f"pyxsd_catalog-0.1.0/{relative}" not in files
+        assert not any(name.endswith("licenses/BSD-3-Clause.txt") for name in files)
         assert {"README.md", "pyproject.toml", "tests/test_catalog_package.py"} <= files.keys()
         assert archive.extractfile(files["README.md"]).read().startswith(b"# pyxsd-catalog\n")
         for name in LICENSES | {f"src/{name}" for name in PACKAGE_CONTENT}:
@@ -268,6 +333,250 @@ def test_entry_points_and_distribution_metadata():
     # Every requirement is behind an extra marker: the base is dependency-free.
     assert requires, "expected extra-gated requirements"
     assert all("extra ==" in requirement for requirement in requires)
+
+
+def test_catalog_owned_components_are_published_outside_the_package(catalog, tmp_path):
+    assert COMPONENT_COMMIT != "0" * 40, "set the component publication commit"
+    for name, (relative, digest, size) in COMPONENTS.items():
+        resource_id = f"{NS}/resource/{name}@1"
+        assert COMPONENT_FILES[resource_id] == relative
+        path = COMPONENT_ROOT / relative
+        assert path.is_file(), relative
+        data = path.read_bytes()
+        assert (hashlib.sha256(data).hexdigest(), len(data)) == (digest, size)
+        record = catalog.get(resource_id)
+        assert record.revision == "1"
+        assert record.path is None
+        assert record.url == component_url(relative)
+        assert record.url == (
+            f"https://raw.githubusercontent.com/knorby/pyxsd-catalog/"
+            f"{COMPONENT_COMMIT}/components/{relative}"
+        )
+        assert record.sha256 == digest
+        assert record.byte_size == size
+        assert record.license == "Apache-2.0"
+        assert not (ROOT / "src" / "pyxsd_catalog" / "manifests" / "resources" / relative).exists()
+    for relative in MOVED_SOURCE_PATHS:
+        assert not (ROOT / relative).exists(), relative
+    for family in ("citygml", "musicxml", "ubl", "xrechnung"):
+        readme = (COMPONENT_ROOT / family / "README.md").read_text(encoding="utf-8")
+        assert "independent" in readme.lower()
+        assert "Apache-2.0" in readme
+        assert "publication" in readme.lower()
+    for relative in COMPONENT_FILES.values():
+        assert (COMPONENT_ROOT / relative).is_file()
+    # The local bytes seed the verified store under the canonical URLs.
+    from pyxsd.catalog import ResourceCache, VerifiedResourceStore
+
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "component-seed"))
+    seed_components(catalog, store)
+    for resource_id in COMPONENT_FILES:
+        record = catalog.get(resource_id)
+        view = store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
+        assert view is not None and view.source == record.url
+        assert hashlib.sha256(view.read_bytes()).hexdigest() == record.sha256
+
+
+def test_toml_only_external_stylesheet_formula_runs_verified_and_offline(tmp_path):
+    from pyxsd.catalog import (
+        CatalogResourcePolicy,
+        FetchMode,
+        FileCatalogSource,
+        ResourceCache,
+        VerifiedResourceStore,
+    )
+    from pyxsd.pipeline import (
+        DocumentProvenance,
+        FormatRef,
+        Pipeline,
+        PipelineDocument,
+        SourceRef,
+        XsltProvider,
+    )
+    from pyxsd.providers import ProviderRegistry
+    from pyxsd.remote import RemoteResourcePolicy, RemoteResponse
+    from pyxsd.xdm import XdmDocument
+
+    project = tmp_path / "toml-only"
+    project.mkdir()
+    xsl = (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n'
+        b'<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" '
+        b'xmlns:e="urn:example:external" xmlns="http://www.w3.org/1999/xhtml" '
+        b'exclude-result-prefixes="e">\n'
+        b'  <xsl:output method="xml" encoding="UTF-8" indent="no"/>\n'
+        b'  <xsl:template match="/e:Source"><html><head><title>'
+        b'<xsl:value-of select="e:Text"/></title></head><body><p>'
+        b'<xsl:value-of select="e:Text"/></p></body></html></xsl:template>\n'
+        b"</xsl:stylesheet>\n"
+    )
+    stylesheet_url = "https://example.invalid/components/external.xsl"
+    digest = hashlib.sha256(xsl).hexdigest()
+    (project / "catalog.toml").write_text(
+        textwrap.dedent(
+            f"""\
+            catalog_version = 2
+            namespace = "example.external"
+            manifest_revision = "1"
+
+            [formats.source]
+            revision = "1"
+            representation = "xdm-document"
+            media_type = "application/xml"
+            root_namespaces = ["urn:example:external"]
+            root_local_names = ["Source"]
+
+            [resources.external-xsl]
+            revision = "1"
+            url = "{stylesheet_url}"
+            sha256 = "{digest}"
+            media_type = "application/xslt+xml"
+            license = "Apache-2.0"
+
+            [transforms.source-xhtml]
+            revision = "1"
+            input = "format/source@1"
+            output = "catalog:pyxsd.official/format/xhtml@1"
+            provider = "catalog:pyxsd.official/provider/xslt@builtin-1"
+            capability = "transform.xslt"
+            settings = {{ stylesheet = "resource/external-xsl@1" }}
+
+            [formulas.source-xhtml]
+            revision = "1"
+            input = "format/source@1"
+            output = "catalog:pyxsd.official/format/xhtml@1"
+
+            [implementations.source-xhtml-xslt]
+            revision = "1"
+            formula = "formula/source-xhtml@1"
+            steps = ["transform/source-xhtml@1"]
+            modes = [{{ transport = "in-process" }}]
+            """
+        ),
+        encoding="utf-8",
+    )
+    assert sorted(path.name for path in project.iterdir()) == ["catalog.toml"]
+    catalog = Catalog.discover(sources=[FileCatalogSource(project / "catalog.toml")])
+    resource_id = "catalog:example.external/resource/external-xsl@1"
+    transform_id = "catalog:example.external/transform/source-xhtml@1"
+    formula_id = "catalog:example.external/formula/source-xhtml@1"
+    implementation_id = "catalog:example.external/implementation/source-xhtml-xslt@1"
+    source_format = FormatRef(
+        "application/xml",
+        catalog_id="catalog:example.external/format/source@1",
+        representation="xdm-document",
+    )
+    target = FormatRef(
+        "application/xhtml+xml",
+        catalog_id=f"{NS}/format/xhtml@1",
+        representation="xdm-document",
+    )
+    source = PipelineDocument(
+        (XdmDocument.parse(b'<Source xmlns="urn:example:external"><Text>Hello</Text></Source>'),),
+        source_format,
+        provenance=DocumentProvenance(SourceRef("source.xml")),
+    )
+
+    class Transport:
+        def __init__(self, responses):
+            self.responses = dict(responses)
+            self.requests = []
+
+        def fetch(self, url, *, limits):
+            self.requests.append(url)
+            return RemoteResponse(url, 200, {}, self.responses[url])
+
+    def resolver(_host, _port):
+        return ["93.184.216.34"]
+
+    def pipeline_for(store, transport, mode):
+        providers = ProviderRegistry(catalog=catalog, entry_points=lambda: [])
+        providers.register(
+            catalog.get(f"{NS}/provider/xslt@builtin-1"),
+            XsltProvider,
+        )
+        policy = CatalogResourcePolicy(
+            catalog,
+            RemoteResourcePolicy(transport=transport, resolver=resolver),
+            store=store,
+            fetch_mode=mode,
+        )
+        return Pipeline(catalog=catalog, providers=providers, resource_policy=policy)
+
+    def assert_xhtml(result):
+        document = result.final_document
+        assert document.format == target
+        assert "Hello" in document.tree.root_element.string_value
+
+    # Ahead-of-time: explicit fetch verifies the external stylesheet bytes,
+    # and later route listing and execution are offline with zero requests.
+    ahead_store = VerifiedResourceStore(ResourceCache(tmp_path / "ahead-cache"))
+    ahead_transport = Transport({stylesheet_url: xsl})
+    ahead_policy = CatalogResourcePolicy(
+        catalog,
+        RemoteResourcePolicy(transport=ahead_transport, resolver=resolver),
+        store=ahead_store,
+        fetch_mode=FetchMode.OFFLINE,
+    )
+    (fetched,) = catalog.fetch([resource_id], ahead_store, ahead_policy)
+    assert ahead_transport.requests == [stylesheet_url]
+    assert fetched.digest == digest
+    offline_transport = Transport({})
+    ahead_pipeline = pipeline_for(ahead_store, offline_transport, FetchMode.OFFLINE)
+    ahead_routes = ahead_pipeline.routes(
+        source,
+        target,
+        source=source_format,
+        formula=formula_id,
+        implementation=implementation_id,
+    )
+    assert ahead_routes.available, ahead_routes.blocked
+    (ahead_route,) = ahead_routes.available
+    assert ahead_transport.requests == [stylesheet_url]
+    ahead_result = ahead_pipeline.run_route(ahead_route, source)
+    assert_xhtml(ahead_result)
+    assert offline_transport.requests == []
+
+    # On-demand: inspection makes no requests, one authorized execution
+    # fetches the selected stylesheet once, and a later offline execution
+    # reuses the verified cache without any provider or module change.
+    demand_store = VerifiedResourceStore(ResourceCache(tmp_path / "demand-cache"))
+    demand_transport = Transport({stylesheet_url: xsl})
+    demand_pipeline = pipeline_for(demand_store, demand_transport, FetchMode.ON_DEMAND)
+    listing = demand_pipeline.routes(
+        source,
+        target,
+        source=source_format,
+        formula=formula_id,
+        implementation=implementation_id,
+    )
+    assert listing.available == ()
+    (blocked,) = listing.blocked
+    assert demand_transport.requests == []
+    demand_result = demand_pipeline.run_route(blocked, source)
+    assert_xhtml(demand_result)
+    assert demand_transport.requests == [stylesheet_url]
+    assert (formula_id, implementation_id) == (
+        str(demand_result.provenance.formula_id),
+        str(demand_result.provenance.implementation_id),
+    )
+    assert (transform_id,) == demand_result.provenance.transform_ids
+    assert any(
+        item[1] == resource_id and item[2] == digest
+        for item in demand_result.provenance.formula_resources
+    )
+    offline_after = pipeline_for(demand_store, Transport({}), FetchMode.OFFLINE)
+    offline_listing = offline_after.routes(
+        source,
+        target,
+        source=source_format,
+        formula=formula_id,
+        implementation=implementation_id,
+    )
+    assert offline_listing.available, offline_listing.blocked
+    (offline_route,) = offline_listing.available
+    assert_xhtml(offline_after.run_route(offline_route, source))
+    assert demand_transport.requests == [stylesheet_url]
 
 
 def test_discover_loads_official_records_and_sentinel():

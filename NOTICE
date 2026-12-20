@@ -1,9 +1,9 @@
 pyxsd-catalog
 
-Catalog-owned code and content are licensed under the Apache License 2.0
-(LICENSE). This distribution includes work first published as part of pyxsd
-under the BSD 3-Clause License, Copyright (c) 2026 Kali Norby. The original
-notice and disclaimer are retained in licenses/BSD-3-Clause.txt.
+Catalog-owned code is licensed under the Apache License 2.0 (LICENSE).
+Catalog-owned component source lives under components/ and is licensed under
+Apache-2.0 with its own notices and provenance; see each family README and the
+corresponding manifest resource record.
 
 Bundled third-party material
 ---------------------------
@@ -15,10 +15,17 @@ from RELAX NG attribute wildcards. Both retain their original GNU GPL version 2
 or later notice. See licenses/GPL-2.0.txt for the full GPL version 2 text.
 The editable grammars are shipped in both the source distribution and wheel.
 
+Catalog-owned components
+------------------------
+
 The OASIS XML catalog mappings for CityGML, MusicXML, and UBL under
-src/pyxsd_catalog/manifests/resources/, and the XRechnung invoice stylesheet
-and CSS there, are catalog-owned Apache-2.0 files. Licensing of the XML
-sources they reference is separate.
+components/citygml/, components/musicxml/, and components/ubl/, and the
+XRechnung invoice stylesheet and CSS under components/xrechnung/, are
+catalog-owned Apache-2.0 files published independently from this repository.
+Each manifest pins the component URL, SHA-256 digest, license, and provenance
+metadata; each family README records the Apache-2.0 terms and independent
+revision/publication boundary. Licensing of the XML sources they reference is
+separate.
 
 Referenced upstream material (not bundled)
 -----------------------------------------

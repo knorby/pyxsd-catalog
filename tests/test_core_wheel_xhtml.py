@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import json
 import os
+import shutil
 import subprocess
 import sys
 from io import BytesIO
@@ -73,6 +75,26 @@ INVOICE_ASSETS = (
     f"{NS}/resource/kosit-xrechnung-sample@v2026-08-31",
 )
 ASSET_ORIGINS = ("https://release-assets.githubusercontent.com", "https://codeload.github.com")
+SEED_COMPONENTS_SCRIPT = """
+import json
+import sys
+from pathlib import Path
+
+from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
+from pyxsd.resource_policy import ResourceData
+
+catalog = Catalog.discover()
+store = VerifiedResourceStore(ResourceCache(Path("cache")))
+for resource_id, path in json.loads(sys.argv[1]).items():
+    record = catalog.get(resource_id)
+    assert record.path is None and record.url is not None
+    store.put(
+        record,
+        ResourceData(record.url, Path(path).read_bytes()),
+        provenance=record.provenance,
+    )
+"""
+
 INVOICE_SCRIPT = """
 import sys
 from base64 import b64decode
@@ -237,6 +259,15 @@ def test_xhtml_publication_from_wheels(tmp_path: Path) -> None:
         "--allow-origin",
         ASSET_ORIGINS[1],
     )
+    shutil.copytree(CATALOG_ROOT / "components", tmp_path / "components")
+    component_paths = {
+        f"{NS}/resource/citygml-oasis-catalog@1": "components/citygml/catalog.xml",
+        f"{NS}/resource/musicxml-oasis-catalog@1": "components/musicxml/catalog.xml",
+        f"{NS}/resource/ubl-invoice-xhtml-xsl@1": "components/xrechnung/invoice-xhtml.xsl",
+        f"{NS}/resource/ubl-oasis-catalog@1": "components/ubl/catalog.xml",
+        f"{NS}/resource/xrechnung-invoice-css@1": "components/xrechnung/invoice.css",
+    }
+    run(python, "-I", "-c", SEED_COMPONENTS_SCRIPT, json.dumps(component_paths))
     run(python, "-I", "-c", INVOICE_SCRIPT, *ASSET_ORIGINS)
 
     for name, expected_text in (

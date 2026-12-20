@@ -93,8 +93,6 @@ requirements = [
 
 [formulas.xrechnung-invoice-pdf.resources]
 ubl-catalog = "resource/ubl-oasis-catalog@1"
-invoice-xhtml-xsl = "resource/ubl-invoice-xhtml-xsl@1"
-invoice-css = "resource/xrechnung-invoice-css@1"
 
 [implementations.xrechnung-reportlab]
 revision = "1"

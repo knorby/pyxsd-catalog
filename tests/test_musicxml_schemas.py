@@ -17,8 +17,15 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import seed_components
 from pyxsd import HttpClientTransport, ParseModes
-from pyxsd.catalog import ResolvedArchive, ResourceUnavailable
+from pyxsd.catalog import (
+    Catalog,
+    ResolvedArchive,
+    ResourceCache,
+    ResourceUnavailable,
+    VerifiedResourceStore,
+)
 from pyxsd_catalog import musicxml
 from pyxsd_catalog.musicxml import schemas as musicxml_schemas
 
@@ -92,8 +99,14 @@ def _assert_schema_parses(schema) -> None:
     assert not document.report.issues
 
 
+def _seed_local_components(cache) -> None:
+    store = VerifiedResourceStore(ResourceCache(cache))
+    seed_components(Catalog.discover(), store)
+
+
 def test_fetch_schema_then_compile_offline_with_oasis_mappings(tmp_path, monkeypatch):
     cache = tmp_path / "cache"
+    _seed_local_components(cache)
     fetched = musicxml.fetch_schema(cache_root=cache)
     assert [str(item.record_id) for item in fetched] == list(RESOURCE_IDS)
     assert [item.digest for item in fetched] == list(DIGESTS)
@@ -126,6 +139,7 @@ def test_fetch_schema_then_compile_offline_with_oasis_mappings(tmp_path, monkeyp
 
 def test_compile_schema_allows_network_from_empty_cache(tmp_path, monkeypatch):
     cache = tmp_path / "ondemand"
+    _seed_local_components(cache)
     schema = musicxml.compile_schema(cache_root=cache, allow_network=True)
     _assert_schema_parses(schema)
     assert musicxml.compile_schema(cache_root=cache, allow_network=True) is schema

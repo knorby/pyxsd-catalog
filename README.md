@@ -711,5 +711,6 @@ version is informational provenance.
 See the [catalog reference](https://pyxsd.knorby.com/catalog.html) for the
 catalog model, source loading, verified resources, locks, and bundles.
 
-Catalog-owned code is Apache-2.0. See [NOTICE](NOTICE) for retained BSD
-attribution, the bundled GPL-licensed Pandoc grammars, and upstream terms.
+Catalog-owned code and published components are Apache-2.0. See
+[NOTICE](NOTICE) for component provenance, the bundled GPL-licensed Pandoc
+grammars, and upstream terms.

@@ -16,7 +16,7 @@ role = "UBL 2.3 Invoice schema closure"
 [resources.ubl-invoice-xhtml-xsl]
 revision = "1"
 description = "Authored UBL invoice to XHTML stylesheet."
-path = "resources/xrechnung/invoice-xhtml.xsl"
+url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/98afd6ee12ccef42e876458d0ec609eacf8bcae5/components/xrechnung/invoice-xhtml.xsl"
 sha256 = "c5546bea0c4135cf210d8aac7507666bbe57acfa6487364d0f7e145dca2efb6b"
 byte_size = 11563
 media_type = "application/xslt+xml"
@@ -26,7 +26,7 @@ role = "XHTML presentation stylesheet"
 [resources.ubl-oasis-catalog]
 revision = "1"
 description = "OASIS catalog mapping the standard UBL Invoice schema URL to the pinned resource."
-path = "resources/ubl/catalog.xml"
+url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/98afd6ee12ccef42e876458d0ec609eacf8bcae5/components/ubl/catalog.xml"
 sha256 = "bb65097d633c44f4a39b603de638c7e657b68fe2793f94b33ea69b81b13bdca8"
 byte_size = 814
 media_type = "application/xml"

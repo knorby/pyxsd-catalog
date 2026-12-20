@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 from hashlib import sha256
 from importlib.resources import files
 
+from conftest import COMPONENT_FILES, COMPONENT_ROOT, component_url, seed_components
 from pyxsd.catalog import (
     CatalogLock,
     FormatRecord,
@@ -133,14 +134,14 @@ UPSTREAM_RESOURCES: dict[str, dict[str, str | None]] = {
 PACKAGE_RESOURCES: dict[str, dict[str, str | None]] = {
     cid("resource", "ubl-invoice-xhtml-xsl"): {
         "description": "Authored UBL invoice to XHTML stylesheet.",
-        "path": "resources/xrechnung/invoice-xhtml.xsl",
+        "url": component_url("xrechnung/invoice-xhtml.xsl"),
         "media_type": "application/xslt+xml",
         "license": "Apache-2.0",
         "role": "XHTML presentation stylesheet",
     },
     cid("resource", "xrechnung-invoice-css"): {
         "description": "Authored XRechnung invoice stylesheet.",
-        "path": "resources/xrechnung/invoice.css",
+        "url": component_url("xrechnung/invoice.css"),
         "media_type": "text/css",
         "license": "Apache-2.0",
         "role": "Invoice print stylesheet",
@@ -149,7 +150,7 @@ PACKAGE_RESOURCES: dict[str, dict[str, str | None]] = {
         "description": (
             "OASIS catalog mapping the standard UBL Invoice schema URL to the pinned resource."
         ),
-        "path": "resources/ubl/catalog.xml",
+        "url": component_url("ubl/catalog.xml"),
         "media_type": "application/xml",
         "license": "Apache-2.0",
         "role": "OASIS XML catalog",
@@ -383,14 +384,14 @@ def test_official_manifests_parse_and_carry_every_expected_record(catalog):
         assert isinstance(record, ResourceRecord)
         assert record.revision == "1"
         assert record.description == expected["description"]
-        assert record.url is None
-        assert record.path == expected["path"]
+        assert record.url == expected["url"]
+        assert record.path is None
         assert record.media_type == expected["media_type"]
         assert record.license == expected["license"]
         assert record.role == expected["role"]
         assert record.archive_entry is None
         assert record.entry_sha256 is None
-        data = (MANIFESTS / str(expected["path"])).read_bytes()
+        data = (COMPONENT_ROOT / COMPONENT_FILES[identity]).read_bytes()
         assert record.sha256 == sha256(data).hexdigest()
         assert record.byte_size == len(data)
 
@@ -688,8 +689,6 @@ def test_both_formulas_resolve_with_direct_chained_and_nested_implementations(ca
         cid("requirement", "xrechnung-validation"),
     ]
     assert {name: str(record.id) for name, record in resolved.resources.items()} == {
-        "invoice-css": cid("resource", "xrechnung-invoice-css"),
-        "invoice-xhtml-xsl": cid("resource", "ubl-invoice-xhtml-xsl"),
         "ubl-catalog": cid("resource", "ubl-oasis-catalog"),
     }
     assert [str(item.id) for item in resolved.implementations] == [
@@ -796,12 +795,17 @@ def test_catalog_lock_covers_both_formulas_and_every_implementation(catalog):
         CHAINED_IMPLEMENTATION_V2,
     ):
         _, document = lock_document(catalog, XRECHNUNG_FORMULA, implementation)
-        assert set(document["resources"]) >= set(PACKAGE_RESOURCE_IDS)
         assert set(document["resources"]) >= {
+            cid("resource", "ubl-oasis-catalog"),
             cid("resource", "ubl-invoice-2.3-xsd", "2021-06-15"),
             cid("resource", "en16931-ubl-validation", "validation-1.3.16"),
             cid("resource", "xrechnung-ubl-validation", "2.6.0"),
         }
+        if implementation == DIRECT_IMPLEMENTATION:
+            assert cid("resource", "ubl-invoice-xhtml-xsl") not in document["resources"]
+            assert cid("resource", "xrechnung-invoice-css") not in document["resources"]
+        else:
+            assert set(document["resources"]) >= set(PACKAGE_RESOURCE_IDS)
         assert cid("profile", "xrechnung-invoice") in document["records"]
     _, direct = lock_document(catalog, XRECHNUNG_FORMULA, DIRECT_IMPLEMENTATION)
     assert direct["steps"] == {DIRECT_IMPLEMENTATION: [cid("transform", "xrechnung-reportlab-pdf")]}
@@ -842,19 +846,20 @@ def test_catalog_lock_covers_both_formulas_and_every_implementation(catalog):
 
 def test_package_resources_read_through_the_verified_store(catalog, tmp_path):
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    seed_components(catalog, store)
     views = {}
     for identity in PACKAGE_RESOURCE_IDS:
         record = get(catalog, identity)
         assert isinstance(record, ResourceRecord)
-        view = store.read_local(record, provenance=record.provenance)
+        view = store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
         assert isinstance(view, ResolvedResource)
         data = view.read_bytes()
-        assert data == (MANIFESTS / str(PACKAGE_RESOURCES[identity]["path"])).read_bytes()
+        assert data == (COMPONENT_ROOT / COMPONENT_FILES[identity]).read_bytes()
         assert view.digest == record.sha256
         assert view.source_digest == record.sha256
         assert sha256(data).hexdigest() == record.sha256
         assert record.byte_size == len(data)
-        assert view.source == f"package:pyxsd_catalog.manifests:{record.path}"
+        assert view.source == record.url
         views[identity] = data
 
     catalog_root = ET.fromstring(views[cid("resource", "ubl-oasis-catalog")])

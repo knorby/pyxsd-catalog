@@ -126,7 +126,11 @@ def _compiler(
 def _packaged_catalog(catalog: Catalog, assets: SimpleNamespace) -> SimpleNamespace:
     record = catalog.get(UBL_CATALOG_ID)
     assert isinstance(record, ResourceRecord)
-    view = assets.store.read_local(record, provenance=record.provenance)
+    assert record.url is not None and record.path is None
+    view = assets.store.cached(
+        record, provenance=record.provenance, authorize=lambda _record, _origins: None
+    )
+    assert view is not None
     data = view.read_bytes()
     assert view.digest == record.sha256
     assert hashlib.sha256(data).hexdigest() == record.sha256

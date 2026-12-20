@@ -253,6 +253,8 @@ def _bundle_members(path: Path, wanted: set[str]) -> dict[str, bytes]:
 
 
 def test_compatibility_range_is_the_tested_next_minor_line():
+    assert release.LEGAL_MEMBERS == ("LICENSE", "NOTICE", "licenses/GPL-2.0.txt")
+    assert "BSD" not in " ".join(release.LEGAL_MEMBERS)
     assert release.SUPPORTED_CORE_RANGE == ">=1.6.0,<1.7"
     assert release.core_version_compatible("1.6.0")
     assert release.core_version_compatible("1.6.9")
@@ -710,6 +712,10 @@ def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets,
     invoice = bundles[FORMULA_INVOICE]
     assert set(invoice["records"]) >= INVOICE_LISTED
     assert {item["resource_id"] for item in invoice["resources"]} == INVOICE_RESOURCES
+    for item in invoice["resources"]:
+        record = catalog.get(item["resource_id"])
+        assert record.url is not None and record.path is None
+        assert item["source_url"] == record.url
     assert (
         b"catalog:pyxsd.official/resource/ubl-invoice-2.3-xsd@2021-06-15"
         in (_bundle_members(directory / invoice["name"], {"NOTICE"})["NOTICE"])
@@ -828,30 +834,25 @@ def test_offline_bundle_import_preserves_identities_notices_and_licenses(
     )
     assert report.formula == FORMULA_INVOICE
     assert set(report.resources) == INVOICE_RESOURCES
-    assert set(report.imported) == INVOICE_RESOURCES - {
-        "catalog:pyxsd.official/resource/ubl-invoice-xhtml-xsl@1",
-        "catalog:pyxsd.official/resource/ubl-oasis-catalog@1",
-        "catalog:pyxsd.official/resource/xrechnung-invoice-css@1",
-    }
+    assert set(report.imported) == INVOICE_RESOURCES
+    assert report.existing == ()
     assert "Apache-2.0" in report.notice
     assert "OASIS copyright notice" in report.notice
     for item in invoice_entry["resources"]:
         record = catalog.get(item["resource_id"])
-        if record.url is None:
-            view = second_cache.read_local(record, provenance=record.provenance)
+        assert record.url is not None and record.path is None
+        assert second_cache.contains(record)
+        view = second_cache.cached(
+            record, provenance=record.provenance, authorize=lambda _record, _origins: None
+        )
+        assert view is not None
+        if record.entry_sha256 is not None:
+            assert view.digest == record.entry_sha256
+        elif record.archive_entry is None:
+            assert view.digest == record.sha256
             assert _hash_bytes(view.read_bytes()) == item["digest"]
         else:
-            assert second_cache.contains(record)
-            view = second_cache.cached(
-                record, provenance=record.provenance, authorize=lambda _record, _origins: None
-            )
-            assert view is not None
-            if record.entry_sha256 is not None:
-                assert view.digest == record.entry_sha256
-            elif record.archive_entry is None:
-                assert view.digest == record.sha256
-            else:
-                assert len(view.digest) == 64
+            assert len(view.digest) == 64
 
 
 # ---------------------------------------------------------------------------

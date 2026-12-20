@@ -606,7 +606,7 @@ role = "Official CityGML 2.0 XSD modules, the xAL schema, and the OGC example ci
 [resources."citygml-oasis-catalog"]
 revision = "1"
 description = "OASIS catalog mapping CityGML, GML, W3C XML/XLink, and OASIS xAL schema URLs to the pinned resources."
-path = "resources/citygml/catalog.xml"
+url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/98afd6ee12ccef42e876458d0ec609eacf8bcae5/components/citygml/catalog.xml"
 sha256 = "61429ece6d881b9cad87a01c419ff847b39a45fc9ab2d7bc99b97c720ba7091d"
 byte_size = 12984
 media_type = "application/xml"

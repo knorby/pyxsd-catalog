@@ -5,6 +5,7 @@ from __future__ import annotations
 from hashlib import sha256
 from importlib.resources import files
 
+from conftest import COMPONENT_ROOT, component_url, seed_components
 from pyxsd.catalog import (
     FormatRecord,
     ManifestReader,
@@ -488,13 +489,13 @@ def test_citygml_manifest_publishes_archive_members_and_https_locators(catalog):
     mapped = get(catalog, cid("resource", "citygml-oasis-catalog"))
     assert isinstance(mapped, ResourceRecord)
     assert mapped.revision == "1"
-    assert mapped.url is None
-    assert mapped.path == "resources/citygml/catalog.xml"
+    assert mapped.url == component_url("citygml/catalog.xml")
+    assert mapped.path is None
     assert mapped.sha256 == CATALOG_SHA
     assert mapped.media_type == "application/xml"
     assert mapped.license == "Apache-2.0"
     assert mapped.role == "OASIS XML catalog"
-    data = (MANIFESTS / mapped.path).read_bytes()
+    data = (COMPONENT_ROOT / "citygml" / "catalog.xml").read_bytes()
     assert len(data) == mapped.byte_size
     assert sha256(data).hexdigest() == CATALOG_SHA
 
@@ -511,7 +512,9 @@ def test_citygml_manifest_publishes_archive_members_and_https_locators(catalog):
 def test_citygml_oasis_catalog_maps_every_schema_url_both_ways(catalog, tmp_path):
     record = get(catalog, cid("resource", "citygml-oasis-catalog"))
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    view = store.read_local(record, provenance=record.provenance)
+    seed_components(catalog, store)
+    view = store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
+    assert view is not None
     data = view.read_bytes()
     assert sha256(data).hexdigest() == CATALOG_SHA
     parsed = XmlCatalog.parse(data, uri=CATALOG_URI)

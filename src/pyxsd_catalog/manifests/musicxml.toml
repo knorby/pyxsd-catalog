@@ -49,7 +49,7 @@ role = "Bundled XLink schema for the local MusicXML closure"
 [resources."musicxml-oasis-catalog"]
 revision = "1"
 description = "OASIS catalog mapping MusicXML schema URLs to the pinned 4.0 resources."
-path = "resources/musicxml/catalog.xml"
+url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/98afd6ee12ccef42e876458d0ec609eacf8bcae5/components/musicxml/catalog.xml"
 sha256 = "4b27c759b1de17415148c0c65293092a74f1bad8576ca5f4fb59305526143937"
 byte_size = 1164
 media_type = "application/xml"

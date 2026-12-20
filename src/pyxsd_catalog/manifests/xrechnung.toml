@@ -37,7 +37,7 @@ role = "XRechnung test invoice"
 [resources.xrechnung-invoice-css]
 revision = "1"
 description = "Authored XRechnung invoice stylesheet."
-path = "resources/xrechnung/invoice.css"
+url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/98afd6ee12ccef42e876458d0ec609eacf8bcae5/components/xrechnung/invoice.css"
 sha256 = "2de569a6f3e2bc5ccf30a1a570a4a83b3ffe6b4f2cfbd99a9f0f7913a2afade7"
 byte_size = 3074
 media_type = "text/css"
