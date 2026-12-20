@@ -85,6 +85,11 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/runners/_protocol.py",
     "pyxsd_catalog/runners/reportlab.py",
     "pyxsd_catalog/runners/weasyprint.py",
+    "pyxsd_catalog/ubl/__init__.py",
+    "pyxsd_catalog/ubl/invoice.py",
+    "pyxsd_catalog/ubl/projections.py",
+    "pyxsd_catalog/xrechnung/__init__.py",
+    "pyxsd_catalog/xrechnung/reportlab.py",
     *(f"pyxsd_catalog/manifests/{name}.toml" for name in MANIFESTS),
     *(f"pyxsd_catalog/manifests/resources/{name}" for name in RESOURCES),
 }
@@ -415,6 +420,30 @@ def test_package_import_does_not_load_optional_adapters():
             for name in sys.modules
             if name.startswith("pyxsd_catalog.adapters.")
             or name.split(".")[0] in {"reportlab", "weasyprint", "html5lib"}
+        )
+        print(json.dumps({"loaded": loaded}))
+        """
+    )
+    assert payload["loaded"] == []
+
+
+def test_family_modules_import_without_optional_renderers():
+    payload = _run(
+        """
+        import json
+        import sys
+
+        import pyxsd_catalog.ubl
+        import pyxsd_catalog.ubl.invoice
+        import pyxsd_catalog.ubl.projections
+        import pyxsd_catalog.xrechnung
+        import pyxsd_catalog.xrechnung.reportlab
+        import pyxsd_catalog.runners.reportlab
+
+        loaded = sorted(
+            name
+            for name in sys.modules
+            if name.split(".")[0] in {"reportlab", "weasyprint", "html5lib"}
         )
         print(json.dumps({"loaded": loaded}))
         """

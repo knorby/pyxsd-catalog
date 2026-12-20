@@ -761,10 +761,21 @@ def _ubl_schema(catalog, assets):
 
 
 def test_render_pdf_bytes_helper(catalog, assets):
-    from pyxsd_catalog.adapters.xrechnung_reportlab import render_pdf_bytes
+    from pyxsd_catalog.ubl import invoice_lines, invoice_parties, monetary_total, tax_subtotals
+    from pyxsd_catalog.ubl.projections import invoice_facts
+    from pyxsd_catalog.xrechnung.reportlab import render_pdf_bytes
 
     schema = _ubl_schema(catalog, assets)
     document = schema.parse(io.BytesIO(assets.sample_xml))
+    total = monetary_total(document)
+    payable = total[
+        "{urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2}PayableAmount"
+    ]
+    assert payable == {"@currencyID": "EUR", "$": "336.9"}
+    assert invoice_parties(document)["supplier"]
+    assert tax_subtotals(document)
+    assert invoice_lines(document)
+    assert invoice_facts(document)["totals"]["payable"] == "336.9"
     pdf = render_pdf_bytes(document)
     assert pdf.startswith(b"%PDF") and len(pdf) > 1000
     assert "336.90" in pdf_text(pdf)

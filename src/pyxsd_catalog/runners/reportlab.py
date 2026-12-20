@@ -3,9 +3,9 @@
 Executed as ``python -m pyxsd_catalog.runners.reportlab`` with one
 protocol-v1 request on stdin and one reply on stdout. The runner touches
 no file and no network; it renders the request's JSON-safe ``facts``
-object through the same layout code as the in-process adapter. ReportLab
-is imported lazily by that adapter; importing this module never imports
-the renderer.
+object through the shared :mod:`pyxsd_catalog.xrechnung.reportlab`
+presentation. ReportLab is imported lazily by that module; importing this
+module never imports the renderer.
 """
 
 from __future__ import annotations
@@ -15,13 +15,13 @@ from base64 import b64encode
 from collections.abc import Mapping, Sequence
 from importlib.metadata import PackageNotFoundError, version
 
-from pyxsd_catalog.adapters.xrechnung_reportlab import _load_reportlab, render_facts_pdf_bytes
 from pyxsd_catalog.runners._protocol import (
     ProtocolError,
     error_reply,
     read_request,
     write_reply,
 )
+from pyxsd_catalog.xrechnung.reportlab import _load_reportlab, render_facts_pdf_bytes
 
 __all__ = ["CAPABILITY", "main", "probe", "render"]
 

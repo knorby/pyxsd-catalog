@@ -39,6 +39,8 @@ import pyxsd_catalog.adapters._cli as cli_adapter
 import pyxsd_catalog.adapters.weasyprint as weasy_adapter
 import pyxsd_catalog.adapters.xhtml as xhtml_adapter
 import pyxsd_catalog.adapters.xrechnung_reportlab as reportlab_adapter
+import pyxsd_catalog.ubl.projections as ubl_projections
+import pyxsd_catalog.xrechnung.reportlab as reportlab_presentation
 from conftest import (
     CHAINED_IMPLEMENTATION,
     DIRECT_IMPLEMENTATION,
@@ -643,6 +645,13 @@ def reportlab_request(facts=None):
         "capability": REPORTLAB_CAPABILITY,
         "input": {"facts": {"id": "INV-42"} if facts is None else facts},
     }
+
+
+def test_reportlab_runner_imports_shared_presentation():
+    from pyxsd_catalog.runners import reportlab as runner
+
+    assert runner.render_facts_pdf_bytes is reportlab_presentation.render_facts_pdf_bytes
+    assert runner._load_reportlab is reportlab_presentation._load_reportlab
 
 
 def test_reportlab_runner_render_uses_shared_facts_path(monkeypatch):
@@ -1395,6 +1404,7 @@ def test_reportlab_runner_transform_sends_exact_facts(monkeypatch, tmp_path):
     request = recorded["request"]
     assert request["capability"] == REPORTLAB_CAPABILITY
     facts = request["input"]["facts"]
+    assert facts == ubl_projections.invoice_facts(bound_invoice_document(invoice_root()))
     assert facts["id"] == "INV-42"
     assert facts["totals"]["payable"] == "336.9"
 
@@ -1424,19 +1434,24 @@ def _fake_reportlab_renderer():
 
 
 def test_reportlab_in_process_paths_share_facts_layout(monkeypatch):
-    # render_pdf_bytes (document path) and ReportLabTransform both route
-    # through the shared facts renderer used by the runner.
+    # Direct presentation, the adapter aliases, and ReportLabTransform all
+    # route through the shared facts renderer used by the runner.
     renderer = _fake_reportlab_renderer()
-    monkeypatch.setattr(reportlab_adapter, "_load_reportlab", lambda: renderer)
+    monkeypatch.setattr(reportlab_presentation, "_load_reportlab", lambda: renderer)
     document = bound_invoice_document(invoice_root())
-    assert reportlab_adapter.render_pdf_bytes(document) == b"%PDF-facts"
+    direct = reportlab_presentation.render_pdf_bytes(document)
+    assert direct == b"%PDF-facts"
+    assert reportlab_adapter.render_pdf_bytes(document) == direct
+    facts = ubl_projections.invoice_facts(document)
+    assert reportlab_presentation.render_facts_pdf_bytes(facts) == direct
+    assert reportlab_adapter.render_facts_pdf_bytes(facts) == direct
     transform = reportlab_adapter.ReportLabTransform(renderer=renderer)
     result = run_adapter_transform(
         transform,
         ubl_pipeline_document(),
         bindings={"ubl": ubl_binding(document)},
     )
-    assert base64.b64decode(result.xdm[0].lexical) == b"%PDF-facts"
+    assert base64.b64decode(result.xdm[0].lexical) == direct
 
 
 def test_weasyprint_in_process_transform_and_shape_guard(monkeypatch, tmp_path):
@@ -1494,8 +1509,11 @@ def test_reportlab_render_facts_pdf_bytes_shares_layout(monkeypatch):
         table=lambda *a, **kw: SimpleNamespace(setStyle=lambda style: None),
         table_style=lambda commands: commands,
     )
-    monkeypatch.setattr(reportlab_adapter, "_load_reportlab", lambda: renderer)
-    facts = reportlab_adapter._invoice_facts(bound_invoice_document(invoice_root()))
+    monkeypatch.setattr(reportlab_presentation, "_load_reportlab", lambda: renderer)
+    document = bound_invoice_document(invoice_root())
+    facts = ubl_projections.invoice_facts(document)
+    assert reportlab_adapter._invoice_facts(document) == facts
+    assert reportlab_presentation.render_facts_pdf_bytes(facts) == b"%PDF-facts"
     assert reportlab_adapter.render_facts_pdf_bytes(facts) == b"%PDF-facts"
     assert calls["kwargs"]["title"] == "Invoice INV-42"
 

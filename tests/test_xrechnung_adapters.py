@@ -50,6 +50,9 @@ from pyxsd.resource_policy import ResourceData, ResourcePolicyError
 from pyxsd.validation import ValidationReport as DocumentReport
 from pyxsd.xdm import XdmDocument, as_xdm
 from pyxsd.xslt import XsltSerializationError
+from pyxsd_catalog.ubl import invoice as ubl_invoice
+from pyxsd_catalog.ubl import projections as ubl_projections
+from pyxsd_catalog.xrechnung import reportlab as reportlab_presentation
 
 CSS = b"p { color: teal }"
 BASE_URI = "https://invoice.test/invoices/2026-4.xhtml"
@@ -1772,35 +1775,46 @@ def single_root() -> dict:
 
 
 def test_reportlab_fact_normalisation_helpers(adapters):
-    module = adapters.reportlab
-    assert module._first(["a", "b"]) == "a"
-    assert module._first([]) is None
-    assert module._first("x") == "x"
-    assert module._text(["a"]) == "a"
-    assert module._text([]) is None
-    assert module._text({"$": "v", "@attr": "1"}) == "v"
-    assert module._text({"@attr": "1"}) is None
-    assert module._text(None) is None
-    assert module._text(5) is None
-    assert module._mapping([{"a": 1}]) == {"a": 1}
-    assert module._mapping([]) == {}
-    assert module._mapping("x") == {}
-    assert module._mapping({"a": 1}) == {"a": 1}
-    assert module._elements({"k": {"a": 1}}, "k") == [{"a": 1}]
-    assert module._elements({"k": [{"a": 1}, "skip", {"b": 2}]}, "k") == [{"a": 1}, {"b": 2}]
-    assert module._elements({}, "k") == []
-    assert module._strings("one") == ["one"]
-    assert module._strings(["a", "", None]) == ["a"]
-    assert module._strings(None) == []
-    assert module.money(None) == DASH
-    assert module.money("336.9") == "336.90"
-    assert module.percent(None) == DASH
-    assert module.percent("19.0") == "19"
-    assert module.percent("7.5") == "7.5"
+    projections = ubl_projections
+    presentation = reportlab_presentation
+    assert projections._first(["a", "b"]) == "a"
+    assert projections._first([]) is None
+    assert projections._first("x") == "x"
+    assert projections._text(["a"]) == "a"
+    assert projections._text([]) is None
+    assert projections._text({"$": "v", "@attr": "1"}) == "v"
+    assert projections._text({"@attr": "1"}) is None
+    assert projections._text(None) is None
+    assert projections._text(5) is None
+    assert ubl_invoice._mapping([{"a": 1}]) == {"a": 1}
+    assert ubl_invoice._mapping([]) == {}
+    assert ubl_invoice._mapping("x") == {}
+    assert ubl_invoice._mapping({"a": 1}) == {"a": 1}
+    assert ubl_invoice._elements({"k": {"a": 1}}, "k") == [{"a": 1}]
+    assert ubl_invoice._elements({"k": [{"a": 1}, "skip", {"b": 2}]}, "k") == [
+        {"a": 1},
+        {"b": 2},
+    ]
+    assert ubl_invoice._elements({}, "k") == []
+    assert projections._strings("one") == ["one"]
+    assert projections._strings(["a", "", None]) == ["a"]
+    assert projections._strings(None) == []
+    assert presentation.money(None) == DASH
+    assert presentation.money("336.9") == "336.90"
+    assert presentation.percent(None) == DASH
+    assert presentation.percent("19.0") == "19"
+    assert presentation.percent("7.5") == "7.5"
+    assert adapters.reportlab._invoice_facts is projections.invoice_facts
+    assert adapters.reportlab._mapping is ubl_invoice._mapping
+    assert adapters.reportlab._elements is ubl_invoice._elements
+    assert adapters.reportlab.money is presentation.money
+    assert adapters.reportlab.percent is presentation.percent
 
 
 def test_reportlab_invoice_facts_preserve_lexical_values(adapters):
-    facts = adapters.reportlab._invoice_facts(bound_document(rich_root()))
+    document = bound_document(rich_root())
+    facts = ubl_projections.invoice_facts(document)
+    assert adapters.reportlab._invoice_facts(document) == facts
     assert facts["id"] == "INV-42"
     assert facts["currency"] == "EUR"
     assert facts["notes"] == ["first note", "second note"]
@@ -1828,7 +1842,9 @@ def test_reportlab_invoice_facts_preserve_lexical_values(adapters):
 
 
 def test_reportlab_invoice_facts_single_forms(adapters):
-    facts = adapters.reportlab._invoice_facts(bound_document(single_root()))
+    document = bound_document(single_root())
+    facts = ubl_projections.invoice_facts(document)
+    assert adapters.reportlab._invoice_facts(document) == facts
     assert facts["notes"] == ["only note"]
     assert facts["supplier"]["name"] is None
     assert facts["supplier"]["address"] == ["Only Street", "FR"]
@@ -1842,7 +1858,9 @@ def test_reportlab_invoice_facts_single_forms(adapters):
 
 
 def test_reportlab_invoice_facts_minimal_document(adapters):
-    facts = adapters.reportlab._invoice_facts(bound_document({}))
+    document = bound_document({})
+    facts = ubl_projections.invoice_facts(document)
+    assert adapters.reportlab._invoice_facts(document) == facts
     assert facts["id"] is None
     assert facts["currency"] is None
     assert facts["notes"] == []
@@ -1960,8 +1978,9 @@ def test_reportlab_loader_imports_the_real_submodules(adapters, monkeypatch):
         ),
         "reportlab.lib.units": SimpleNamespace(mm=renderer.mm),
     }
-    monkeypatch.setattr(adapters.reportlab, "import_module", lambda name: modules[name])
-    loaded = adapters.reportlab._load_reportlab()
+    monkeypatch.setattr(reportlab_presentation, "import_module", lambda name: modules[name])
+    loaded = reportlab_presentation._load_reportlab()
+    assert adapters.reportlab._load_reportlab is reportlab_presentation._load_reportlab
     assert loaded.colors is modules["reportlab.lib.colors"]
     assert loaded.ta_left == "LEFT"
     assert loaded.a4 == "A4"
