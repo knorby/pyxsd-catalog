@@ -132,6 +132,38 @@ python -m pytest -q -rs tests/test_{bpmn,citygml,musicxml,opendrive,xrechnung}_e
   tests/catalog/test_xrechnung_example_sources.py
 ```
 
+## What you can contribute
+
+A vocabulary family can contribute schemas and resources alone, declarative
+formulas alone, Python operations alone, or any combination. Every deliverable
+is first-class; contributing one must not require an unrelated adapter,
+provider, runner, or registry edit.
+
+- **Schemas and resources:** add versioned records and verified references.
+  Schema consumers use supported public core interfaces and ordinary supported
+  `pyxsd.Schema` objects directly; do not add family-local resolver workarounds.
+- **Python operations:** write ordinary Python operations over the authoritative
+  `pyxsd` document or schema view and ordinary arguments, independent of adapter
+  contexts and renderer mappings. Keep canonical document interpretation
+  separate from presentation and projections, and preserve structure, order,
+  repetition, and exact lexical values. Keep extension requirements selective;
+  actual binding-mixin mechanics depend on the future core extension framework.
+- **Declarative formulas:** TOML-plus-stylesheet or existing-provider
+  declarations with no Python module or wrapper are complete formula
+  contributions. Preserve nested implementations, validation gates, explicit
+  selection, and exact-ID overrides.
+- **Private local authoring:** a private contributor can use local manifests and
+  manifest-anchored `path=` resources or exact-ID overrides without a hosted
+  resource, package, provider, fork, or release.
+
+Official components are independently managed downloadable artifacts or
+offline-bundleable packs outside Python distributions. Keep component notices
+and licensing evidence separate from the Python distribution, preserve inherited
+code attribution, and retain upstream pins and notices. Do not put component
+payloads in `src/pyxsd_catalog`. Probe and execution paths never install tools
+or packages; an explicitly authorized on-demand operation or ahead-of-time
+verified fetch/bundle import populates the same verified store.
+
 For design constraints and public import paths, see
 [Architecture](docs/architecture.md). For bundled and upstream terms, see
 [NOTICE](NOTICE).

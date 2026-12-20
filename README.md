@@ -1,15 +1,54 @@
 # pyxsd-catalog
 
-`pyxsd-catalog` ships the official [TOML manifests](src/pyxsd_catalog/manifests/),
-content resources, and provider adapters for [pyxsd](https://github.com/knorby/pyxsd).
-The collection includes UBL schemas, an XRechnung validation profile, PDF
-conversion formulas for XHTML and XRechnung invoices, verified MusicXML 4.0,
-BPMN 2.0, CityGML 2.0/GML 3.1.1, and OpenDRIVE 1.4/1.5/1.7 resources with
-OASIS mappings, and optional HTML recovery and Pandoc provider records. The
-MusicXML, BPMN, CityGML, OpenDRIVE, and XRechnung example families select
-pinned records through their `sources.toml` files. The base distribution has
-no dependencies of its own; optional tools belong to extras or external
-executables and are never installed automatically.
+`pyxsd-catalog` provides three first-class deliverables for
+[pyxsd](https://github.com/knorby/pyxsd):
+
+1. **Schema and resource collections** with versioned identities, verified
+   acquisition, and direct schema consumption through supported public
+   `pyxsd.Schema` interfaces.
+2. **Vocabulary-specific Python operations and extensions** owned by each
+   family, reusable by ordinary applications and future binding extensions.
+3. **Declarative transformation formulas** with independently selectable
+   implementations, including TOML-plus-stylesheet formulas with no Python
+   module or wrapper.
+
+The official [TOML manifests](src/pyxsd_catalog/manifests/) include UBL schemas,
+an XRechnung validation profile, PDF conversion formulas for XHTML and
+XRechnung invoices, verified MusicXML 4.0, BPMN 2.0, CityGML 2.0/GML 3.1.1, and
+OpenDRIVE 1.4/1.5/1.7 resources with OASIS mappings, and optional HTML recovery
+and Pandoc provider records. The MusicXML, BPMN, CityGML, OpenDRIVE, and
+XRechnung example families select pinned records through their `sources.toml`
+files. The base distribution has no dependencies of its own; optional tools
+belong to extras or external executables and are never installed automatically.
+
+## Product model
+
+Family ownership gives each vocabulary family its manifests, canonical
+references, reusable Python operations, concrete tests, and component sources
+beside its records. Reusable behavior is written as ordinary Python operations
+over the authoritative `pyxsd` document or schema view and ordinary arguments,
+using only supported public core interfaces and independent of adapter contexts
+and renderer mappings. Providers, adapters, and runners stay thin translation,
+transport, and invocation layers for discovery and execution; they delegate to
+family operations or declarative transforms and do not own vocabulary
+semantics. See [Architecture](docs/architecture.md) and
+[AGENTS](AGENTS.md) for the full contract.
+
+- **Schemas and resources:** consumers select a family revision, provision its
+  pinned components, and use ordinary supported `pyxsd.Schema` objects directly;
+  schema consumption does not require a pipeline.
+- **Vocabulary operations:** canonical document interpretation preserves
+  structure, order, repetition, and exact lexical values over the authoritative
+  bound document. Presentation, report layout, and summary projections remain
+  separately named so their choices do not leak into other vocabulary consumers.
+- **Declarative formulas:** TOML with a stylesheet or existing-provider resource
+  needs no Python module or wrapper. Cross-vocabulary composition, nested
+  implementations, typed intermediates, validation gates, explicit
+  implementation selection, provider independence, private exact-ID overrides,
+  and private local `path=` resources remain first-class.
+- **Future extensions:** keep operations delegation-ready. Actual binding-mixin
+  and extension-collection mechanics depend on the future core extension
+  framework; this catalog does not invent or claim a binding framework.
 
 ## Install the candidate
 
@@ -29,6 +68,35 @@ Choose `html5lib` for HTML recovery, `reportlab` for direct invoice PDF,
 Pandoc is an external executable. See [Contributing](CONTRIBUTING.md) for
 candidate tests and [Architecture](docs/architecture.md) for the API and
 provisioning boundaries.
+
+## Provision components and work offline
+
+Official components (stylesheets, grammars, schemas, and other external
+payloads) are independently managed downloadable artifacts or offline-bundleable
+data packs outside the Python distributions. They carry their own revision,
+digest, rights, and notices; private local components remain supported, and
+`src/pyxsd_catalog` is reserved for Python and TOML. Licensing evidence for
+components stays separate from the Python package metadata and notices; see
+[NOTICE](NOTICE).
+
+Discovery, inspection, `pyxsd pipeline routes`, and offline preflight are
+side-effect-free and never fetch. Both acquisition modes populate the same
+verified store:
+
+- **Ahead-of-time:** fetch pinned resources with `pyxsd catalog fetch` or import
+  a verified offline bundle with `pyxsd catalog import`. Later runs work
+  offline.
+- **On-demand:** an execution or schema operation explicitly authorized for
+  on-demand acquisition fetches the missing selected resources once and leaves
+  them verified for later offline runs. Acquisition is never implicit, and
+  `OFFLINE` execution never fetches.
+
+Selected dependency scope follows the selected resource closure across runtime
+preflight, selected locks, acquisition, and bundles. Selecting one
+implementation provisions only its resources and requirements and never
+provisions another implementation's resources or requirements. Python extras,
+runners, executables, native libraries, and extensions are required only by
+the operation, implementation, or mode that uses them.
 
 ## Inspect the collection
 
@@ -294,8 +362,9 @@ pyxsd catalog show catalog:pyxsd.official/requirement/pandoc@1
 
 An application author keeps the installed official catalog, adds one local
 manifest and its stylesheets, and reuses the official XHTML-to-DOCX
-implementation. No provider code, fork, or release is needed. The synthetic
-project in
+implementation. A TOML-plus-stylesheet formula needs no Python module or
+wrapper, provider code, fork, or hosted component; its stylesheets are
+manifest-anchored `path=` resources. The synthetic project in
 [`tests/fixtures/private-ingredient`](tests/fixtures/private-ingredient/catalog.toml)
 is the worked example. It declares a private format, two XSLT transforms to
 the official `catalog:pyxsd.official/format/xhtml@1`, one formula, and two
@@ -533,9 +602,11 @@ current resource views from `Catalog.fetch`. MCP uses `pyxsd_catalog_lock`
 with action `create`, `verify`, or `update`, passing `formula`,
 `implementation`, `lock_json`, and the resource `refs` an update needs. All
 three record the same lock for the same selection and manifest identities.
-Lock verification checks the resource records in that selection. A stylesheet
-named only in transform settings is outside the lock's resource list; its
-bytes are checked against the resource pin when the transform runs.
+Lock verification checks the resource records in that selection. Resources
+named only by transform settings, including stylesheets in nested
+implementations, belong to the selected resource closure just as
+formula-declared resources do; runtime preflight, selected locks, acquisition,
+and bundles resolve that same selected resource closure.
 
 Verification never rewrites the lock:
 

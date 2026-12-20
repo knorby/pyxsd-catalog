@@ -1,1 +1,1 @@
-"""Declarative catalog manifests for pyxsd."""
+"""Schema and resource collections, vocabulary operations, and declarative formulas for pyxsd."""

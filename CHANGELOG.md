@@ -13,3 +13,11 @@
   formulas, `SHA256SUMS`, and the catalog-owned `release-index.json` recording
   the tested core range, manifest/provider compatibility, record/resource
   identities, NOTICE digests, and upstream license files.
+- Establish vocabulary-oriented product guidance for three first-class
+  deliverables: schema/resource collections, vocabulary-specific Python
+  operations and extensions, and declarative formulas. Document family
+  ownership, thin adapters, canonical versus presentation boundaries, private
+  local formula authoring, selected dependency scope, ahead-of-time and
+  authorized on-demand component acquisition, separately managed downloadable
+  or offline-bundleable components, and licensing evidence for Python versus
+  components.

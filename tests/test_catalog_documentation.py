@@ -11,7 +11,10 @@ import pytest
 
 from pyxsd_catalog.adapters.pandoc import PandocLimits
 
-README = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+GUIDANCE_DOCUMENTS = ("README.md", "AGENTS.md", "docs/architecture.md")
+OLD_PACKAGE_IDENTITY = "Declarative catalog manifests for pyxsd."
 NS = "catalog:pyxsd.official"
 ADAPTER_EXPORTS = {
     "html5lib": {
@@ -191,3 +194,147 @@ def test_documented_pandoc_probe_executes(hide_pandoc, monkeypatch, tmp_path):
     exec(compile(example, "README.md (Pandoc probe)", "exec"), namespace)
     if hide_pandoc:
         assert not namespace["probe"].available
+
+
+def _guidance_text(document):
+    return " ".join((ROOT / document).read_text(encoding="utf-8").split()).lower()
+
+
+@pytest.mark.parametrize("document", GUIDANCE_DOCUMENTS)
+def test_guidance_presents_three_first_class_deliverables(document):
+    text = _guidance_text(document)
+    for concept, phrases in {
+        "schema and resource collections": ("schema and resource collections",),
+        "vocabulary operations": ("vocabulary-specific python operations and extensions",),
+        "declarative formulas": (
+            "declarative transformation formulas",
+            "declarative formulas",
+        ),
+        "equal deliverables": ("first-class deliverables",),
+    }.items():
+        assert any(phrase in text for phrase in phrases), (document, concept)
+
+
+@pytest.mark.parametrize("document", GUIDANCE_DOCUMENTS)
+def test_guidance_establishes_family_ownership_and_thin_boundaries(document):
+    text = _guidance_text(document)
+    for concept, phrases in {
+        "family ownership": ("family ownership", "family owns", "families own", "family-owned"),
+        "ordinary python operations": (
+            "ordinary python operations",
+            "ordinary python functions",
+            "ordinary functions",
+            "plain python operations",
+        ),
+        "thin adapters": (
+            "thin providers, adapters, and runners",
+            "thin adapter",
+            "thin translation",
+        ),
+        "canonical interpretation": (
+            "canonical document interpretation",
+            "canonical interpretation",
+        ),
+        "presentation": ("presentation",),
+        "projections": ("projections",),
+        "public core interfaces": (
+            "supported public core interfaces",
+            "supported public `pyxsd` interfaces",
+            "supported public pyxsd interfaces",
+            "public pyxsd interfaces",
+            "public `pyxsd` interfaces",
+        ),
+    }.items():
+        assert any(phrase in text for phrase in phrases), (document, concept)
+
+
+@pytest.mark.parametrize("document", GUIDANCE_DOCUMENTS)
+def test_guidance_covers_declarative_and_private_authoring(document):
+    text = _guidance_text(document)
+    for concept, phrases in {
+        "toml plus stylesheet": ("toml-plus-stylesheet", "toml manifest plus stylesheet"),
+        "no python wrapper": ("no python module or wrapper", "no python wrapper"),
+        "private local path": ("path=",),
+        "private authoring": ("private local", "private author", "private contributor"),
+        "exact-id overrides": ("exact-id override", "exact override"),
+    }.items():
+        assert any(phrase in text for phrase in phrases), (document, concept)
+
+
+@pytest.mark.parametrize("document", GUIDANCE_DOCUMENTS)
+def test_guidance_covers_acquisition_modes_and_selected_dependency_scope(document):
+    text = _guidance_text(document)
+    for concept, phrases in {
+        "ahead-of-time acquisition": ("ahead-of-time", "ahead of time"),
+        "on-demand acquisition": ("on-demand", "on demand"),
+        "explicit authorization": (
+            "explicitly authorized",
+            "explicit authorization",
+            "explicitly authorizes",
+        ),
+        "never implicit": ("never implicit",),
+        "verified store": ("verified store",),
+        "offline": ("offline",),
+        "selected dependency scope": ("selected dependency scope",),
+        "selected resource closure": ("selected resource closure",),
+    }.items():
+        assert any(phrase in text for phrase in phrases), (document, concept)
+
+
+@pytest.mark.parametrize("document", ["AGENTS.md", "docs/architecture.md"])
+def test_guidance_separates_components_licensing_and_future_extensions(document):
+    text = _guidance_text(document)
+    for concept, phrases in {
+        "independently managed components": ("independently managed", "independently distributed"),
+        "downloadable components": ("downloadable",),
+        "offline-bundleable components": ("offline-bundleable", "offline bundle"),
+        "licensing evidence": ("licensing evidence",),
+        "future extension framework": ("future core extension framework",),
+        "binding mixins": ("mixin",),
+        "no invented framework": ("do not invent",),
+    }.items():
+        assert any(phrase in text for phrase in phrases), (document, concept)
+
+
+def test_package_metadata_and_docstring_name_the_three_deliverables():
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    description = " ".join(config["project"]["description"].split())
+    module = import_module("pyxsd_catalog")
+    assert module.__doc__ is not None
+    docstring = " ".join(module.__doc__.split())
+    for identity in (description, docstring):
+        assert identity != OLD_PACKAGE_IDENTITY
+        assert not identity.lower().startswith(OLD_PACKAGE_IDENTITY.lower())
+        lowered = identity.lower()
+        for token in ("schema", "resource", "vocabulary", "formula", "declarative"):
+            assert token in lowered, (identity, token)
+
+
+def test_contributing_covers_every_contribution_mode():
+    text = _guidance_text("CONTRIBUTING.md")
+    for concept, phrases in {
+        "schemas and resources alone": (
+            "schemas and resources alone",
+            "schema and resource collections",
+        ),
+        "declarative formulas alone": ("declarative formulas alone",),
+        "python operations alone": ("python operations alone",),
+        "combined contribution": ("any combination", "combination of"),
+        "no unrelated adapter edit": ("unrelated adapter", "unrelated provider"),
+        "private local paths": ("path=",),
+        "private overrides": ("override",),
+        "licensing evidence": ("licensing evidence",),
+    }.items():
+        assert any(phrase in text for phrase in phrases), (concept, phrases)
+
+
+def test_changelog_records_vocabulary_oriented_guidance():
+    text = _guidance_text("CHANGELOG.md")
+    for phrase in (
+        "first-class deliverables",
+        "vocabulary",
+        "family ownership",
+        "selected dependency scope",
+        "acquisition",
+    ):
+        assert phrase in text, phrase
