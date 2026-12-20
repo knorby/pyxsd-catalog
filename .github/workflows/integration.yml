@@ -20,14 +20,14 @@ permissions:
 
 jobs:
   real-tools:
-    name: Installed html5lib, Pandoc, PDF, CLI, runner, and MCP / Python ${{ matrix.python }}
-    # The mandatory confined CLI cases need Darwin's sandbox-exec.
-    runs-on: macos-15
+    name: Installed html5lib, Pandoc, PDF, CLI, runner, and MCP / ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
     # Coverage on older interpreters adds substantial time to real invoice validation.
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-15]
         python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     env:
       PYXSD_WHEEL_URL: ${{ inputs.core_wheel_url || vars.PYXSD_WHEEL_URL }}
@@ -41,18 +41,69 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
-      - name: Provision real tools in the test runner
+      - name: Install native Linux libraries and bubblewrap
+        if: runner.os == 'Linux'
         run: |
-          brew install pandoc pango
-          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Install native macOS libraries
+        if: runner.os == 'macOS'
+        run: brew install pango
+      - name: Install digest-pinned Pandoc
+        shell: bash
+        run: |
+          pandoc_version=3.14
+          case "$RUNNER_OS:$RUNNER_ARCH" in
+            Linux:X64)
+              asset=pandoc-3.14-linux-amd64.tar.gz
+              digest=c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8
+              check=(sha256sum --check)
+              ;;
+            macOS:ARM64)
+              asset=pandoc-3.14-arm64-macOS.zip
+              digest=58d6593884fec9d4424b641b92503c316d9c36decb2891ff8d73ae74dd3b6304
+              check=(shasum -a 256 -c)
+              ;;
+            macOS:X64)
+              asset=pandoc-3.14-x86_64-macOS.zip
+              digest=891708579061e7b1c1a6ce0df30ebb3cb2b6d0ca045ed3c8554ab830c1e0c270
+              check=(shasum -a 256 -c)
+              ;;
+            *) echo "No pinned Pandoc for $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          archive="$RUNNER_TEMP/$asset"
+          bin="$RUNNER_TEMP/pandoc-bin"
+          mkdir -p "$bin"
+          curl --fail --silent --show-error --location \
+            "https://github.com/jgm/pandoc/releases/download/$pandoc_version/$asset" \
+            --output "$archive"
+          echo "$digest  $archive" | "${check[@]}" -
+          case "$asset" in
+            *.zip) unzip -p "$archive" '*/bin/pandoc' > "$bin/pandoc" ;;
+            *) tar -xOf "$archive" "pandoc-$pandoc_version/bin/pandoc" > "$bin/pandoc" ;;
+          esac
+          chmod +x "$bin/pandoc"
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Build catalog wheel and sdist
         run: uv build
-      - name: Catalog-only and cross-distribution suites (separate pytest reports)
+      - name: Catalog and cross-distribution suites with bubblewrap
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
-          PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite
+          PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite \
+            --exclude-darwin-sandbox
+      - name: Catalog and cross-distribution suites with sandbox-exec
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          wheel=(dist/pyxsd_catalog-*.whl)
+          DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib" \
+            PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite
       - name: Require changed production statements and branch destinations
+        # Linux deselects the Darwin sandbox CLI paths measured by this full run.
+        if: runner.os == 'macOS'
         env:
           PATCH_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |

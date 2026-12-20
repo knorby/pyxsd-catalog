@@ -41,7 +41,7 @@ NS = "catalog:pyxsd.official"
 
 
 def _require_bwrap() -> None:
-    """Require a bwrap that can create namespaces, or skip only on that host limit."""
+    """Require a bwrap that can create namespaces."""
     bwrap = shutil.which("bwrap")
     assert bwrap is not None, (
         "real CLI confinement proof needs bwrap on PATH; "
@@ -68,9 +68,6 @@ def _require_bwrap() -> None:
     if probe.returncode == 0:
         return
     detail = (probe.stderr or probe.stdout).strip()
-    lowered = detail.lower()
-    if "namespace" in lowered or "apparmor" in lowered or "permission denied" in lowered:
-        pytest.skip(f"bwrap cannot create namespaces on this host: {detail}")
     pytest.fail(f"bwrap capability probe failed: {detail}")
 
 
@@ -198,6 +195,7 @@ def _parameters(uvx_path, wheels, uv_cache_dir, *, extra, backend, env_extra, cw
     for provider_id, env_name in provider_env:
         args += ["--provider-env", f"{provider_id}={env_name}"]
     env = {
+        **{key: os.environ[key] for key in ("UV_CONSTRAINT",) if key in os.environ},
         "UV_ISOLATED": "1",
         "UV_CACHE_DIR": str(uv_cache_dir),
         "PATH": _filtered_path(),
@@ -355,6 +353,7 @@ def test_uvx_base_catalog_trusted_local_refuses_external_route(
     # CLI parity: the same base executor reports the same remediation.
     pyxsd_wheel, catalog_wheel = wheels
     env = {
+        **{key: os.environ[key] for key in ("UV_CONSTRAINT",) if key in os.environ},
         "UV_ISOLATED": "1",
         "UV_CACHE_DIR": str(uv_cache_dir),
         "PATH": _filtered_path(),

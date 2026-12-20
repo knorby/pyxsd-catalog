@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tomllib
@@ -66,10 +67,168 @@ def test_required_real_tool_and_patch_coverage_matrix():
     assert job["strategy"]["matrix"]["python"] == PYTHONS
     assert job["env"]["PYXSD_REQUIRE_PANDOC"] == "1"
     run = commands(job)
-    assert "brew install pandoc pango" in run
+    assert set(job["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "macos-15"}
+    assert "brew install pango" in run
+    assert "libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b bubblewrap" in run
+    assert "brew install pandoc" not in run
+    suite_steps = [
+        step for step in job["steps"] if "test_installed_wheel.py suite" in step.get("run", "")
+    ]
+    assert len(suite_steps) == 2
+    assert {step["if"] for step in suite_steps} == {"runner.os == 'Linux'", "runner.os == 'macOS'"}
+    for step in suite_steps:
+        if step["if"] == "runner.os == 'Linux'":
+            assert "--exclude-darwin-sandbox" in step["run"]
+        else:
+            assert 'DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"' in step["run"]
+            assert "--exclude-darwin-sandbox" not in step["run"]
+    assert "pandoc_version=3.14" in run
+    assert "shasum -a 256 -c" in run
+    assert "pandoc-3.14-linux-amd64.tar.gz" in run
+    assert "pandoc-3.14-arm64-macOS.zip" in run
+    assert "pandoc-3.14-x86_64-macOS.zip" in run
     assert "test_installed_wheel.py suite" in run
-    assert "test_installed_wheel.py patch" in run
+    patch_steps = [
+        step for step in job["steps"] if "test_installed_wheel.py patch" in step.get("run", "")
+    ]
+    assert len(patch_steps) == 1 and patch_steps[0]["if"] == "runner.os == 'macOS'"
     assert "github.event.pull_request.base.sha" in str(job)
+
+
+def test_only_darwin_sandbox_proofs_are_deselected_on_ubuntu():
+    harness = runpy.run_path(str(HARNESS))
+    suite_deselections = harness["suite_deselections"]
+    macos = suite_deselections(False)
+    linux = suite_deselections(True)
+    assert linux[: len(macos)] == macos
+    assert set(linux) - set(macos) == {
+        f"--deselect=tests/{node}"
+        for node in (
+            "test_xhtml_publication.py::test_real_transports_use_declared_type_for_extensionless_stylesheet[cli]",
+            "test_xhtml_publication.py::test_real_confined_cli_refuses_cross_origin_member_lookalikes",
+            "test_xhtml_publication.py::test_real_confined_cli_preserves_scheme_relative_authority_in_html_and_css",
+            "test_xhtml_publication.py::test_real_confined_cli_resolves_every_reference_form",
+            "test_xhtml_publication.py::test_real_confined_cli_resolves_normalized_members",
+            "test_xhtml_publication.py::test_real_confined_cli_article_pdf",
+            "test_xrechnung_local_transports.py::test_real_weasyprint_cli_allowed_asset",
+            "test_xrechnung_local_transports.py::test_real_weasyprint_cli_provider_route",
+            "test_xrechnung_local_transports.py::test_real_weasyprint_cli_supports_probe",
+            "test_xrechnung_local_transports.py::test_real_weasyprint_cli_denied_asset",
+            "test_xrechnung_local_transports.py::test_real_weasyprint_cli_network_denied",
+        )
+    }
+    assert "tests/test_xrechnung_cli.py" in harness["CROSS_FILES"]
+    assert "tests/integration/test_pipeline_uvx_catalog.py" in harness["CROSS_FILES"]
+
+
+def test_darwin_deselections_match_collected_nodes():
+    harness = runpy.run_path(str(HARNESS))
+
+    def collect(options):
+        files = [
+            str(ROOT / path)
+            for path in (
+                "tests/test_xhtml_publication.py",
+                "tests/test_xrechnung_local_transports.py",
+            )
+        ]
+        completed = subprocess.run(
+            [sys.executable, "-I", "-m", "pytest", "--collect-only", "-q", *files, *options],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        return {line.strip() for line in completed.stdout.splitlines() if "::" in line}
+
+    baseline = collect(())
+    remaining = collect(harness["suite_deselections"](True))
+    for node in (*harness["CROSS_NODES"], *harness["DARWIN_SANDBOX_NODES"]):
+        if node.split("::", 1)[0] not in {
+            "tests/test_xrechnung_local_transports.py",
+            "tests/test_xhtml_publication.py",
+        }:
+            continue
+        matching = {item for item in baseline if item == node or item.startswith(f"{node}[")}
+        assert matching, f"selector matches no node: {node}"
+        assert not matching & remaining, f"selector did not deselect: {node}"
+
+
+def test_require_pandoc_refuses_a_different_release(tmp_path):
+    require_pandoc = runpy.run_path(str(HARNESS))["require_pandoc"]
+    pandoc = tmp_path / "pandoc"
+    pandoc.write_text("#!/bin/sh\necho 'pandoc 3.13'\n", encoding="utf-8")
+    pandoc.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
+    with pytest.raises(ValueError, match=r"Pandoc 3\.14 is required"):
+        require_pandoc(env)
+
+
+def test_require_pandoc_accepts_the_pinned_release(tmp_path):
+    require_pandoc = runpy.run_path(str(HARNESS))["require_pandoc"]
+    pandoc = tmp_path / "pandoc"
+    pandoc.write_text(
+        '#!/bin/sh\ncase "$1" in --version) echo "pandoc 3.14";; *) printf "xml\\n";; esac\n',
+        encoding="utf-8",
+    )
+    pandoc.chmod(0o755)
+    require_pandoc({**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"})
+
+
+def test_constraints_pin_tools_and_extras_without_emitting_a_checkout(tmp_path):
+    export_constraints = runpy.run_path(str(HARNESS))["export_constraints"]
+    path = export_constraints(tmp_path, os.environ.copy())
+    requirements = {
+        line
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line and not line.lstrip().startswith("#")
+    }
+    locked = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    names = {"pytest", "pytest-cov", "pypdf", "pyyaml", "reportlab", "weasyprint", "html5lib"}
+    assert {
+        f"{package['name']}=={package['version']}"
+        for package in locked["package"]
+        if package["name"] in names
+    } <= requirements
+    assert all("pyxsd-catalog" not in line and "file:" not in line for line in requirements)
+
+
+def test_released_core_acquisition_pins_the_downloader(tmp_path):
+    uv = tmp_path / "uv"
+    uv.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 17\n", encoding="utf-8")
+    uv.chmod(0o755)
+    env = {
+        key: val
+        for key, val in os.environ.items()
+        if key not in {"PYXSD_WHEEL", "PYXSD_WHEEL_URL", "PYXSD_WHEEL_SHA256"}
+    }
+    result = invoke("core-only", env={**env, "PATH": str(tmp_path)})
+    assert result.returncode != 0
+    assert (
+        result.stdout.splitlines()[result.stdout.splitlines().index("--with") + 1] == "pip==26.1.2"
+    )
+    assert "--only-binary=:all:" in result.stdout
+    assert "pyxsd>=1.6,<2" in result.stdout
+
+
+@pytest.mark.parametrize("skipped", [False, True])
+def test_required_pytest_gate_reports_properties_and_rejects_skips(tmp_path, skipped):
+    pytest_gate = runpy.run_path(str(HARNESS))["pytest_gate"]
+
+    def run(*args):
+        assert "junit_family=xunit1" in args
+        skip = '<skipped message="missing native tool"/>' if skipped else ""
+        (tmp_path / "proof.xml").write_text(
+            f'<testsuite><testcase name="provider">{skip}</testcase></testsuite>'
+        )
+
+    if skipped:
+        with pytest.raises(ValueError, match="provider: missing native tool"):
+            pytest_gate(run, tmp_path, "proof", ())
+    else:
+        pytest_gate(run, tmp_path, "proof", ())
 
 
 @pytest.mark.parametrize("name", ["ci", "integration"])

@@ -19,7 +19,15 @@ Pre-commit needs Gitleaks on `PATH` and Go to build TruffleHog.
 Install the local hooks with `uv run --locked pre-commit install`.
 The CI run omits only the local protected-branch commit guard.
 
-### Candidate wheels and local CI
+### Locked CI inputs and candidate wheels
+
+The harness exports the locked development group and extras from `uv.lock`
+and supplies them as `UV_CONSTRAINT` to its `uv pip` installs and test
+`uvx` subprocesses. This pins test tooling and optional library versions
+without installing optional extras into the base gates. The released-core
+download uses a pinned pip version. CI installs Pandoc 3.14 from a
+SHA-256-verified release archive for its OS/architecture and requires that
+exact version with XML input and output.
 
 For GitHub Actions, dispatch **Catalog CI** and **Catalog real-tool integration**
 with `core_wheel_url` and `core_wheel_sha256`. The URL must be an accessible
@@ -57,12 +65,17 @@ PDF extras and core `mcp` and `bundles` extras. It reports catalog-owned
 coverage and cross-distribution CLI, runner and MCP tests separately,
 including the clean MCP worker cases that must refuse external routes.
 
-Run the full suite on macOS with `sandbox-exec`, Pandoc ≥3.8 with the XML
-reader and writer, native WeasyPrint libraries, and network access to the
-pinned invoice archives. With Homebrew, use `brew install pandoc pango` and
-set `DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"`. Missing tools or
-skipped selected tests fail the harness. None of the installation commands
-run inside the library or its providers.
+Run the full suite with Pandoc 3.14 (XML reader and writer), native
+WeasyPrint libraries, and network access to the pinned invoice archives.
+macOS exercises confined CLI cases through `sandbox-exec`; Linux runs the
+same suite through bubblewrap. On Linux, install
+`libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b bubblewrap` and pass
+`--exclude-darwin-sandbox` to deselect only the explicit macOS
+`sandbox-exec` node IDs. On macOS with Homebrew, use
+`brew install pango` and export `DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"`
+in the same step that launches Python. Missing tools or skipped selected
+tests fail the harness. None of the installation commands run inside the
+library or its providers.
 
 Set `BASE_REV` to the pull request base commit or the local comparison
 commit. The patch gate uses branch coverage of the production
@@ -77,6 +90,9 @@ checkouts. Use its Python for the following commands, with `PYXSD_WHEEL`,
 `PYXSD_CATALOG_WHEEL`, and `PYXSD_REQUIRE_PANDOC=1` set:
 
 ```sh
+uv export --locked --all-extras --no-emit-project --no-hashes \
+  --output-file "$TEST_ENV.constraints"
+export UV_CONSTRAINT="$TEST_ENV.constraints"
 uv venv --python 3.13 "$TEST_ENV"
 uv pip install --python "$TEST_ENV/bin/python" "$PYXSD_WHEEL[mcp,bundles]" \
   "$PYXSD_CATALOG_WHEEL[html5lib,xrechnung]" pytest pypdf

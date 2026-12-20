@@ -15,6 +15,8 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASED_CORE = "pyxsd>=1.6,<2"
+RELEASE_DOWNLOADER = "pip==26.1.2"
+PANDOC_VERSION = "3.14"
 PRODUCTION = "src/pyxsd_catalog/"
 RENDERERS = ("html5lib", "reportlab", "weasyprint")
 
@@ -32,6 +34,19 @@ CROSS_NODES = (
     "tests/test_pandoc_formulas.py::test_real_xhtml_docx_formula",
     "tests/test_xrechnung_local_transports.py::test_real_reportlab_prepared_runner_route",
     "tests/test_xrechnung_local_transports.py::test_real_weasyprint_prepared_runner_route",
+)
+DARWIN_SANDBOX_NODES = (
+    "tests/test_xhtml_publication.py::test_real_transports_use_declared_type_for_extensionless_stylesheet[cli]",
+    "tests/test_xhtml_publication.py::test_real_confined_cli_refuses_cross_origin_member_lookalikes",
+    "tests/test_xhtml_publication.py::test_real_confined_cli_preserves_scheme_relative_authority_in_html_and_css",
+    "tests/test_xhtml_publication.py::test_real_confined_cli_resolves_every_reference_form",
+    "tests/test_xhtml_publication.py::test_real_confined_cli_resolves_normalized_members",
+    "tests/test_xhtml_publication.py::test_real_confined_cli_article_pdf",
+    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_allowed_asset",
+    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_provider_route",
+    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_supports_probe",
+    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_denied_asset",
+    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_network_denied",
 )
 LAZY_TESTS = (
     "tests/test_catalog_package.py::test_wheel_metadata_and_contents",
@@ -59,7 +74,7 @@ def core_wheel(work, env):
                 "--python",
                 sys.executable,
                 "--with",
-                "pip",
+                RELEASE_DOWNLOADER,
                 "python",
                 "-I",
                 "-m",
@@ -137,6 +152,8 @@ def pytest_gate(run, work, name, paths, options=()):
         "-rs",
         "-p",
         "no:cacheprovider",
+        "-o",
+        "junit_family=xunit1",
         f"--junitxml={report}",
         *options,
         *(str(ROOT / path) for path in paths),
@@ -150,16 +167,42 @@ def pytest_gate(run, work, name, paths, options=()):
         raise ValueError(f"{name} requires every selected test to run:\n" + "\n".join(skips))
 
 
-def require_pandoc():
-    version = subprocess.check_output(["pandoc", "--version"], text=True).splitlines()[0]
-    match = re.fullmatch(r"pandoc (\d+)\.(\d+)(?:\.\d+)*", version)
-    if not match or tuple(map(int, match.groups())) < (3, 8):
-        raise ValueError(f"Pandoc >=3.8 is required (found {version})")
+def require_pandoc(env):
+    version = subprocess.check_output(["pandoc", "--version"], text=True, env=env).splitlines()[0]
+    if version != f"pandoc {PANDOC_VERSION}":
+        raise ValueError(f"Pandoc {PANDOC_VERSION} is required (found {version})")
     for option in ("--list-input-formats", "--list-output-formats"):
-        formats = subprocess.check_output(["pandoc", option], text=True).splitlines()
+        formats = subprocess.check_output(["pandoc", option], text=True, env=env).splitlines()
         if "xml" not in formats:
             raise ValueError(f"Pandoc must support XML ({option})")
     print(version, flush=True)
+
+
+def export_constraints(work, env):
+    path = work / "catalog-constraints.txt"
+    subprocess.run(
+        [
+            "uv",
+            "--no-config",
+            "export",
+            "--locked",
+            "--all-extras",
+            "--no-emit-project",
+            "--no-hashes",
+            "--output-file",
+            str(path),
+        ],
+        cwd=ROOT,
+        env=env,
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    return path
+
+
+def suite_deselections(exclude_darwin_sandbox):
+    nodes = CROSS_NODES + DARWIN_SANDBOX_NODES if exclude_darwin_sandbox else CROSS_NODES
+    return tuple(f"--deselect={path}" for path in nodes)
 
 
 def run_gates(args, work):
@@ -202,18 +245,19 @@ def run_gates(args, work):
     env["PYXSD_WHEEL"] = str(core)
     packages = [str(core)]
     if mode != "core-only":
-        packages += [str(catalog), "pytest>=8.4", "pypdf>=6"]
+        env["UV_CONSTRAINT"] = str(export_constraints(work, env))
+        packages += [str(catalog), "pytest", "pypdf"]
     if mode == "clean-worker":
         packages[0] = f"{core}[mcp]"
     if mode == "suite":
-        require_pandoc()
+        require_pandoc(env)
         env["PYXSD_REQUIRE_PANDOC"] = "1"
         packages = [
             f"{core}[mcp,bundles]",
             f"{catalog}[html5lib,reportlab,weasyprint,xrechnung]",
             *packages[2:],
-            "pytest-cov>=7",
-            "pyyaml>=6",
+            "pytest-cov",
+            "pyyaml",
         ]
     subprocess.run(
         ["uv", "--no-config", "pip", "install", "--python", str(python), *packages],
@@ -264,7 +308,7 @@ if "weasyprint" not in sys.argv[1:]:
         cov = ("--cov", f"--cov-config={ROOT / 'pyproject.toml'}", "--cov-report=")
         excluded = (
             *(f"--ignore={ROOT / path}" for path in CROSS_FILES),
-            *(f"--deselect={path}" for path in CROSS_NODES),
+            *suite_deselections(args.exclude_darwin_sandbox),
         )
         pytest_gate(run, work, "catalog-only", ("tests",), (*cov, *excluded))
         pytest_gate(
@@ -348,6 +392,11 @@ def main():
         "mode", choices=("core-only", "lazy-base", "clean-worker", "suite", "patch")
     )
     parser.add_argument("--coverage-json", type=Path, default=Path("coverage.json"))
+    parser.add_argument(
+        "--exclude-darwin-sandbox",
+        action="store_true",
+        help="deselect sandbox-exec-only tests in the Linux suite",
+    )
     parser.add_argument("--base", default="HEAD^", help="base Git revision for the patch gate")
     args = parser.parse_args()
     try:
