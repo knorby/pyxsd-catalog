@@ -70,6 +70,7 @@ LICENSES = {"LICENSE", "NOTICE", "licenses/BSD-3-Clause.txt", "licenses/GPL-2.0.
 LICENSE_EXPRESSION = "Apache-2.0 AND BSD-3-Clause AND GPL-2.0-or-later"
 PACKAGE_CONTENT = {
     "pyxsd_catalog/__init__.py",
+    "pyxsd_catalog/_schemas.py",
     "pyxsd_catalog/adapters/__init__.py",
     "pyxsd_catalog/adapters/_cli.py",
     "pyxsd_catalog/adapters/_cli_hook.py",
@@ -79,7 +80,11 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/adapters/weasyprint.py",
     "pyxsd_catalog/adapters/xhtml.py",
     "pyxsd_catalog/adapters/xrechnung_reportlab.py",
+    "pyxsd_catalog/bpmn/__init__.py",
+    "pyxsd_catalog/bpmn/schemas.py",
     "pyxsd_catalog/manifests/__init__.py",
+    "pyxsd_catalog/musicxml/__init__.py",
+    "pyxsd_catalog/musicxml/schemas.py",
     "pyxsd_catalog/release.py",
     "pyxsd_catalog/runners/__init__.py",
     "pyxsd_catalog/runners/_protocol.py",
@@ -433,6 +438,10 @@ def test_family_modules_import_without_optional_renderers():
         import json
         import sys
 
+        import pyxsd_catalog.bpmn
+        import pyxsd_catalog.bpmn.schemas
+        import pyxsd_catalog.musicxml
+        import pyxsd_catalog.musicxml.schemas
         import pyxsd_catalog.ubl
         import pyxsd_catalog.ubl.invoice
         import pyxsd_catalog.ubl.projections
