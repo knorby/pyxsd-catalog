@@ -1,18 +1,19 @@
-"""Convert documents through Pandoc's JSON or schema-validated XML AST."""
+"""Convert documents through Pandoc's JSON or schema-validated XML AST.
+
+Subprocess conversion and AST validation live in
+:mod:`pyxsd_catalog.pandoc.conversion` and :mod:`pyxsd_catalog.pandoc.ast`.
+This adapter retains provider discovery, transform record translation,
+occurrence and document conversion, resource pinning, provenance, and
+pipeline error mapping.
+"""
 
 from __future__ import annotations
 
 import os
-import re
 import shutil
-from _thread import LockType
 from collections.abc import Mapping
-from dataclasses import dataclass, field, fields, replace
-from io import BytesIO
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from threading import Lock
-from time import monotonic
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from pyxsd import Base64Binary, PyXSDError, XmlParserPolicy
@@ -20,8 +21,6 @@ from pyxsd.pipeline.documents import PipelineDocument
 from pyxsd.pipeline.errors import AdapterExecutionError, CapabilityUnavailable, Remediation
 from pyxsd.pipeline.values import DocumentProvenance, FormatRef
 from pyxsd.providers import ProviderProbe
-from pyxsd.providers.local import LocalInvocation, LocalProcessError, ProcessLimits, run_local
-from pyxsd.relaxng import compile as compile_relaxng
 from pyxsd.schemaless import (
     JsonLimitError,
     JsonLimits,
@@ -31,18 +30,33 @@ from pyxsd.schemaless import (
     xdm_to_native,
 )
 from pyxsd.source_spans import SourceIndex
-from pyxsd.xdm import NodeKind, XdmAtomic, XdmDocument, XdmNode, as_xdm, element_from_xdm
+from pyxsd.xdm import NodeKind, XdmAtomic, XdmDocument, XdmNode, as_xdm
 from pyxsd.xslt import SerializationParameters, XsltSerializationError, encode_xdm
+from pyxsd_catalog.pandoc.ast import (
+    _XML_SCHEMA_DIGEST,
+    _XML_SCHEMA_ID,
+    PandocAstError,
+    PandocXmlValidator,
+    validate_ast_version,
+)
+from pyxsd_catalog.pandoc.conversion import (
+    PandocConversionError,
+    PandocLimits,
+    PandocUnavailableError,
+    _extension_tokens,
+    _format_token,
+    _observe,
+    _standalone_token,
+    _writer_token,
+    convert,
+)
 
 if TYPE_CHECKING:
     from pyxsd.catalog import ResolvedResource, TransformRecord
-    from pyxsd.locations import IssueLocation
     from pyxsd.pipeline.adapters import AdapterContext, TransformAdapter, TransformInput
     from pyxsd.pipeline.providers import ProviderExecutionContext
     from pyxsd.providers import ProviderContext
-    from pyxsd.relaxng import RelaxNGSchema
     from pyxsd.resource_policy import ResourcePolicy
-    from pyxsd.schemaless import NativeJsonValue
     from pyxsd.xdm import XdmSequence
 
 __all__ = [
@@ -62,40 +76,10 @@ PANDOC_XML_AST_FORMAT = FormatRef(
     representation="xdm-document",
 )
 _DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-_XML_SCHEMA_ID = "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@1"
-_XML_SCHEMA_DIGEST = "c235e604439803494bcac5c0a5c236ab87496fe28d49fe21d8670174369cc08b"
 _CAPABILITIES = frozenset({"transform.pandoc"})
 _ADAPTER_ID = "pyxsd-catalog-pandoc"
 _SETTING_KEYS = frozenset({"from", "to", "standalone", "extensions", "limits"})
-_FORMAT_TOKEN = re.compile(r"[a-z][a-z0-9_]*", re.ASCII)
-_EXTENSION_TOKEN = re.compile(r"[+-][a-z][a-z0-9_]*", re.ASCII)
-_VERSION_LINE = re.compile(r"pandoc ((?:0|[1-9][0-9]*)(?:\.[0-9]+)*)(?:[ \t].*)?")
-_XML_API_VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:,(?:0|[1-9][0-9]*))*")
 _INSTALL = "https://pandoc.org/installing.html"
-
-
-@dataclass(frozen=True, slots=True)
-class PandocLimits:
-    """Independent byte and wall-time limits for one Pandoc conversion.
-
-    :raises TypeError: A byte limit is not an integer, or time is not numeric.
-    :raises ValueError: A limit is non-positive or time is not finite.
-    """
-
-    max_stdin_bytes: int = 16 * 1024 * 1024
-    max_stdout_bytes: int = 64 * 1024 * 1024
-    max_stderr_bytes: int = 1024 * 1024
-    max_time_seconds: float = 30.0
-
-    def __post_init__(self) -> None:
-        if type(self.max_stdin_bytes) is not int:
-            raise TypeError("max_stdin_bytes must be a positive integer")
-        if self.max_stdin_bytes <= 0:
-            raise ValueError("max_stdin_bytes must be a positive integer")
-        self._process_limits()
-
-    def _process_limits(self) -> ProcessLimits:
-        return ProcessLimits(self.max_time_seconds, self.max_stdout_bytes, self.max_stderr_bytes)
 
 
 _LIMIT_NAMES = frozenset(field.name for field in fields(PandocLimits))
@@ -139,74 +123,11 @@ def _executable(paths: Mapping[str, str], environment: Mapping[str, str]) -> str
     return os.path.abspath(found)
 
 
-def _run(executable: str, argv: tuple[str, ...], stdin: bytes, limits: ProcessLimits) -> bytes:
-    try:
-        with TemporaryDirectory(prefix="pandoc-") as directory:
-            result = run_local(
-                LocalInvocation(
-                    executable,
-                    argv,
-                    Path(directory),
-                    {},
-                    "pandoc-sandbox" if argv[0] == "--sandbox" else "pandoc-probe",
-                ),
-                input=stdin,
-                limits=limits,
-            )
-    except (LocalProcessError, OSError) as error:
-        raise _error(f"Pandoc {argv[0]} failed: {error}") from error
-    if result.returncode:
-        diagnostic = result.stderr[:512].decode("utf-8", errors="replace").strip()
-        raise _error(f"Pandoc {argv[0]} exited with status {result.returncode}: {diagnostic}")
-    return result.stdout
-
-
-@dataclass(frozen=True, slots=True)
-class _Observed:
-    version: str
-    inputs: tuple[str, ...]
-    outputs: tuple[str, ...]
-
-
-def _observe(executable: str, timeout: float) -> _Observed:
-    # Reserve time for process polling and cleanup before the registry's deadline.
-    deadline = monotonic() + min(3.0, timeout - 0.15)
-
-    def inspect(option: str) -> str:
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            raise _error("Pandoc probe exceeded its time budget.")
-        stdout = _run(executable, (option,), b"", ProcessLimits(remaining, 65536, 65536))
-        try:
-            return stdout.decode("utf-8")
-        except UnicodeError as error:
-            raise _error(f"Pandoc {option} did not emit UTF-8.") from error
-
-    version_line = inspect("--version").partition("\n")[0].rstrip("\r")
-    match = _VERSION_LINE.fullmatch(version_line)
-    if match is None:
-        raise _error("Pandoc --version did not report a recognizable version.")
-    version = match[1]
-    if version.partition(".")[0] in {"0", "1", "2"}:
-        raise _error("Pandoc 3 or later is required.")
-    inputs = tuple(inspect("--list-input-formats").split())
-    outputs = tuple(inspect("--list-output-formats").split())
-    if not inputs or not outputs:
-        raise _error("Pandoc did not report input and output formats.")
-    return _Observed(version, inputs, outputs)
-
-
-def _format_token(value: object) -> str:
-    if not isinstance(value, str) or not _FORMAT_TOKEN.fullmatch(value):
-        raise _error("Pandoc requires explicit built-in 'from' and 'to' format names.")
-    return value
-
-
 @dataclass(frozen=True, slots=True)
 class _Conversion:
     reader: str
     writer: str
-    extensions: str
+    extensions: tuple[str, ...]
     standalone: bool
     limits: PandocLimits
     xml_ast: bool
@@ -219,22 +140,17 @@ class _Conversion:
         unknown = settings.keys() - (_SETTING_KEYS | {"schema"} if xml_ast else _SETTING_KEYS)
         if unknown:
             raise _error(f"Unsupported Pandoc settings: {', '.join(sorted(unknown))}.")
-        reader, writer = map(_format_token, endpoints)
+        try:
+            reader = _format_token(endpoints[0])
+            writer = _writer_token(endpoints[1])
+            standalone = _standalone_token(settings.get("standalone", False))
+            extensions = _extension_tokens(settings.get("extensions", ()))
+        except (TypeError, ValueError) as error:
+            raise _error(str(error)) from error
         if xml_ast and "json" in endpoints:
             raise _error("A Pandoc transform cannot combine 'xml' and 'json' AST endpoints.")
         if xml_ast and reader == writer:
             raise _error("A Pandoc XML AST transform requires exactly one 'xml' endpoint.")
-        if writer in {"pdf", "chunkedhtml"}:
-            raise _error(f"Pandoc writer {writer!r} is not supported by the sandboxed CLI.")
-        standalone = settings.get("standalone", False)
-        if type(standalone) is not bool:
-            raise _error("Pandoc 'standalone' must be a boolean.")
-        extensions = settings.get("extensions", ())
-        if not isinstance(extensions, tuple) or any(
-            not isinstance(token, str) or not _EXTENSION_TOKEN.fullmatch(token)
-            for token in extensions
-        ):
-            raise _error("Pandoc extensions must be a list of +name or -name tokens.")
         raw_limits = settings.get("limits", {})
         if not isinstance(raw_limits, Mapping) or raw_limits.keys() - _LIMIT_NAMES:
             raise _error("Pandoc 'limits' must contain only PandocLimits fields.")
@@ -249,43 +165,27 @@ class _Conversion:
             limits = replace(limits, **caps)
         except (TypeError, ValueError) as error:
             raise _error(f"Invalid Pandoc limits: {error}") from error
-        return cls(
-            reader,
-            writer,
-            "".join(cast("tuple[str, ...]", extensions)),
-            standalone,
-            limits,
-            xml_ast,
-        )
+        return cls(reader, writer, extensions, standalone, limits, xml_ast)
 
     def run(self, executable: str, stdin: bytes, *, source: str = "") -> tuple[bytes, str]:
-        if len(stdin) > self.limits.max_stdin_bytes:
-            raise _error(f"Pandoc stdin exceeded its {self.limits.max_stdin_bytes}-byte limit.")
         try:
-            observed = _observe(executable, 3.0)
-        except AdapterExecutionError as error:
-            raise _unavailable(source + str(error), xml_ast=self.xml_ast) from error
-        if self.xml_ast:
-            major, minor = (observed.version + ".0").split(".")[:2]
-            if major == "3" and re.fullmatch(r"0*[0-7]", minor):
-                raise _unavailable(source + "Pandoc 3.8 or later is required.", xml_ast=True)
-            if "xml" not in observed.inputs:
-                raise _unavailable(source + "Pandoc does not provide reader 'xml'.", xml_ast=True)
-            if "xml" not in observed.outputs:
-                raise _unavailable(source + "Pandoc does not provide writer 'xml'.", xml_ast=True)
-        if self.reader not in observed.inputs:
-            raise _unavailable(source + f"Pandoc does not provide reader {self.reader!r}.")
-        if self.writer not in observed.outputs:
-            raise _unavailable(source + f"Pandoc does not provide writer {self.writer!r}.")
-        reader, writer = self.reader, self.writer
-        if writer == "json" or (self.xml_ast and writer == "xml"):
-            reader += self.extensions
-        else:
-            writer += self.extensions
-        argv: tuple[str, ...] = ("--sandbox", f"--from={reader}", f"--to={writer}", "-o", "-")
-        if self.standalone or (self.xml_ast and writer == "xml"):
-            argv += ("--standalone",)
-        return _run(executable, argv, stdin, self.limits._process_limits()), observed.version
+            result = convert(
+                stdin,
+                reader=self.reader,
+                writer=self.writer,
+                executable=executable,
+                extensions=self.extensions,
+                standalone=self.standalone,
+                limits=self.limits,
+            )
+        except PandocUnavailableError as error:
+            try:
+                raise _error(str(error)) from (error.__cause__ or error)
+            except AdapterExecutionError as failure:
+                raise _unavailable(source + str(error), xml_ast=self.xml_ast) from failure
+        except PandocConversionError as error:
+            raise _error(str(error)) from (error.__cause__ or error)
+        return result.content, result.pandoc_version
 
 
 def _source_bytes(xdm: XdmSequence) -> bytes:
@@ -303,93 +203,6 @@ def _source_bytes(xdm: XdmSequence) -> bytes:
                 parameters = SerializationParameters(method="xml", omit_xml_declaration=True)
                 return encode_xdm(xdm, parameters)
     raise _error("Pandoc import requires one text, binary, or XML document item.")
-
-
-def _ast_version(ast: NativeJsonValue, expected: str | None) -> str:
-    if not isinstance(ast, dict):
-        raise _error("Pandoc AST must be a JSON object.")
-    parts = ast.get("pandoc-api-version")
-    if (
-        not isinstance(parts, list)
-        or not parts
-        or any(type(part) is not int or part < 0 for part in parts)
-    ):
-        raise _error("Pandoc AST requires a non-empty integer 'pandoc-api-version' array.")
-    if not isinstance(ast.get("meta"), dict) or not isinstance(ast.get("blocks"), list):
-        raise _error("Pandoc AST requires a 'meta' object and a 'blocks' array.")
-    version = ".".join(map(str, parts))
-    if expected is not None and version != expected:
-        raise _error(f"Pandoc AST API version {version} does not match {expected}.")
-    return version
-
-
-def _xml_location(tree: XdmDocument, location: IssueLocation) -> str:
-    index = tree.source_index
-    path = "".join(f"/{step.name}[{step.index}]" for step in location.path)
-    if location.attribute is not None:
-        path += f"/@{location.attribute}"
-    span = index.span(location.path)
-    return f"{index.source}{path}" if span is None else f"{index.source}{path} (byte {span.start})"
-
-
-@dataclass(frozen=True, slots=True)
-class _XmlAst:
-    grammar: RelaxNGSchema
-    _lock: LockType = field(default_factory=Lock, compare=False, repr=False)
-
-    @classmethod
-    def prepare(cls, resource: ResolvedResource) -> _XmlAst:
-        try:
-            grammar = compile_relaxng(BytesIO(resource.read_bytes()), syntax="compact")
-            grammar.require_valid()
-        except (PyXSDError, OSError) as error:
-            raise _error(
-                f"{_XML_SCHEMA_ID}: could not load Pandoc XML AST schema: {error}"
-            ) from error
-        return cls(grammar)
-
-    def validate(self, tree: XdmDocument, expected: str | None) -> tuple[str, str]:
-        roots = tuple(node for node in tree.children if node.kind is NodeKind.ELEMENT)
-        if len(roots) != 1 or any(
-            node.kind is NodeKind.TEXT and node.string_value.strip(" \t\r\n")
-            for node in tree.children
-        ):
-            raise _error(
-                f"{tree.source_index.source}: Pandoc XML AST requires one XML root and no outside text."
-            )
-        (root,) = roots
-        location = root.source_location()
-        assert location is not None
-        if root.name != "Pandoc":
-            raise _error(
-                f"{_xml_location(tree, location)}: XML AST requires an unnamespaced Pandoc root."
-            )
-        try:
-            element = element_from_xdm(root)
-            with self._lock:
-                validated = self.grammar.parse(element, typed=False)
-        except (PyXSDError, RecursionError) as error:
-            raise _error(
-                f"{_xml_location(tree, location)}: could not validate Pandoc XML AST: {error}"
-            ) from error
-        if not validated.is_valid:
-            issue = validated.report.issues[0]
-            where = _xml_location(tree, issue.location or location)
-            raise _error(
-                f"{where}: Pandoc XML AST violates schema {_XML_SCHEMA_ID}: {issue.format()}"
-            )
-        api_version = element.attrib["api-version"]
-        version = api_version.replace(",", ".")
-        location = replace(location, attribute="api-version")
-        if not _XML_API_VERSION.fullmatch(api_version):
-            raise _error(
-                f"{_xml_location(tree, location)}: Pandoc XML AST has an invalid api-version."
-            )
-        if expected is not None and version != expected:
-            raise _error(
-                f"{_xml_location(tree, location)}: Pandoc AST API version {version} does not match {expected}."
-            )
-        return api_version, version
 
 
 def _xml_result(
@@ -425,7 +238,7 @@ class PandocImportAdapter:
     _executable: str
     _conversion: _Conversion
     _target: FormatRef
-    _xml: _XmlAst | None = None
+    _xml: PandocXmlValidator | None = None
     adapter_id: ClassVar[str] = _ADAPTER_ID
     config_digest: ClassVar[None] = None
 
@@ -451,7 +264,10 @@ class PandocImportAdapter:
                 tree = XdmDocument.parse(stdout, source_index=index)
             except (PyXSDError, LookupError, ValueError) as error:
                 raise _error(f"{name}: Pandoc AST output is not usable XML: {error}") from error
-            api_version, version = self._xml.validate(tree, self._target.version)
+            try:
+                api_version, version = self._xml.validate(tree, self._target.version)
+            except PandocAstError as error:
+                raise _error(str(error)) from (error.__cause__ or error)
             return _xml_result(
                 input.document,
                 (tree,),
@@ -467,7 +283,10 @@ class PandocImportAdapter:
             )
         except (JsonParseError, JsonLimitError) as error:
             raise _error(f"Pandoc AST output is not strict JSON: {error}") from error
-        version = _ast_version(ast.value_at(""), self._target.version)
+        try:
+            version = validate_ast_version(ast.value_at(""), self._target.version)
+        except PandocAstError as error:
+            raise _error(str(error)) from (error.__cause__ or error)
         return input.document.replace_xdm(
             ast.to_xdm(), action_id=context.action_id, format=replace(self._target, version=version)
         )
@@ -480,7 +299,7 @@ class PandocExportAdapter:
     _executable: str
     _conversion: _Conversion
     _target: FormatRef
-    _xml: _XmlAst | None = None
+    _xml: PandocXmlValidator | None = None
     adapter_id: ClassVar[str] = _ADAPTER_ID
     config_digest: ClassVar[None] = None
 
@@ -503,8 +322,10 @@ class PandocExportAdapter:
             raise _error("Pandoc export requires a Pandoc AST input format.")
         try:
             ast = xdm_to_native(document.xdm)
-            _ast_version(ast, document.format.version)
+            validate_ast_version(ast, document.format.version)
             stdin = encode_json(ast).encode("utf-8")
+        except PandocAstError as error:
+            raise _error(str(error)) from (error.__cause__ or error)
         except (ValueError, JsonParseError) as error:
             raise _error(f"Pandoc AST input is not encodable as JSON: {error}") from error
         stdout, _ = self._conversion.run(self._executable, stdin)
@@ -515,7 +336,7 @@ class PandocExportAdapter:
         self,
         document: PipelineDocument,
         context: AdapterContext,
-        xml: _XmlAst,
+        xml: PandocXmlValidator,
     ) -> PipelineDocument:
         source = f"{document.provenance.source.source_id}: "
         if document.format.media_type != PANDOC_XML_AST_FORMAT.media_type:
@@ -523,7 +344,10 @@ class PandocExportAdapter:
         if len(document.xdm) != 1 or not isinstance(document.xdm[0], XdmDocument):
             raise _error(source + "Pandoc XML AST requires one XDM document.")
         tree = document.xdm[0]
-        api_version, _ = xml.validate(tree, document.format.version)
+        try:
+            api_version, _ = xml.validate(tree, document.format.version)
+        except PandocAstError as error:
+            raise _error(str(error)) from (error.__cause__ or error)
         try:
             stdin = _source_bytes(document.xdm)
         except (UnicodeError, XsltSerializationError) as error:
@@ -566,7 +390,7 @@ class PandocProvider:
         try:
             executable = _executable(context.paths, context.environment)
             observed = _observe(executable, context.probe_timeout)
-        except (CapabilityUnavailable, AdapterExecutionError) as error:
+        except (CapabilityUnavailable, PandocUnavailableError) as error:
             return ProviderProbe(
                 context.provider_id,
                 False,
@@ -678,7 +502,16 @@ class PandocProvider:
             or resource.digest != _XML_SCHEMA_DIGEST
         ):
             raise _error(f"Pandoc XML AST requires the verified schema {_XML_SCHEMA_ID}.")
-        xml = _XmlAst.prepare(resource)
+        try:
+            grammar = resource.read_bytes()
+        except (PyXSDError, OSError) as error:
+            raise _error(
+                f"{_XML_SCHEMA_ID}: could not load Pandoc XML AST schema: {error}"
+            ) from error
+        try:
+            xml = PandocXmlValidator.from_bytes(grammar)
+        except PandocAstError as error:
+            raise _error(str(error)) from (error.__cause__ or error)
         executable = _executable(context.paths, context.environment)
         if importing:
             return PandocImportAdapter(executable, conversion, target, xml)

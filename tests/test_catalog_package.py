@@ -128,6 +128,9 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/musicxml/schemas.py",
     "pyxsd_catalog/opendrive/__init__.py",
     "pyxsd_catalog/opendrive/schemas.py",
+    "pyxsd_catalog/pandoc/__init__.py",
+    "pyxsd_catalog/pandoc/ast.py",
+    "pyxsd_catalog/pandoc/conversion.py",
     "pyxsd_catalog/release.py",
     "pyxsd_catalog/runners/__init__.py",
     "pyxsd_catalog/runners/_protocol.py",
@@ -765,6 +768,9 @@ def test_family_modules_import_without_optional_renderers():
         import pyxsd_catalog.musicxml.schemas
         import pyxsd_catalog.opendrive
         import pyxsd_catalog.opendrive.schemas
+        import pyxsd_catalog.pandoc
+        import pyxsd_catalog.pandoc.ast
+        import pyxsd_catalog.pandoc.conversion
         import pyxsd_catalog.ubl
         import pyxsd_catalog.ubl.invoice
         import pyxsd_catalog.ubl.projections
@@ -783,6 +789,32 @@ def test_family_modules_import_without_optional_renderers():
         """
     )
     assert payload["loaded"] == []
+
+
+def test_installed_pandoc_direct_operations(tmp_path):
+    from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
+    from pyxsd.xdm import XdmDocument
+    from pyxsd_catalog.adapters.pandoc import PandocLimits as AdapterPandocLimits
+    from pyxsd_catalog.pandoc import (
+        PandocLimits,
+        PandocResult,
+        PandocXmlValidator,
+        convert,
+        validate_ast_version,
+    )
+
+    assert AdapterPandocLimits is PandocLimits
+    assert validate_ast_version({"pandoc-api-version": [1, 23], "meta": {}, "blocks": []}) == "1.23"
+    catalog = Catalog.discover()
+    record = catalog.get("catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@1")
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "resources"))
+    grammar = store.read_local(record, provenance=record.provenance).read_bytes()
+    validator = PandocXmlValidator.from_bytes(grammar)
+    tree = XdmDocument.parse(b'<Pandoc api-version="1,23"><meta/><blocks/></Pandoc>')
+    assert validator.validate(tree) == ("1,23", "1.23")
+    with pytest.raises(ValueError, match="Pandoc"):
+        convert(b"", reader="bad;format", writer="json")
+    assert PandocResult(b"bytes", "3.14").content == b"bytes"
 
 
 @pytest.mark.skipif(find_spec("html5lib") is None, reason="requires the html5lib extra")

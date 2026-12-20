@@ -15,7 +15,9 @@ import pytest
 from pyxsd.catalog import Catalog, FileCatalogSource, ResourceCache, VerifiedResourceStore
 from pyxsd.pipeline import Pipeline, XsltProvider
 from pyxsd.providers import ProviderRegistry
+from pyxsd.xdm import XdmDocument
 from pyxsd.xslt import SerializationParameters, encode_xdm
+from pyxsd_catalog.pandoc import PandocXmlValidator, convert
 from test_private_extension import (
     AST,
     EDITORIAL,
@@ -155,3 +157,27 @@ def test_private_docx_with_real_pandoc(
         record_property(key, value)
     assert docx.format == TARGET
     assert_docx(b64decode(docx.xdm[0].lexical), heading, functions)
+
+
+def test_real_pandoc_direct_conversion_and_xml_validation(real_pandoc, tmp_path):
+    executable, release = real_pandoc
+    catalog = Catalog.discover()
+    record = catalog.get(GRAMMAR)
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    grammar = store.read_local(record, provenance=record.provenance).read_bytes()
+    validator = PandocXmlValidator.from_bytes(grammar)
+
+    result = convert(
+        b"<p>Hello</p>",
+        reader="html",
+        writer="xml",
+        executable=str(executable),
+        extensions=("-raw_html",),
+    )
+
+    assert result.pandoc_version == release
+    tree = XdmDocument.parse(result.content, source_name="<Pandoc output>")
+    api_version, version = validator.validate(tree)
+    assert tree.root_element.name == "Pandoc"
+    assert api_version.replace(",", ".") == version
+    assert re.fullmatch(r"\d+(?:\.\d+)+", version)

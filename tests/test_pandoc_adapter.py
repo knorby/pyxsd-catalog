@@ -849,6 +849,48 @@ def test_xml_export_reports_structural_conversion_depth(pandoc_module, fake_pand
     assert fake_pandoc.calls() == []
 
 
+def test_xml_transform_maps_grammar_compile_failure(
+    pandoc_module, fake_pandoc, xml_resources, monkeypatch
+):
+    cause = ValueError("invalid grammar")
+    ast_module = importlib.import_module("pyxsd_catalog.pandoc.ast")
+
+    def fail_from_bytes(cls, grammar):
+        assert cls is pandoc_module.PandocXmlValidator
+        raise ast_module.PandocAstError("grammar compile failed") from cause
+
+    monkeypatch.setattr(
+        pandoc_module.PandocXmlValidator, "from_bytes", classmethod(fail_from_bytes)
+    )
+    with pytest.raises(AdapterExecutionError, match="grammar compile failed") as caught:
+        build(
+            pandoc_module,
+            XML_IMPORT,
+            XML_AST_FORMAT,
+            resources=xml_resources,
+        )
+    assert caught.value.__cause__ is cause
+    assert fake_pandoc.calls() == []
+
+
+def test_adapter_uses_direct_pandoc_conversion(pandoc_module, fake_pandoc):
+    conversion_module = importlib.import_module("pyxsd_catalog.pandoc.conversion")
+    assert pandoc_module.PandocLimits is conversion_module.PandocLimits
+    direct = conversion_module.convert(
+        "# Café".encode(),
+        reader="markdown",
+        writer="json",
+        executable=str(fake_pandoc.executable),
+    )
+    ast = convert(build(pandoc_module, IMPORT), document(as_xdm("# Café")))
+    assert direct.pandoc_version == "3.14"
+    assert json.loads(direct.content) == xdm_to_native(ast.xdm) == AST
+    conversions = [call for call in fake_pandoc.calls() if call[0][0] == "--sandbox"]
+    assert len(conversions) == 2
+    assert conversions[0][:2] == conversions[1][:2]
+    assert conversions[0][0] == ["--sandbox", "--from=markdown", "--to=json", "-o", "-"]
+
+
 def test_xml_export_reports_serialization_failure(
     pandoc_module, fake_pandoc, xml_resources, monkeypatch
 ):
