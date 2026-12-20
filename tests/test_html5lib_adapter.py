@@ -45,6 +45,11 @@ def adapter_module():
     return importlib.import_module("pyxsd_catalog.adapters.html5lib")
 
 
+@pytest.fixture
+def recovery_module():
+    return importlib.import_module("pyxsd_catalog.html.recovery")
+
+
 def provider_context(provider_id: str = PROVIDER_ID) -> ProviderContext:
     return ProviderContext(CatalogId.parse(provider_id), {}, (), {}, 10.0, "html-test")
 
@@ -142,6 +147,12 @@ def test_report_snapshots_issue_inputs(adapter_module):
     assert adapter_module.HtmlImportIssue("no location") == adapter_module.HtmlImportIssue(
         "no location", None, None
     )
+
+
+def test_adapter_report_exports_alias_the_recovery_interface(adapter_module, recovery_module):
+    assert adapter_module.HtmlImportIssue is recovery_module.HtmlImportIssue
+    assert adapter_module.HtmlImportReport is recovery_module.HtmlImportReport
+    assert adapter_module.HTML_FORMAT == HTML_FORMAT
 
 
 @pytest.mark.parametrize(
@@ -285,27 +296,15 @@ def test_recovered_tree_sanitizes_xml_illegal_names_comments_and_characters(adap
     assert any("unexpected-char-in-comment" in issue.message for issue in result.native.issues)
 
 
-def test_xml_name_sanitization_helpers(adapter_module):
-    assert adapter_module._xml_tag("plain-name") == "plain-name"
-    assert adapter_module._xml_tag("{urn:test}ok") == "{urn:test}ok"
-    assert adapter_module._xml_tag("") == "_"
-    assert adapter_module._xml_tag("1bad:name") == "_1bad_name"
-    assert adapter_module._xml_tag("@x") == "_x"
-    assert adapter_module._xml_tag("{urn:test}b@d") == "{urn:test}b_d"
-    assert adapter_module._xml_text("ok\t\n\r") == "ok\t\n\r"
-    assert adapter_module._xml_text("a\x01b\x0cc\ud800d\ufffee") == "abcde"
-    assert adapter_module._comment_text("a--b-") == "a- -b- "
-    assert adapter_module._unique_attribute({}, "a") == "a"
-    assert adapter_module._unique_attribute({"a": "1", "a_2": "2"}, "a") == "a_3"
-
-
-def test_recovered_tree_conversion_failure_is_an_adapter_error(adapter_module, monkeypatch):
+def test_recovered_tree_conversion_failure_is_an_adapter_error(
+    adapter_module, recovery_module, monkeypatch
+):
     class BrokenXdm:
         @staticmethod
         def parse(*args, **kwargs):
             raise RuntimeError("XML conversion failed")
 
-    monkeypatch.setattr(adapter_module, "XdmDocument", BrokenXdm)
+    monkeypatch.setattr(recovery_module, "XdmDocument", BrokenXdm)
     adapter = adapter_module.HtmlImportAdapter("custom.html")
     with pytest.raises(AdapterExecutionError) as caught:
         adapter.import_occurrence(
@@ -438,12 +437,12 @@ def test_adapter_rejects_wrong_occurrence_and_context_types(adapter_module):
         OSError("html5lib broken"),
     ],
 )
-def test_missing_html5lib_remediation(adapter_module, monkeypatch, error):
+def test_missing_html5lib_remediation(adapter_module, recovery_module, monkeypatch, error):
     def blocked(name):
         assert name == "html5lib"
         raise error
 
-    monkeypatch.setattr(adapter_module, "import_module", blocked)
+    monkeypatch.setattr(recovery_module, "import_module", blocked)
     provider = adapter_module.Html5libProvider()
     probe = provider.probe(provider_context())
     assert not probe.available
@@ -467,14 +466,14 @@ def test_missing_html5lib_remediation(adapter_module, monkeypatch, error):
     assert caught.value.__cause__ is error
 
 
-def test_html5lib_loader_validates_parser_attributes(adapter_module, monkeypatch):
+def test_html5lib_loader_validates_parser_attributes(adapter_module, recovery_module, monkeypatch):
     calls = []
 
     def load(name):
         calls.append(name)
         return SimpleNamespace()
 
-    monkeypatch.setattr(adapter_module, "import_module", load)
+    monkeypatch.setattr(recovery_module, "import_module", load)
     with pytest.raises(CapabilityUnavailable) as caught:
         adapter_module.HtmlImportAdapter().import_occurrence(
             _occurrence(as_xdm("<p>x</p>")[0]), AdapterContext("import")
@@ -483,7 +482,7 @@ def test_html5lib_loader_validates_parser_attributes(adapter_module, monkeypatch
     assert "HTMLParser" in str(caught.value.__cause__)
 
     monkeypatch.setattr(
-        adapter_module,
+        recovery_module,
         "import_module",
         lambda name: SimpleNamespace(HTMLParser=lambda **kwargs: None),
     )
@@ -497,12 +496,14 @@ def test_html5lib_loader_validates_parser_attributes(adapter_module, monkeypatch
     module = SimpleNamespace(
         HTMLParser=lambda **kwargs: None, getTreeBuilder=lambda kind: (kind, object())
     )
-    monkeypatch.setattr(adapter_module, "import_module", lambda name: module)
+    monkeypatch.setattr(recovery_module, "import_module", lambda name: module)
     assert adapter_module._import_html5lib() is module
     assert calls == ["html5lib"]
 
 
-def test_provider_available_probe_and_registry_entry_point(adapter_module, monkeypatch, catalog):
+def test_provider_available_probe_and_registry_entry_point(
+    adapter_module, recovery_module, monkeypatch, catalog
+):
     provider = adapter_module.Html5libProvider()
     assert adapter_module.provider is adapter_module.Html5libProvider
     probe = provider.probe(provider_context())
@@ -517,15 +518,17 @@ def test_provider_available_probe_and_registry_entry_point(adapter_module, monke
         assert name == "html5lib"
         raise PackageNotFoundError(name)
 
-    monkeypatch.setattr(adapter_module, "version", missing_version)
+    monkeypatch.setattr(recovery_module, "version", missing_version)
     fallback = provider.probe(provider_context())
     assert fallback.available
     assert fallback.observed_version == adapter_module._import_html5lib().__version__
     assert adapter_module._html5lib_version(SimpleNamespace()) is None
     assert adapter_module._html5lib_version(SimpleNamespace(__version__="")) is None
     assert adapter_module._html5lib_version(SimpleNamespace(__version__=7)) is None
-    assert adapter_module._parser_version(SimpleNamespace()) == "unknown"
-    assert adapter_module._parser_version(SimpleNamespace(__version__="fallback-1")) == "fallback-1"
+    assert recovery_module._parser_version(SimpleNamespace()) == "unknown"
+    assert (
+        recovery_module._parser_version(SimpleNamespace(__version__="fallback-1")) == "fallback-1"
+    )
 
     declared = catalog.get(PROVIDER_ID)
     registry = ProviderRegistry(catalog=catalog)
@@ -556,8 +559,16 @@ from pyxsd.pipeline import (
 from pyxsd.providers import ProviderContext
 from pyxsd.xdm import as_xdm
 from pyxsd_catalog.adapters.html5lib import Html5libProvider, HtmlImportAdapter
+from pyxsd_catalog.html import HtmlRecoveryUnavailable, recover_html
 
 assert "html5lib" not in sys.modules
+direct_summary = None
+direct_cause = None
+try:
+    recover_html("<p>blocked</p>")
+except HtmlRecoveryUnavailable as error:
+    direct_summary = str(error)
+    direct_cause = type(error.__cause__).__name__
 (item,) = as_xdm("<p>blocked</p>")
 occurrence = Occurrence(
     item, "select", DocumentProvenance(SourceRef("page.html")), 0, None, None
@@ -581,6 +592,8 @@ probe = Html5libProvider().probe(
 )
 print(json.dumps({
     "loaded_before": "html5lib" in sys.modules,
+    "direct_summary": direct_summary,
+    "direct_cause": direct_cause,
     "summary": summary,
     "capabilities": capabilities,
     "available": probe.available,
@@ -598,6 +611,8 @@ print(json.dumps({
     assert completed.returncode == 0, completed.stderr
     payload = json.loads(completed.stdout.strip().splitlines()[-1])
     assert payload["loaded_before"] is False
+    assert "pyxsd-catalog[html5lib]" in payload["direct_summary"]
+    assert payload["direct_cause"] == "ImportError"
     assert payload["capabilities"] == ["parse.html5.xdm"]
     assert "pyxsd-catalog[html5lib]" in payload["summary"]
     assert payload["available"] is False
@@ -632,11 +647,13 @@ print(json.dumps({"loaded": loaded}))
     assert json.loads(completed.stdout.strip().splitlines()[-1]) == {"loaded": []}
 
 
-def test_provider_unavailable_with_remediation_when_missing_parser(adapter_module, monkeypatch):
+def test_provider_unavailable_with_remediation_when_missing_parser(
+    adapter_module, recovery_module, monkeypatch
+):
     def load(name):
         return SimpleNamespace(HTMLParser=lambda **kwargs: None)
 
-    monkeypatch.setattr(adapter_module, "import_module", load)
+    monkeypatch.setattr(recovery_module, "import_module", load)
     probe = adapter_module.Html5libProvider().probe(provider_context())
     assert not probe.available
     assert probe.remediation == Remediation(

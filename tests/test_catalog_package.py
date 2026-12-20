@@ -121,6 +121,8 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/bpmn/schemas.py",
     "pyxsd_catalog/citygml/__init__.py",
     "pyxsd_catalog/citygml/schemas.py",
+    "pyxsd_catalog/html/__init__.py",
+    "pyxsd_catalog/html/recovery.py",
     "pyxsd_catalog/manifests/__init__.py",
     "pyxsd_catalog/musicxml/__init__.py",
     "pyxsd_catalog/musicxml/schemas.py",
@@ -757,6 +759,8 @@ def test_family_modules_import_without_optional_renderers():
         import pyxsd_catalog.bpmn.schemas
         import pyxsd_catalog.citygml
         import pyxsd_catalog.citygml.schemas
+        import pyxsd_catalog.html
+        import pyxsd_catalog.html.recovery
         import pyxsd_catalog.musicxml
         import pyxsd_catalog.musicxml.schemas
         import pyxsd_catalog.opendrive
@@ -786,15 +790,21 @@ def test_installed_html5lib_adapter_parses_html():
     from pyxsd.pipeline import AdapterContext, DocumentProvenance, Occurrence, SourceRef
     from pyxsd.xdm import as_xdm
     from pyxsd_catalog.adapters.html5lib import HtmlImportAdapter
+    from pyxsd_catalog.html import recover_html
 
-    (item,) = as_xdm("<!DOCTYPE html><p>Installed <b>HTML<i>broken</b>")
+    html = "<!DOCTYPE html><p>Installed <b>HTML<i>broken</b>"
+    (item,) = as_xdm(html)
     occurrence = Occurrence(
         item, "select", DocumentProvenance(SourceRef("page.html")), 0, None, None
     )
     result = HtmlImportAdapter().import_occurrence(occurrence, AdapterContext("import"))
+    document, report = recover_html(html, source_name="page.html")
     assert result.document.format.media_type == "text/html"
     assert result.document.tree.root_element.name == "{http://www.w3.org/1999/xhtml}html"
+    assert document.root_element.name == result.document.tree.root_element.name
+    assert "Installed" in document.string_value
     assert "Installed" in result.document.tree.string_value
+    assert report == result.native
     assert result.native.encoding == "utf-8"
     assert result.native.issues
     assert result.native.parser_version
