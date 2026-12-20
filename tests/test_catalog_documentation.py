@@ -244,6 +244,11 @@ def test_guidance_establishes_family_ownership_and_thin_boundaries(document):
             "public pyxsd interfaces",
             "public `pyxsd` interfaces",
         ),
+        "direct schema consumption": (
+            "direct schema consumption",
+            "schema consumption",
+            "pyxsd.schema",
+        ),
     }.items():
         assert any(phrase in text for phrase in phrases), (document, concept)
 
