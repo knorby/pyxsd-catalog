@@ -80,6 +80,7 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/adapters/xhtml.py",
     "pyxsd_catalog/adapters/xrechnung_reportlab.py",
     "pyxsd_catalog/manifests/__init__.py",
+    "pyxsd_catalog/release.py",
     "pyxsd_catalog/runners/__init__.py",
     "pyxsd_catalog/runners/_protocol.py",
     "pyxsd_catalog/runners/reportlab.py",

@@ -617,6 +617,19 @@ core with its `mcp` extra and needs no provider environment grant. The WeasyPrin
 requires the configured executable to be available through `PYXSD_WEASYPRINT_CLI`
 or the executor `PATH`; grant `PYXSD_WEASYPRINT_CLI` or `PATH` to that provider.
 
+## Release assets
+
+Release assets are built from one installed catalog snapshot: the same-tag
+wheel embeds the strict version-1 `release.json` that `pyxsd catalog install`
+reads, formula bundles carry the content closures of shipped formulas with
+their NOTICE and upstream license files, and `release-index.json` records the
+tested core range `>=1.6.0,<1.7`, manifest/provider compatibility, exact
+record and resource identities, asset names, SHA-256 digests, and NOTICE
+digests. Released pyxsd `1.5.0` is excluded because it predates the required
+interfaces. See [Releasing](docs/releasing.md) for deterministic build,
+verification, offline import, manual tag/publish commands, and the pending
+release-host redirect gate.
+
 ## Compatibility contract
 
 `catalog_version`, `namespace`, and `manifest_revision` in each manifest are

@@ -1,0 +1,1268 @@
+"""Release assets, compatibility metadata, and verification contracts."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.resources
+import importlib.util
+import io
+import json
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from pyxsd.catalog import (
+    BundleError,
+    Catalog,
+    CatalogLock,
+    CatalogResourcePolicy,
+    FetchMode,
+    FormulaRecord,
+    ResourceCache,
+    ResourceLimits,
+    VerifiedResourceStore,
+    import_bundle,
+    install_bundle,
+    load_release_index,
+    resolve_formula,
+)
+from pyxsd.resource_policy import ResourceData
+from pyxsd_catalog import release
+from pyxsd_catalog.release import ReleaseMetadataError
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "build_release_assets.py"
+FORMULA_PANDOC = "catalog:pyxsd.official/formula/xhtml-docx@1"
+FORMULA_INVOICE = "catalog:pyxsd.official/formula/xrechnung-invoice-pdf@1"
+FORMULA_XHTML = "catalog:pyxsd.official/formula/xhtml-pdf@1"
+PANDOC_RESOURCE = "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@1"
+INVOICE_RESOURCES = {
+    "catalog:pyxsd.official/resource/en16931-ubl-validation@validation-1.3.16",
+    "catalog:pyxsd.official/resource/ubl-invoice-2.3-xsd@2021-06-15",
+    "catalog:pyxsd.official/resource/ubl-invoice-xhtml-xsl@1",
+    "catalog:pyxsd.official/resource/ubl-oasis-catalog@1",
+    "catalog:pyxsd.official/resource/xrechnung-invoice-css@1",
+    "catalog:pyxsd.official/resource/xrechnung-ubl-validation@2.6.0",
+}
+INVOICE_LISTED = {
+    "catalog:pyxsd.official/implementation/xrechnung-xhtml-weasyprint@1",
+    "catalog:pyxsd.official/implementation/xrechnung-xhtml-weasyprint@2",
+    "catalog:pyxsd.official/transform/xhtml-pdf@1",
+    "catalog:pyxsd.official/transform/xhtml-pdf@2",
+}
+PANDOC_LISTED = {
+    "catalog:pyxsd.official/format/docx@1",
+    "catalog:pyxsd.official/format/pandoc-ast@2",
+    "catalog:pyxsd.official/transform/xhtml-to-pandoc-ast@1",
+    "catalog:pyxsd.official/transform/pandoc-ast-to-docx@1",
+}
+SMALL_LIMITS = ResourceLimits(
+    source_bytes=256 * 1024 * 1024, member_bytes=256 * 1024 * 1024, total_bytes=512 * 1024 * 1024
+)
+SYNTH_VERSION = "0.1.0"
+SYNTH_TAG = "v0.1.0"
+SYNTH_FORMULA = "catalog:demo/formula/demo@1"
+SYNTH_RESOURCE = "catalog:demo/resource/data@1"
+SYNTH_BUNDLE_NAME = "pyxsd_catalog-demo-1-0.1.0.tar.zst"
+SYNTH_WHEEL_NAME = "pyxsd_catalog-0.1.0-py3-none-any.whl"
+
+
+def load_builder():
+    spec = importlib.util.spec_from_file_location("build_release_assets", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="session")
+def builder():
+    return load_builder()
+
+
+@pytest.fixture(scope="session")
+def release_assets(builder, assets, tmp_path_factory):
+    directory = tmp_path_factory.mktemp("catalog-release-assets")
+    document = builder.build_release_assets(
+        directory,
+        cache_root=assets.root,
+        root=ROOT,
+        allow_network=False,
+    )
+    raw = (directory / release.RELEASE_INDEX_NAME).read_bytes()
+    assert release.load_release_document(raw) == document
+    return SimpleNamespace(directory=directory, document=document)
+
+
+def _hash_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _file_info(path: Path, member: str) -> dict[str, object]:
+    data = path.read_bytes()
+    return {"member": member, "sha256": _hash_bytes(data), "size": len(data)}
+
+
+def _create_synthetic_release(directory: Path) -> tuple[Path, dict]:
+    """Create a tiny valid release directory for validation branch tests."""
+
+    directory.mkdir(parents=True, exist_ok=True)
+    legal_members = sorted(release.LEGAL_MEMBERS)
+    legal_files = {member: f"legal {member}\n".encode() for member in legal_members}
+    bundle_bytes = b"synthetic bundle payload\n"
+    bundle_digest = _hash_bytes(bundle_bytes)
+    resource_member = f"objects/{bundle_digest}"
+    resource = {
+        "resource_id": SYNTH_RESOURCE,
+        "member": resource_member,
+        "digest": bundle_digest,
+        "size": len(bundle_bytes),
+        "archive_entry": None,
+        "entry_sha256": None,
+        "license": "MIT",
+        "source_url": "https://example.invalid/data",
+    }
+    license_digest = "b" * 64
+    notice_digest = "c" * 64
+    bundle_json_digest = "d" * 64
+    bundle_doc = {
+        "kind": "bundle",
+        "formula": SYNTH_FORMULA,
+        "name": SYNTH_BUNDLE_NAME,
+        "sha256": bundle_digest,
+        "size": len(bundle_bytes),
+        "namespace": "demo",
+        "manifest_revision": "2026-12-13",
+        "records": [SYNTH_RESOURCE],
+        "resources": [resource],
+        "licenses": [
+            {
+                "resource_id": SYNTH_RESOURCE,
+                "member": "licenses/upstream",
+                "license": "MIT",
+                "sha256": license_digest,
+                "size": 12,
+            }
+        ],
+        "notice": {"member": "NOTICE", "sha256": notice_digest, "size": 40},
+        "bundle_json": {"member": "bundle.json", "sha256": bundle_json_digest, "size": 80},
+    }
+    provisional = {
+        "schema_version": release.RELEASE_SCHEMA_VERSION,
+        "catalog": {"name": release.DISTRIBUTION, "version": SYNTH_VERSION, "tag": SYNTH_TAG},
+        "origin": release.DEFAULT_ORIGIN,
+        "compatibility": {
+            "core": release.SUPPORTED_CORE_RANGE,
+            "manifest_versions": list(release.MANIFEST_VERSIONS),
+            "provider_protocols": list(release.PROVIDER_PROTOCOLS),
+        },
+        "legal": [
+            {
+                **_file_info_from_bytes(member, legal_files[member]),
+            }
+            for member in legal_members
+        ],
+        "catalog_records": sorted([SYNTH_RESOURCE, SYNTH_FORMULA]),
+        "catalog_resources": [SYNTH_RESOURCE],
+        "assets": {
+            "wheel": {
+                "kind": "wheel",
+                "name": SYNTH_WHEEL_NAME,
+                "sha256": "0" * 64,
+                "size": 0,
+            },
+            "bundles": {SYNTH_FORMULA: bundle_doc},
+        },
+    }
+    core_index_bytes = release.canonical_json(release.core_release_index(provisional))
+
+    wheel_buffer = io.BytesIO()
+    with zipfile.ZipFile(wheel_buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "pyxsd_catalog/manifests/release.json",
+            core_index_bytes,
+        )
+        for member, data in legal_files.items():
+            archive.writestr(
+                f"pyxsd_catalog-{SYNTH_VERSION}.dist-info/licenses/{member}",
+                data,
+            )
+    wheel_bytes = wheel_buffer.getvalue()
+    document = copy.deepcopy(provisional)
+    document["assets"]["wheel"].update(
+        {"sha256": _hash_bytes(wheel_bytes), "size": len(wheel_bytes)}
+    )
+    assert release.validate_release_index(document) is None
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    (directory / release.CORE_RELEASE_INDEX_NAME).write_bytes(core_index_bytes)
+    (directory / SYNTH_WHEEL_NAME).write_bytes(wheel_bytes)
+    (directory / SYNTH_BUNDLE_NAME).write_bytes(bundle_bytes)
+    files = sorted(
+        path.name
+        for path in directory.iterdir()
+        if path.is_file() and path.name != release.CHECKSUMS_NAME
+    )
+    (directory / release.CHECKSUMS_NAME).write_text(
+        "".join(f"{_hash_bytes((directory / name).read_bytes())}  {name}\n" for name in files),
+        encoding="utf-8",
+    )
+    return directory, document
+
+
+def _file_info_from_bytes(member: str, data: bytes) -> dict[str, object]:
+    return {"member": member, "sha256": _hash_bytes(data), "size": len(data)}
+
+
+@pytest.fixture
+def synthetic_release(tmp_path):
+    return _create_synthetic_release(tmp_path / "release")
+
+
+def _bundle_members(path: Path, wanted: set[str]) -> dict[str, bytes]:
+    module_name = "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
+    codec = importlib.import_module(module_name)
+    found: dict[str, bytes] = {}
+    with path.open("rb") as raw:
+        reader = codec.open(
+            raw,
+            "rb",
+            options={codec.DecompressionParameter.window_log_max: 23},
+        )
+        try:
+            with tarfile.open(fileobj=reader, mode="r|") as tar:
+                for member in tar:
+                    if member.name in wanted:
+                        stream = tar.extractfile(member)
+                        assert stream is not None
+                        found[member.name] = stream.read()
+        finally:
+            reader.close()
+    return found
+
+
+# ---------------------------------------------------------------------------
+# compatibility ranges and deterministic names
+
+
+def test_compatibility_range_is_the_tested_next_minor_line():
+    assert release.SUPPORTED_CORE_RANGE == ">=1.6.0,<1.7"
+    assert release.core_version_compatible("1.6.0")
+    assert release.core_version_compatible("1.6.9")
+    assert not release.core_version_compatible("1.5.0")
+    assert not release.core_version_compatible("1.7.0")
+    assert not release.core_version_compatible("2.0.0")
+    # Operator and partial-version parsing are exercised directly as well.
+    assert release.core_version_compatible("1.7.0", "<=1.7,>1.6,==1.7.0")
+    assert not release.core_version_compatible("1.6.5", ">1.6.5")
+    assert not release.core_version_compatible("1.6.5", "<1.6.5")
+    assert not release.core_version_compatible("1.6.5", "==1.6.4")
+
+
+@pytest.mark.parametrize(
+    ("version", "specifier", "message"),
+    [
+        ("1.6.0rc1", release.SUPPORTED_CORE_RANGE, "version"),
+        ("1.6.0.1", release.SUPPORTED_CORE_RANGE, "version"),
+        ("1.6", release.SUPPORTED_CORE_RANGE, "version"),
+        ("", release.SUPPORTED_CORE_RANGE, "version"),
+        ("1.6.0", ">=1.6.0,", "range"),
+        ("1.6.0", "~=1.6", "range"),
+        ("1.6.0", ">=1.6.0, <1.7", "range"),
+        ("1.6.0", "", "range"),
+        ("1.6.0", 3, "range"),
+    ],
+)
+def test_invalid_versions_and_ranges_fail_closed(version, specifier, message):
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.core_version_compatible(version, specifier)
+
+
+def test_asset_names_are_deterministic_and_validate_inputs():
+    assert release.wheel_asset_name("0.1.0") == SYNTH_WHEEL_NAME
+    assert release.release_asset_name(SYNTH_FORMULA, "0.1.0") == SYNTH_BUNDLE_NAME
+    assert (
+        release.release_asset_name("catalog:demo/formula/a.b@v2-rc", "1.2.3")
+        == "pyxsd_catalog-a.b-v2-rc-1.2.3.tar.zst"
+    )
+    for value in ("catalog:demo/resource/data@1", "catalog:demo/formula/demo", "not-an-id", 7):
+        with pytest.raises(ReleaseMetadataError):
+            release.release_asset_name(value, "0.1.0")
+    with pytest.raises(ReleaseMetadataError, match="version"):
+        release.wheel_asset_name("v0.1.0")
+    with pytest.raises(ReleaseMetadataError, match="version"):
+        release.release_asset_name(SYNTH_FORMULA, "0.1")
+
+
+# ---------------------------------------------------------------------------
+# installed-snapshot assets
+
+
+def test_build_is_deterministic_and_matches_metadata(builder, release_assets, assets, tmp_path):
+    second = tmp_path / "repeat"
+    document = builder.build_release_assets(
+        second,
+        cache_root=assets.root,
+        root=ROOT,
+        allow_network=False,
+    )
+    first_files = {
+        path.name: _hash_bytes(path.read_bytes()) for path in release_assets.directory.iterdir()
+    }
+    second_files = {path.name: _hash_bytes(path.read_bytes()) for path in second.iterdir()}
+    assert first_files == second_files
+    assert document == release_assets.document
+    assert release.RELEASE_INDEX_NAME in first_files
+    assert release.CORE_RELEASE_INDEX_NAME in first_files
+    assert release.CHECKSUMS_NAME in first_files
+
+
+def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets, assets):
+    document = release_assets.document
+    directory = release_assets.directory
+    catalog = Catalog.discover()
+    record_ids = sorted(str(record_id) for record_id in catalog.records)
+    resource_ids = sorted(
+        str(record_id)
+        for record_id, record in catalog.records.items()
+        if record_id.kind.value == "resource"
+    )
+    assert document["schema_version"] == release.RELEASE_SCHEMA_VERSION
+    assert document["catalog"] == {
+        "name": "pyxsd-catalog",
+        "version": "0.1.0",
+        "tag": "v0.1.0",
+    }
+    assert document["origin"] == release.DEFAULT_ORIGIN
+    assert document["compatibility"] == {
+        "core": ">=1.6.0,<1.7",
+        "manifest_versions": [1, 2],
+        "provider_protocols": ["1"],
+    }
+    assert document["catalog_records"] == record_ids
+    assert document["catalog_resources"] == resource_ids
+    assert [entry["member"] for entry in document["legal"]] == sorted(release.LEGAL_MEMBERS)
+    for entry in document["legal"]:
+        raw = (ROOT / entry["member"]).read_bytes()
+        assert entry["sha256"] == _hash_bytes(raw)
+        assert entry["size"] == len(raw)
+
+    wheel = document["assets"]["wheel"]
+    wheel_path = directory / wheel["name"]
+    assert wheel["name"] == "pyxsd_catalog-0.1.0-py3-none-any.whl"
+    assert wheel["sha256"] == _hash_bytes(wheel_path.read_bytes())
+    assert wheel["size"] == wheel_path.stat().st_size
+    with zipfile.ZipFile(wheel_path) as archive:
+        assert (
+            archive.read("pyxsd_catalog/manifests/release.json")
+            == (directory / release.CORE_RELEASE_INDEX_NAME).read_bytes()
+        )
+        for entry in document["legal"]:
+            path = f"pyxsd_catalog-0.1.0.dist-info/licenses/{entry['member']}"
+            data = archive.read(path)
+            assert entry["sha256"] == _hash_bytes(data)
+            assert entry["size"] == len(data)
+
+    bundles = document["assets"]["bundles"]
+    assert set(bundles) == {FORMULA_PANDOC, FORMULA_INVOICE}
+    assert FORMULA_XHTML not in bundles
+    for formula, entry in bundles.items():
+        path = directory / entry["name"]
+        assert entry["formula"] == formula
+        assert entry["kind"] == "bundle"
+        assert entry["name"] == release.release_asset_name(formula, "0.1.0")
+        assert entry["sha256"] == _hash_bytes(path.read_bytes())
+        assert entry["size"] == path.stat().st_size
+        assert entry["records"] == sorted(entry["records"])
+        assert [item["resource_id"] for item in entry["resources"]] == sorted(
+            item["resource_id"] for item in entry["resources"]
+        )
+        assert [item["member"] for item in entry["licenses"]] == sorted(
+            item["member"] for item in entry["licenses"]
+        )
+
+    pandoc = bundles[FORMULA_PANDOC]
+    assert pandoc["namespace"] == "pyxsd.official"
+    assert pandoc["manifest_revision"] == "2026-12-13"
+    assert set(pandoc["records"]) >= PANDOC_LISTED
+    assert {item["resource_id"] for item in pandoc["resources"]} == {PANDOC_RESOURCE}
+    assert pandoc["resources"][0]["source_url"] is None
+    assert pandoc["resources"][0]["license"] == "GPL-2.0-or-later"
+    pandoc_members = _bundle_members(directory / pandoc["name"], {"bundle.json", "NOTICE"})
+    assert _hash_bytes(pandoc_members["NOTICE"]) == pandoc["notice"]["sha256"]
+    assert len(pandoc_members["NOTICE"]) == pandoc["notice"]["size"]
+    assert _hash_bytes(pandoc_members["bundle.json"]) == pandoc["bundle_json"]["sha256"]
+    assert b"formula: catalog:pyxsd.official/formula/xhtml-docx@1" in pandoc_members["NOTICE"]
+    assert b"GPL-2.0-or-later" in pandoc_members["NOTICE"]
+
+    invoice = bundles[FORMULA_INVOICE]
+    assert set(invoice["records"]) >= INVOICE_LISTED
+    assert {item["resource_id"] for item in invoice["resources"]} == INVOICE_RESOURCES
+    assert (
+        b"catalog:pyxsd.official/resource/ubl-invoice-2.3-xsd@2021-06-15"
+        in (_bundle_members(directory / invoice["name"], {"NOTICE"})["NOTICE"])
+    )
+    assert b"Apache-2.0" in _bundle_members(directory / invoice["name"], {"NOTICE"})["NOTICE"]
+    assert (
+        b"OASIS copyright notice"
+        in (_bundle_members(directory / invoice["name"], {"NOTICE"})["NOTICE"])
+    )
+    assert {item["resource_id"] for item in invoice["licenses"]} == {
+        "catalog:pyxsd.official/resource/ubl-invoice-2.3-xsd@2021-06-15",
+        "catalog:pyxsd.official/resource/xrechnung-ubl-validation@2.6.0",
+    }
+    wanted = {"bundle.json", "NOTICE", *(item["member"] for item in invoice["licenses"])}
+    invoice_members = _bundle_members(directory / invoice["name"], wanted)
+    assert set(invoice_members) == wanted
+    for item in invoice["licenses"]:
+        data = invoice_members[item["member"]]
+        assert item["sha256"] == _hash_bytes(data)
+        assert item["size"] == len(data)
+        assert item["license"]
+    assert _hash_bytes(invoice_members["NOTICE"]) == invoice["notice"]["sha256"]
+    assert _hash_bytes(invoice_members["bundle.json"]) == invoice["bundle_json"]["sha256"]
+
+    # Existing locks for the shipped formula resolve to the same exact closure.
+    resolved = catalog.get(FORMULA_INVOICE)
+    assert isinstance(resolved, FormulaRecord)
+    lock_document = json.loads(CatalogLock.create(catalog, resolved).to_json())
+    assert sorted(lock_document["resources"]) == [
+        item["resource_id"] for item in invoice["resources"]
+    ]
+    assert sorted(lock_document["records"]) == sorted(invoice["records"])
+    assert resolved.provenance.distribution_version == "0.1.0"
+
+
+def test_release_verification_and_strict_core_projection(release_assets, monkeypatch):
+    directory = release_assets.directory
+    document = release_assets.document
+    result = release.verify_release_assets(directory, core_version="1.6.0")
+    assert result["tag"] == "v0.1.0"
+    assert result["core_range"] == ">=1.6.0,<1.7"
+    assert result["bundles"] == sorted(document["assets"]["bundles"])
+    assert release.verify_release_assets(directory, core_version="1.6.8")["tag"] == "v0.1.0"
+    for incompatible in ("1.5.0", "1.7.0"):
+        with pytest.raises(ReleaseMetadataError, match=incompatible):
+            release.verify_release_assets(directory, core_version=incompatible)
+
+    core_index = json.loads(
+        (directory / release.CORE_RELEASE_INDEX_NAME).read_bytes().decode("utf-8")
+    )
+    assert set(core_index) == {"version", "tag", "origin", "assets"}
+    assert core_index["version"] == 1
+    assert core_index["tag"] == "v0.1.0"
+    assert core_index["origin"] == release.DEFAULT_ORIGIN
+    assert release.core_release_index(document) == core_index
+    assert (directory / release.CORE_RELEASE_INDEX_NAME).read_bytes() == release.canonical_json(
+        core_index
+    )
+    assert set(core_index["assets"]) == {FORMULA_PANDOC, FORMULA_INVOICE}
+    for entry in core_index["assets"].values():
+        assert set(entry) == {"name", "sha256", "size"}
+
+    class FakeTree:
+        def __init__(self, data: bytes):
+            self.data = data
+
+        def joinpath(self, name):
+            return self
+
+        def is_file(self):
+            return True
+
+        def open(self, mode):
+            assert mode == "rb"
+            return io.BytesIO(self.data)
+
+    catalog = Catalog.discover()
+    formula = catalog.get(FORMULA_PANDOC)
+    assert isinstance(formula, FormulaRecord)
+    raw_core_index = (directory / release.CORE_RELEASE_INDEX_NAME).read_bytes()
+    monkeypatch.setattr(importlib.resources, "files", lambda anchor: FakeTree(raw_core_index))
+    loaded = load_release_index(formula)
+    assert loaded is not None
+    assert loaded.tag == "v0.1.0"
+    assert loaded.origin == release.DEFAULT_ORIGIN
+    assert set(loaded.assets) == {FORMULA_PANDOC, FORMULA_INVOICE}
+
+
+def test_offline_bundle_import_preserves_identities_notices_and_licenses(
+    release_assets,
+):
+    directory = release_assets.directory
+    document = release_assets.document
+    catalog = Catalog.discover()
+    fresh = VerifiedResourceStore(ResourceCache(directory.parent / "import-cache"), SMALL_LIMITS)
+    pandoc_entry = document["assets"]["bundles"][FORMULA_PANDOC]
+    pandoc_report = import_bundle(directory / pandoc_entry["name"], catalog=catalog, store=fresh)
+    assert pandoc_report.formula == FORMULA_PANDOC
+    assert set(pandoc_report.resources) == {PANDOC_RESOURCE}
+    assert pandoc_report.imported == ()
+    assert pandoc_report.existing == (PANDOC_RESOURCE,)
+    assert "GPL-2.0-or-later" in pandoc_report.notice
+
+    invoice_entry = document["assets"]["bundles"][FORMULA_INVOICE]
+    invoice = catalog.get(FORMULA_INVOICE)
+    assert isinstance(invoice, FormulaRecord)
+    lock = CatalogLock.create(catalog, invoice)
+    second_cache = VerifiedResourceStore(
+        ResourceCache(directory.parent / "import-invoice-cache"), SMALL_LIMITS
+    )
+    report = import_bundle(
+        directory / invoice_entry["name"],
+        catalog=catalog,
+        store=second_cache,
+        lock=lock,
+    )
+    assert report.formula == FORMULA_INVOICE
+    assert set(report.resources) == INVOICE_RESOURCES
+    assert set(report.imported) == INVOICE_RESOURCES - {
+        "catalog:pyxsd.official/resource/ubl-invoice-xhtml-xsl@1",
+        "catalog:pyxsd.official/resource/ubl-oasis-catalog@1",
+        "catalog:pyxsd.official/resource/xrechnung-invoice-css@1",
+    }
+    assert "Apache-2.0" in report.notice
+    assert "OASIS copyright notice" in report.notice
+    for item in invoice_entry["resources"]:
+        record = catalog.get(item["resource_id"])
+        if record.url is None:
+            view = second_cache.read_local(record, provenance=record.provenance)
+            assert _hash_bytes(view.read_bytes()) == item["digest"]
+        else:
+            assert second_cache.contains(record)
+            view = second_cache.cached(
+                record, provenance=record.provenance, authorize=lambda _record, _origins: None
+            )
+            assert view is not None
+            if record.entry_sha256 is not None:
+                assert view.digest == record.entry_sha256
+            elif record.archive_entry is None:
+                assert view.digest == record.sha256
+            else:
+                assert len(view.digest) == 64
+
+
+# ---------------------------------------------------------------------------
+# metadata schema validation branches
+
+
+def _valid_synthetic(synthetic_release):
+    directory, document = synthetic_release
+    return directory, copy.deepcopy(document)
+
+
+def _set(path, value):
+    def mutate(document):
+        target = document
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+    return mutate
+
+
+def _delete(path):
+    def mutate(document):
+        target = document
+        for key in path[:-1]:
+            target = target[key]
+        del target[path[-1]]
+
+    return mutate
+
+
+def _replace(old, new):
+    def mutate(value):
+        assert isinstance(value, str)
+        return value.replace(old, new, 1)
+
+    return mutate
+
+
+def _at(path, transform):
+    def mutate(document):
+        target = document
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = transform(target[path[-1]])
+
+    return mutate
+
+
+SYNTH_INVALID = [
+    ("root-not-object", lambda d: d.clear() or None, None, "release index"),
+    ("missing-key", _delete(["origin"]), None, "keys"),
+    ("extra-key", _set(["surprise"], 1), None, "keys"),
+    ("schema-bool", _set(["schema_version"], True), None, "schema version"),
+    ("schema-two", _set(["schema_version"], 2), None, "schema version"),
+    ("catalog-type", _set(["catalog"], []), None, "catalog"),
+    ("catalog-key", _set(["catalog", "extra"], 1), None, "keys"),
+    ("catalog-name", _set(["catalog", "name"], "other"), None, "catalog name"),
+    (
+        "tag-mismatch",
+        lambda d: d["catalog"].update({"tag": "v0.2.0"}),
+        None,
+        "tag",
+    ),
+    (
+        "tag-unsafe",
+        lambda d: d["catalog"].update({"tag": "latest"}),
+        None,
+        "tag",
+    ),
+    ("origin-http", _set(["origin"], "http://example.invalid/releases"), None, "origin"),
+    ("origin-query", _set(["origin"], "https://example.invalid/r?x=1"), None, "origin"),
+    ("origin-userinfo", _set(["origin"], "https://u@example.invalid/r"), None, "origin"),
+    ("origin-float-port", _set(["origin"], "https://example.invalid:99999/r"), None, "origin"),
+    ("origin-blank", _set(["origin"], "  "), None, "origin"),
+    ("compat-type", _set(["compatibility"], []), None, "compatibility"),
+    ("compat-key", _set(["compatibility", "extra"], 1), None, "keys"),
+    (
+        "compat-core-range",
+        _set(["compatibility", "core"], ">=1.5.0,<1.7"),
+        None,
+        "compatibility.core",
+    ),
+    (
+        "compat-manifest-bool",
+        _set(["compatibility", "manifest_versions"], [True, 2]),
+        None,
+        "manifest_versions",
+    ),
+    (
+        "compat-manifest-wrong",
+        _set(["compatibility", "manifest_versions"], [1]),
+        None,
+        "manifest_versions",
+    ),
+    (
+        "compat-provider-wrong",
+        _set(["compatibility", "provider_protocols"], ["2"]),
+        None,
+        "provider_protocols",
+    ),
+    ("legal-type", _set(["legal"], {}), None, "legal"),
+    ("legal-member", _set(["legal", 0, "member"], "other"), None, "legal member"),
+    ("legal-order", lambda d: d["legal"].reverse(), None, "legal"),
+    ("legal-digest", _set(["legal", 0, "sha256"], "ABC"), None, "sha256"),
+    ("legal-size", _set(["legal", 0, "size"], True), None, "size"),
+    ("records-type", _set(["catalog_records"], "x"), None, "catalog record"),
+    ("records-non-id", _set(["catalog_records", 0], "bogus"), None, "catalog record"),
+    ("records-order", lambda d: d["catalog_records"].reverse(), None, "catalog_records"),
+    (
+        "records-duplicate",
+        lambda d: d["catalog_records"].append(d["catalog_records"][0]),
+        None,
+        "catalog_records",
+    ),
+    ("resources-kind", _set(["catalog_resources", 0], SYNTH_FORMULA), None, "catalog_resources"),
+    (
+        "resources-outside",
+        _set(["catalog_resources"], ["catalog:demo/resource/missing@1"]),
+        None,
+        "catalog_resources",
+    ),
+    ("assets-type", _set(["assets"], []), None, "assets"),
+    ("assets-key", _set(["assets", "extra"], 1), None, "keys"),
+    ("wheel-type", _set(["assets", "wheel"], []), None, "wheel"),
+    ("wheel-kind", _set(["assets", "wheel", "kind"], "bundle"), None, "wheel"),
+    ("wheel-name", _set(["assets", "wheel", "name"], "wrong.whl"), None, "wheel"),
+    ("bundles-type", _set(["assets", "bundles"], []), None, "bundles"),
+    ("bundles-non-formula", _set(["assets", "bundles"], {SYNTH_RESOURCE: {}}), None, "formula"),
+    ("bundle-type", _set(["assets", "bundles", SYNTH_FORMULA], []), None, "bundle"),
+    ("bundle-missing", _delete(["assets", "bundles", SYNTH_FORMULA, "kind"]), None, "keys"),
+    ("bundle-kind", _set(["assets", "bundles", SYNTH_FORMULA, "kind"], "wheel"), None, "bundle"),
+    (
+        "bundle-formula",
+        _set(["assets", "bundles", SYNTH_FORMULA, "formula"], "catalog:demo/formula/other@1"),
+        None,
+        "formula",
+    ),
+    (
+        "bundle-name",
+        _set(["assets", "bundles", SYNTH_FORMULA, "name"], "wrong.tar.zst"),
+        None,
+        "bundle",
+    ),
+    (
+        "bundle-namespace",
+        _set(["assets", "bundles", SYNTH_FORMULA, "namespace"], "other"),
+        None,
+        "namespace",
+    ),
+    (
+        "bundle-revision",
+        _set(["assets", "bundles", SYNTH_FORMULA, "manifest_revision"], ""),
+        None,
+        "manifest_revision",
+    ),
+    (
+        "bundle-records-order",
+        lambda d: d["assets"]["bundles"][SYNTH_FORMULA]["records"].append(SYNTH_FORMULA),
+        None,
+        "records",
+    ),
+    (
+        "bundle-records-outside",
+        _set(["assets", "bundles", SYNTH_FORMULA, "records"], ["catalog:demo/resource/missing@1"]),
+        None,
+        "records",
+    ),
+    (
+        "bundle-resources-type",
+        _set(["assets", "bundles", SYNTH_FORMULA, "resources"], {}),
+        None,
+        "resources",
+    ),
+    (
+        "bundle-resource-type",
+        _set(["assets", "bundles", SYNTH_FORMULA, "resources", 0], []),
+        None,
+        "resource",
+    ),
+    (
+        "bundle-resource-key",
+        _delete(["assets", "bundles", SYNTH_FORMULA, "resources", 0, "digest"]),
+        None,
+        "keys",
+    ),
+    (
+        "bundle-resource-kind",
+        _set(["assets", "bundles", SYNTH_FORMULA, "resources", 0, "resource_id"], SYNTH_FORMULA),
+        None,
+        "resource",
+    ),
+    (
+        "bundle-resource-outside",
+        _set(
+            ["assets", "bundles", SYNTH_FORMULA, "resources", 0, "resource_id"],
+            "catalog:demo/resource/missing@1",
+        ),
+        None,
+        "resource",
+    ),
+    (
+        "bundle-resource-member",
+        _set(["assets", "bundles", SYNTH_FORMULA, "resources", 0, "member"], "objects/other"),
+        None,
+        "member",
+    ),
+    (
+        "bundle-resource-digest",
+        _set(["assets", "bundles", SYNTH_FORMULA, "resources", 0, "digest"], "z" * 64),
+        None,
+        "digest",
+    ),
+    (
+        "bundle-resource-size",
+        _set(["assets", "bundles", SYNTH_FORMULA, "resources", 0, "size"], -1),
+        None,
+        "size",
+    ),
+    (
+        "bundle-resource-archive",
+        _set(["assets", "bundles", SYNTH_FORMULA, "resources", 0, "archive_entry"], 3),
+        None,
+        "archive_entry",
+    ),
+    (
+        "bundle-resource-entry",
+        _set(["assets", "bundles", SYNTH_FORMULA, "resources", 0, "entry_sha256"], "short"),
+        None,
+        "entry_sha256",
+    ),
+    (
+        "bundle-resource-entry-no-archive",
+        lambda d: d["assets"]["bundles"][SYNTH_FORMULA]["resources"][0].update(
+            {"archive_entry": None, "entry_sha256": "a" * 64}
+        ),
+        None,
+        "entry_sha256",
+    ),
+    (
+        "bundle-resource-license",
+        _set(["assets", "bundles", SYNTH_FORMULA, "resources", 0, "license"], ""),
+        None,
+        "license",
+    ),
+    (
+        "bundle-resource-url",
+        _set(
+            ["assets", "bundles", SYNTH_FORMULA, "resources", 0, "source_url"],
+            "http://example.invalid/x",
+        ),
+        None,
+        "source_url",
+    ),
+    (
+        "bundle-licenses-type",
+        _set(["assets", "bundles", SYNTH_FORMULA, "licenses"], {}),
+        None,
+        "licenses",
+    ),
+    (
+        "bundle-license-type",
+        _set(["assets", "bundles", SYNTH_FORMULA, "licenses", 0], []),
+        None,
+        "license",
+    ),
+    (
+        "bundle-license-key",
+        _delete(["assets", "bundles", SYNTH_FORMULA, "licenses", 0, "member"]),
+        None,
+        "keys",
+    ),
+    (
+        "bundle-license-resource",
+        _set(
+            ["assets", "bundles", SYNTH_FORMULA, "licenses", 0, "resource_id"],
+            "catalog:demo/resource/missing@1",
+        ),
+        None,
+        "license",
+    ),
+    (
+        "bundle-license-member",
+        _set(["assets", "bundles", SYNTH_FORMULA, "licenses", 0, "member"], "other"),
+        None,
+        "license member",
+    ),
+    (
+        "bundle-license-digest",
+        _set(["assets", "bundles", SYNTH_FORMULA, "licenses", 0, "sha256"], "="),
+        None,
+        "sha256",
+    ),
+    (
+        "bundle-license-blank",
+        _set(["assets", "bundles", SYNTH_FORMULA, "licenses", 0, "license"], ""),
+        None,
+        "license expression",
+    ),
+    (
+        "bundle-licenses-duplicate",
+        lambda d: d["assets"]["bundles"][SYNTH_FORMULA]["licenses"].append(
+            copy.deepcopy(d["assets"]["bundles"][SYNTH_FORMULA]["licenses"][0])
+        ),
+        None,
+        "licenses",
+    ),
+    (
+        "bundles-unsorted",
+        lambda d: d["assets"]["bundles"].update(
+            {"catalog:demo/formula/aaa@1": copy.deepcopy(d["assets"]["bundles"][SYNTH_FORMULA])}
+        ),
+        None,
+        "bundles",
+    ),
+    (
+        "bundle-notice-type",
+        _set(["assets", "bundles", SYNTH_FORMULA, "notice"], []),
+        None,
+        "NOTICE",
+    ),
+    (
+        "bundle-notice-key",
+        _delete(["assets", "bundles", SYNTH_FORMULA, "notice", "size"]),
+        None,
+        "keys",
+    ),
+    (
+        "bundle-notice-member",
+        _set(["assets", "bundles", SYNTH_FORMULA, "notice", "member"], "OTHER"),
+        None,
+        "NOTICE",
+    ),
+    (
+        "bundle-json-member",
+        _set(["assets", "bundles", SYNTH_FORMULA, "bundle_json", "member"], "OTHER"),
+        None,
+        "bundle.json",
+    ),
+    (
+        "bundle-resources-duplicate",
+        lambda d: d["assets"]["bundles"][SYNTH_FORMULA]["resources"].append(
+            copy.deepcopy(d["assets"]["bundles"][SYNTH_FORMULA]["resources"][0])
+        ),
+        None,
+        "resources",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "mutator", "_unused", "message"),
+    SYNTH_INVALID,
+    ids=[case[0] for case in SYNTH_INVALID],
+)
+def test_release_index_rejects_malformed_metadata(
+    synthetic_release, name, mutator, _unused, message
+):
+    _directory, document = _valid_synthetic(synthetic_release)
+    mutator(document)
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.validate_release_index(document)
+
+
+def test_load_release_document_is_strict_json(synthetic_release):
+    _directory, document = synthetic_release
+    raw = release.canonical_json(document)
+    assert release.load_release_document(raw) == document
+    assert release.load_release_document(raw.decode("utf-8")) == document
+    for bad, message in (
+        (b"\xff{}", "UTF-8"),
+        (b"{", "JSON"),
+        (b'{"a": NaN}', "constant"),
+        (b'{"a": 1, "a": 2}', "repeats"),
+        (b"[]", "object"),
+        (7, "text or bytes"),
+    ):
+        with pytest.raises(ReleaseMetadataError, match=message):
+            release.load_release_document(bad)
+    with pytest.raises(ReleaseMetadataError, match="JSON"):
+        release.canonical_json({"bad": {1, 2}})
+
+
+# ---------------------------------------------------------------------------
+# verification corruption and fail-closed checks
+
+
+def _rewrite_sums(directory: Path, names: list[str] | None = None) -> None:
+    chosen = names or sorted(
+        path.name
+        for path in directory.iterdir()
+        if path.is_file() and path.name != release.CHECKSUMS_NAME
+    )
+    (directory / release.CHECKSUMS_NAME).write_text(
+        "".join(f"{_hash_bytes((directory / name).read_bytes())}  {name}\n" for name in chosen),
+        encoding="utf-8",
+    )
+
+
+def test_verify_accepts_synthetic_release(synthetic_release):
+    directory, _document = synthetic_release
+    result = release.verify_release_assets(directory, core_version="1.6.0")
+    assert result["assets"] == 2
+
+
+def test_verify_rejects_corrupted_asset_directory(synthetic_release):
+    directory, _document = synthetic_release
+    payload = directory / SYNTH_BUNDLE_NAME
+    payload.write_bytes(b"tampered")
+    with pytest.raises(ReleaseMetadataError, match="SHA-256"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_missing_and_extra_files(synthetic_release):
+    directory, _document = synthetic_release
+    (directory / SYNTH_BUNDLE_NAME).unlink()
+    with pytest.raises(ReleaseMetadataError, match="missing"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_unlisted_extra_file(synthetic_release):
+    directory, _document = synthetic_release
+    (directory / "extra.txt").write_text("extra", encoding="utf-8")
+    with pytest.raises(ReleaseMetadataError, match="SHA256SUMS"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_malformed_checksum_manifest(synthetic_release):
+    directory, _document = synthetic_release
+    (directory / release.CHECKSUMS_NAME).write_text("bad\n", encoding="utf-8")
+    with pytest.raises(ReleaseMetadataError, match="SHA256SUMS"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_wheel_without_matching_release_or_legal(synthetic_release):
+    directory, document = synthetic_release
+    wheel_path = directory / SYNTH_WHEEL_NAME
+    original_wheel = wheel_path.read_bytes()
+    with zipfile.ZipFile(io.BytesIO(original_wheel)) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+
+    def rewrite_wheel(change):
+        updated = dict(members)
+        change(updated)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, data in sorted(updated.items()):
+                archive.writestr(name, data)
+        raw = buffer.getvalue()
+        wheel_path.write_bytes(raw)
+        document["assets"]["wheel"]["sha256"] = _hash_bytes(raw)
+        document["assets"]["wheel"]["size"] = len(raw)
+        (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+        _rewrite_sums(directory)
+        with pytest.raises(ReleaseMetadataError):
+            release.verify_release_assets(directory, core_version="1.6.0")
+
+    def corrupt_release(updated):
+        updated["pyxsd_catalog/manifests/release.json"] = b"{}"
+
+    rewrite_wheel(corrupt_release)
+
+    # Restore a valid wheel directory for the next corruption.
+    directory2 = directory.parent / "release-legal"
+    directory2, document2 = _create_synthetic_release(directory2)
+    wheel_path = directory2 / SYNTH_WHEEL_NAME
+    with zipfile.ZipFile(wheel_path) as archive:
+        members2 = {name: archive.read(name) for name in archive.namelist()}
+    del members2["pyxsd_catalog-0.1.0.dist-info/licenses/NOTICE"]
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in sorted(members2.items()):
+            archive.writestr(name, data)
+    raw = buffer.getvalue()
+    wheel_path.write_bytes(raw)
+    document2["assets"]["wheel"]["sha256"] = _hash_bytes(raw)
+    document2["assets"]["wheel"]["size"] = len(raw)
+    (directory2 / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document2))
+    _rewrite_sums(directory2)
+    with pytest.raises(ReleaseMetadataError, match="legal"):
+        release.verify_release_assets(directory2, core_version="1.6.0")
+
+
+def test_verify_rejects_bad_index_and_checksums_sorting(synthetic_release):
+    directory, document = synthetic_release
+    document["catalog"]["tag"] = "v9.9.9"
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    with pytest.raises(ReleaseMetadataError, match="tag"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+    directory2, _document2 = _create_synthetic_release(directory.parent / "release2")
+    names = sorted(
+        path.name
+        for path in directory2.iterdir()
+        if path.is_file() and path.name != release.CHECKSUMS_NAME
+    )
+    (directory2 / release.CHECKSUMS_NAME).write_text(
+        "".join(
+            f"{_hash_bytes((directory2 / name).read_bytes())}  {name}\n" for name in reversed(names)
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ReleaseMetadataError, match="sorted"):
+        release.verify_release_assets(directory2, core_version="1.6.0")
+
+
+def test_verify_rejects_missing_directory_index_and_non_files(synthetic_release, tmp_path):
+    with pytest.raises(ReleaseMetadataError, match="does not exist"):
+        release.verify_release_assets(tmp_path / "missing-release", core_version="1.6.0")
+    empty = tmp_path / "empty-directory"
+    empty.mkdir()
+    with pytest.raises(ReleaseMetadataError, match=r"missing release-index\.json"):
+        release.verify_release_assets(empty, core_version="1.6.0")
+    directory, _document = synthetic_release
+    (directory / "nested").mkdir()
+    with pytest.raises(ReleaseMetadataError, match="regular files"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_unreadable_duplicate_and_incomplete_checksums(synthetic_release, tmp_path):
+    directory, _document = synthetic_release
+    (directory / release.CHECKSUMS_NAME).write_bytes(b"\xff\xfe")
+    with pytest.raises(ReleaseMetadataError, match="cannot be read"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+    directory2, _document2 = _create_synthetic_release(tmp_path / "release-dup")
+    sums = (directory2 / release.CHECKSUMS_NAME).read_text(encoding="utf-8")
+    first = sums.splitlines()[0]
+    (directory2 / release.CHECKSUMS_NAME).write_text(sums + first + "\n", encoding="utf-8")
+    with pytest.raises(ReleaseMetadataError, match="repeats"):
+        release.verify_release_assets(directory2, core_version="1.6.0")
+
+    directory3, _document3 = _create_synthetic_release(tmp_path / "release-short")
+    lines = (directory3 / release.CHECKSUMS_NAME).read_text(encoding="utf-8").splitlines()
+    (directory3 / release.CHECKSUMS_NAME).write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
+    with pytest.raises(ReleaseMetadataError, match="cover exactly"):
+        release.verify_release_assets(directory3, core_version="1.6.0")
+
+
+def test_verify_rejects_size_core_index_and_legal_mismatches(synthetic_release, tmp_path):
+    directory, document = synthetic_release
+    document["assets"]["wheel"]["size"] += 1
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    _rewrite_sums(directory)
+    with pytest.raises(ReleaseMetadataError, match="size mismatch"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+    directory2, _document2 = _create_synthetic_release(tmp_path / "release-core")
+    (directory2 / release.CORE_RELEASE_INDEX_NAME).write_bytes(b"{}\n")
+    _rewrite_sums(directory2)
+    with pytest.raises(ReleaseMetadataError, match="strict version-1 projection"):
+        release.verify_release_assets(directory2, core_version="1.6.0")
+
+    directory3, document3 = _create_synthetic_release(tmp_path / "release-legal-bytes")
+    wheel_path = directory3 / SYNTH_WHEEL_NAME
+    with zipfile.ZipFile(wheel_path) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    notice = "pyxsd_catalog-0.1.0.dist-info/licenses/NOTICE"
+    members[notice] = b"tampered notice\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in sorted(members.items()):
+            archive.writestr(name, data)
+    raw = buffer.getvalue()
+    wheel_path.write_bytes(raw)
+    document3["assets"]["wheel"]["sha256"] = _hash_bytes(raw)
+    document3["assets"]["wheel"]["size"] = len(raw)
+    (directory3 / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document3))
+    _rewrite_sums(directory3)
+    with pytest.raises(ReleaseMetadataError, match="legal file NOTICE"):
+        release.verify_release_assets(directory3, core_version="1.6.0")
+
+
+# ---------------------------------------------------------------------------
+# mismatches fail before cache publication
+
+
+class FakeTree:
+    def __init__(self, data: bytes):
+        self.data = data
+
+    def joinpath(self, name):
+        return self
+
+    def is_file(self):
+        return True
+
+    def open(self, mode):
+        assert mode == "rb"
+        return io.BytesIO(self.data)
+
+
+class StaticPolicy:
+    def __init__(self, final_url: str, content: bytes):
+        self.final_url = final_url
+        self.content = content
+        self.reads: list[tuple[str, str | None, str]] = []
+
+    def read(self, source, *, base, purpose):
+        self.reads.append((source, base, purpose))
+        return ResourceData(self.final_url, self.content)
+
+    def parse(self, data, context):
+        raise AssertionError("install must not parse")
+
+
+def _cache_files(root: Path) -> set[str]:
+    result = set()
+    for path in root.rglob("*"):
+        if path.is_file():
+            result.add(str(path.relative_to(root)))
+    return result
+
+
+@pytest.mark.parametrize(
+    ("case", "expected", "reads"),
+    [
+        ("tag", "does not match", 0),
+        ("missing-asset", "has no asset", 0),
+        ("digest", "SHA-256", 1),
+        ("size", "expected", 1),
+    ],
+)
+def test_core_install_rejects_mismatches_before_cache_publication(
+    release_assets, monkeypatch, tmp_path, case, expected, reads
+):
+    directory = release_assets.directory
+    document = release_assets.document
+    formula_id = FORMULA_PANDOC
+    asset = document["assets"]["bundles"][formula_id]
+    bundle_bytes = (directory / asset["name"]).read_bytes()
+    core_index = release.core_release_index(document)
+    if case == "tag":
+        core_index["tag"] = "v9.9.9"
+    elif case == "missing-asset":
+        core_index["assets"] = {}
+    elif case == "digest":
+        core_index["assets"][formula_id]["sha256"] = "0" * 64
+    elif case == "size":
+        core_index["assets"][formula_id]["size"] += 1
+    raw = release.canonical_json(core_index)
+    catalog = Catalog.discover()
+    formula = catalog.get(formula_id)
+    assert isinstance(formula, FormulaRecord)
+    resolved = resolve_formula(catalog, formula)
+    monkeypatch.setattr(importlib.resources, "files", lambda anchor: FakeTree(raw))
+    cache_root = tmp_path / "cache"
+    store = VerifiedResourceStore(ResourceCache(cache_root), SMALL_LIMITS)
+    final_url = f"{document['origin'].rstrip('/')}/{core_index['tag']}/{asset['name']}"
+    underlying = StaticPolicy(final_url, bundle_bytes)
+    policy = CatalogResourcePolicy(catalog, underlying, store=store, fetch_mode=FetchMode.ON_DEMAND)
+    before = _cache_files(cache_root)
+    with pytest.raises(BundleError, match=expected):
+        install_bundle(resolved, catalog=catalog, store=store, policy=policy)
+    assert len(underlying.reads) == reads
+    assert _cache_files(cache_root) == before
+    assert not list((cache_root / "objects" / "sha256").iterdir())
+
+
+# ---------------------------------------------------------------------------
+# workflow, docs, and package integration
+
+
+def test_release_workflow_is_manual_read_only_and_dry_run_default():
+    path = ROOT / ".github" / "workflows" / "release.yml"
+    assert path.is_file()
+    workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["dry_run"]["type"] == "boolean"
+    assert inputs["dry_run"]["default"] == "true"
+    assert inputs["core_wheel_url"]["required"] == "true"
+    assert inputs["core_wheel_sha256"]["required"] == "true"
+    assert workflow["permissions"] == {"contents": "read"}
+    for job in workflow["jobs"].values():
+        assert "continue-on-error" not in job
+        run = "\n".join(step.get("run", "") for step in job["steps"])
+        assert "build_release_assets.py build" in run
+        assert run.count("build_release_assets.py build") >= 2
+        assert "build_release_assets.py verify" in run
+        for step in job["steps"]:
+            assert "continue-on-error" not in step
+            action = step.get("uses", "")
+            step_run = step.get("run", "")
+            assert not any(word in action for word in ("publish", "upload", "release", "deploy"))
+            assert not any(
+                command in step_run
+                for command in (
+                    "uv publish",
+                    "twine upload",
+                    "git tag",
+                    "git push",
+                    "gh release",
+                    "../pyxsd",
+                )
+            )
+            if action.startswith("actions/checkout@"):
+                assert not {"repository", "path"} & step.get("with", {}).keys()
+                assert step["with"]["persist-credentials"] == "false"
+
+
+def test_release_docs_and_changelog_describe_compatibility_and_gate():
+    docs = (ROOT / "docs" / "releasing.md").read_text(encoding="utf-8")
+    for phrase in (
+        ">=1.6.0,<1.7",
+        "1.5.0",
+        "release-index.json",
+        "release.json",
+        "SHA256SUMS",
+        "dry-run",
+        "authorization",
+        "redirect",
+        "build_release_assets.py build",
+        "build_release_assets.py verify",
+    ):
+        assert phrase in docs, phrase
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "release" in changelog.lower()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "docs/releasing.md" in readme
+    assert "NOTICE" in docs

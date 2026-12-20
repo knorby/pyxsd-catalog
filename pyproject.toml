@@ -51,6 +51,7 @@ include = [
     "/src",
     "/tests",
     "/docs/architecture.md",
+    "/docs/releasing.md",
     "/CHANGELOG.md",
     "/CONTRIBUTING.md",
     "/uv.lock",

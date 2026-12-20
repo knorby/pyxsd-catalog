@@ -1,0 +1,479 @@
+"""Build and verify deterministic catalog release assets.
+
+Run ``build`` inside an environment that has a candidate pyxsd wheel and the
+built base pyxsd-catalog wheel installed (never an editable checkout). The
+build discovers the installed catalog snapshot, builds every formula bundle
+that carries catalog content, embeds the strict version-1 ``release.json`` in
+the release wheel, and writes the rich ``release-index.json`` and
+``SHA256SUMS`` beside the wheel and bundles. ``verify`` checks the resulting
+directory and its core compatibility separately.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib
+import importlib.metadata
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from pyxsd.catalog import (
+    Catalog,
+    CatalogError,
+    CatalogLock,
+    CatalogResourcePolicy,
+    FetchMode,
+    FormulaRecord,
+    ResourceCache,
+    ResourceFetcher,
+    ResourceLimits,
+    VerifiedResourceStore,
+    build_bundle,
+    resolve_formula,
+)
+from pyxsd.remote import RemoteLimits, RemoteResourcePolicy
+from pyxsd_catalog import release
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+ALLOWED_REDIRECT_ORIGINS = ("https://release-assets.githubusercontent.com",)
+STORE_LIMITS = ResourceLimits(
+    source_bytes=256 * 1024 * 1024,
+    member_bytes=256 * 1024 * 1024,
+    total_bytes=512 * 1024 * 1024,
+    fetch_timeout=120.0,
+)
+REMOTE_LIMITS = RemoteLimits(
+    response_bytes=128 * 1024 * 1024,
+    closure_bytes=512 * 1024 * 1024,
+    resources=64,
+    depth=16,
+    redirects=10,
+    connect_timeout=30.0,
+    read_timeout=120.0,
+    request_seconds=300.0,
+)
+
+
+def _digest_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _project_version(root: Path) -> str:
+    metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    project = metadata["project"]
+    if project["name"] != release.DISTRIBUTION:
+        raise RuntimeError(f"project name {project['name']!r} is not {release.DISTRIBUTION!r}")
+    version = project["version"]
+    release.wheel_asset_name(version)
+    return version
+
+
+def _verify_installed_snapshot(root: Path, version: str) -> None:
+    """Require the installed catalog wheel to match this checkout's source."""
+
+    try:
+        distribution = importlib.metadata.distribution(release.DISTRIBUTION)
+    except importlib.metadata.PackageNotFoundError as error:
+        raise RuntimeError(
+            "install the built pyxsd-catalog wheel in this environment before building assets"
+        ) from error
+    if distribution.version != version:
+        raise RuntimeError(
+            f"installed catalog version {distribution.version!r} does not match source {version!r}"
+        )
+    direct = distribution.read_text("direct_url.json")
+    if direct is not None:
+        info = json.loads(direct)
+        if info.get("dir_info", {}).get("editable"):
+            raise RuntimeError(
+                "release assets require an installed catalog wheel, not an editable checkout"
+            )
+    source_root = root / "src"
+    package_root = source_root / "pyxsd_catalog"
+    expected = {
+        path.relative_to(source_root).as_posix(): path
+        for path in package_root.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    }
+    installed = {
+        str(file).replace("\\", "/")
+        for file in (distribution.files or ())
+        if str(file).startswith("pyxsd_catalog/")
+    }
+    installed.discard("pyxsd_catalog/manifests/release.json")
+    if installed != set(expected):
+        missing = sorted(set(expected) - installed)
+        extra = sorted(installed - set(expected))
+        raise RuntimeError(
+            f"installed catalog snapshot does not match source (missing={missing}, extra={extra})"
+        )
+    for relative, path in expected.items():
+        located = Path(distribution.locate_file(relative))
+        if located.read_bytes() != path.read_bytes():
+            raise RuntimeError(f"installed catalog file {relative} does not match source")
+
+
+def _snapshot(catalog: Catalog) -> tuple[list[str], list[str]]:
+    for record in catalog.records.values():
+        provenance = record.provenance
+        if (
+            provenance is None
+            or provenance.distribution != release.DISTRIBUTION
+            or provenance.entry_point != "official"
+        ):
+            raise RuntimeError(
+                "release assets must be built against a clean environment containing only the "
+                "installed official pyxsd-catalog entry point"
+            )
+    record_ids = sorted(str(record_id) for record_id in catalog.records)
+    resource_ids = sorted(
+        str(record.id) for record in catalog.records.values() if record.id.kind.value == "resource"
+    )
+    return record_ids, resource_ids
+
+
+def _formulas_with_content(catalog: Catalog) -> list[tuple[FormulaRecord, list[str]]]:
+    entries: list[tuple[FormulaRecord, list[str]]] = []
+    formulas = sorted(
+        (record for record in catalog.records.values() if isinstance(record, FormulaRecord)),
+        key=lambda record: str(record.id),
+    )
+    for record in formulas:
+        lock = json.loads(CatalogLock.create(catalog, record).to_json())
+        resources = sorted(lock.get("resources", ()))
+        if resources:
+            entries.append((record, resources))
+    return entries
+
+
+def _fetch_resources(catalog: Catalog, store: VerifiedResourceStore, ids: list[str]) -> None:
+    remote = RemoteResourcePolicy(
+        allowed_origins=ALLOWED_REDIRECT_ORIGINS,
+        limits=REMOTE_LIMITS,
+    )
+    policy = CatalogResourcePolicy(
+        catalog,
+        remote,
+        store=store,
+        fetch_mode=FetchMode.ON_DEMAND,
+    )
+    ResourceFetcher(policy).fetch(sorted(set(ids)))
+
+
+def _read_bundle_members(path: Path, wanted: set[str]) -> dict[str, tuple[str, int]]:
+    codec_name = "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
+    try:
+        codec = importlib.import_module(codec_name)
+    except ImportError as error:
+        raise RuntimeError(
+            'bundle asset building requires the Zstandard codec; install "pyxsd[bundles]"'
+        ) from error
+    found: dict[str, tuple[str, int]] = {}
+    with path.open("rb") as raw:
+        reader = codec.open(
+            raw,
+            "rb",
+            options={codec.DecompressionParameter.window_log_max: 23},
+        )
+        try:
+            with tarfile.open(fileobj=reader, mode="r|") as archive:
+                for member in archive:
+                    if member.name not in wanted:
+                        continue
+                    stream = archive.extractfile(member)
+                    if stream is None:
+                        raise RuntimeError(f"bundle member {member.name} is not readable")
+                    data = stream.read()
+                    found[member.name] = (_digest_bytes(data), len(data))
+        finally:
+            reader.close()
+    missing = sorted(wanted - set(found))
+    if missing:
+        raise RuntimeError(f"bundle {path.name} is missing members {missing}")
+    return found
+
+
+def _build_bundle_asset(
+    catalog: Catalog,
+    store: VerifiedResourceStore,
+    out_dir: Path,
+    record: FormulaRecord,
+    version: str,
+) -> dict[str, Any]:
+    formula = str(record.id)
+    resolved = resolve_formula(catalog, record)
+    name = release.release_asset_name(formula, version)
+    path = out_dir / name
+    index = build_bundle(resolved, store, path, catalog=catalog)
+    members = _read_bundle_members(
+        path,
+        {"bundle.json", "NOTICE", *(item.member for item in index.licenses)},
+    )
+    resources = [
+        {
+            "resource_id": item.resource_id,
+            "member": item.member,
+            "digest": item.digest,
+            "size": item.size,
+            "archive_entry": item.archive_entry,
+            "entry_sha256": item.entry_sha256,
+            "license": item.license,
+            "source_url": item.source_url,
+        }
+        for item in index.resources
+    ]
+    licenses = [
+        {
+            "resource_id": item.resource_id,
+            "member": item.member,
+            "license": item.license,
+            "sha256": members[item.member][0],
+            "size": members[item.member][1],
+        }
+        for item in index.licenses
+    ]
+    raw = path.read_bytes()
+    return {
+        "kind": "bundle",
+        "formula": formula,
+        "name": name,
+        "sha256": _digest_bytes(raw),
+        "size": len(raw),
+        "namespace": index.namespace,
+        "manifest_revision": index.manifest_revision,
+        "records": list(index.records),
+        "resources": resources,
+        "licenses": licenses,
+        "notice": {
+            "member": "NOTICE",
+            "sha256": members["NOTICE"][0],
+            "size": members["NOTICE"][1],
+        },
+        "bundle_json": {
+            "member": "bundle.json",
+            "sha256": members["bundle.json"][0],
+            "size": members["bundle.json"][1],
+        },
+    }
+
+
+def _copy_for_wheel(root: Path, stage: Path) -> None:
+    stage.mkdir(parents=True)
+    for name in ("pyproject.toml", "README.md", "LICENSE", "NOTICE"):
+        shutil.copyfile(root / name, stage / name)
+    shutil.copytree(root / "licenses", stage / "licenses")
+    shutil.copytree(
+        root / "src",
+        stage / "src",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "release.json"),
+    )
+
+
+def _build_wheel(root: Path, version: str, release_bytes: bytes, out_dir: Path) -> Path:
+    with tempfile.TemporaryDirectory(prefix="pyxsd-catalog-wheel-stage-") as temporary:
+        stage = Path(temporary) / "project"
+        _copy_for_wheel(root, stage)
+        (stage / "src" / "pyxsd_catalog" / "manifests" / "release.json").write_bytes(release_bytes)
+        env = dict(os.environ)
+        env["SOURCE_DATE_EPOCH"] = "0"
+        completed = subprocess.run(
+            ["uv", "build", "--wheel", "--out-dir", str(out_dir), str(stage)],
+            cwd=stage,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if completed.returncode != 0:
+            raise RuntimeError(
+                f"building the release wheel failed:\n{completed.stdout}{completed.stderr}"
+            )
+    wheel = out_dir / release.wheel_asset_name(version)
+    if not wheel.is_file():
+        raise RuntimeError(f"wheel build did not create {wheel.name}")
+    return wheel
+
+
+def _verify_wheel_snapshot(wheel: Path, root: Path, release_bytes: bytes) -> None:
+    source_root = root / "src"
+    package_root = source_root / "pyxsd_catalog"
+    expected = {
+        path.relative_to(source_root).as_posix(): path.read_bytes()
+        for path in package_root.rglob("*")
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and path.suffix != ".pyc"
+        and path.relative_to(source_root).as_posix() != "pyxsd_catalog/manifests/release.json"
+    }
+    release_member = "pyxsd_catalog/manifests/release.json"
+    with zipfile.ZipFile(wheel) as archive:
+        names = {name for name in archive.namelist() if name.startswith("pyxsd_catalog/")}
+        if names != set(expected) | {release_member}:
+            raise RuntimeError("release wheel contents do not match the source snapshot")
+        for name, data in expected.items():
+            if archive.read(name) != data:
+                raise RuntimeError(f"release wheel file {name} does not match source")
+        if archive.read(release_member) != release_bytes:
+            raise RuntimeError("release wheel release.json does not match generated index")
+
+
+def build_release_assets(
+    out_dir: str | Path,
+    *,
+    cache_root: str | Path,
+    root: str | Path = PROJECT_ROOT,
+    origin: str = release.DEFAULT_ORIGIN,
+    allow_network: bool = False,
+) -> dict[str, Any]:
+    """Build one coherent wheel, bundle, checksum, and index set from installed catalog."""
+
+    root_path = Path(root)
+    out = Path(out_dir)
+    if out.exists():
+        if not out.is_dir() or any(out.iterdir()):
+            raise RuntimeError(f"output directory {out} must be absent or empty")
+    else:
+        out.mkdir(parents=True)
+    version = _project_version(root_path)
+    _verify_installed_snapshot(root_path, version)
+    store = VerifiedResourceStore(ResourceCache(cache_root), STORE_LIMITS)
+    catalog = Catalog.discover()
+    record_ids, resource_ids = _snapshot(catalog)
+    formulas = _formulas_with_content(catalog)
+    if allow_network:
+        _fetch_resources(
+            catalog,
+            store,
+            [resource for _record, resources in formulas for resource in resources],
+        )
+    bundles: dict[str, dict[str, Any]] = {}
+    for record, _resources in formulas:
+        asset = _build_bundle_asset(catalog, store, out, record, version)
+        bundles[str(record.id)] = asset
+
+    legal = []
+    for member in sorted(release.LEGAL_MEMBERS):
+        raw = (root_path / member).read_bytes()
+        legal.append({"member": member, "sha256": _digest_bytes(raw), "size": len(raw)})
+
+    def document(wheel_entry: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "schema_version": release.RELEASE_SCHEMA_VERSION,
+            "catalog": {
+                "name": release.DISTRIBUTION,
+                "version": version,
+                "tag": f"v{version}",
+            },
+            "origin": origin,
+            "compatibility": {
+                "core": release.SUPPORTED_CORE_RANGE,
+                "manifest_versions": list(release.MANIFEST_VERSIONS),
+                "provider_protocols": list(release.PROVIDER_PROTOCOLS),
+            },
+            "legal": legal,
+            "catalog_records": record_ids,
+            "catalog_resources": resource_ids,
+            "assets": {"wheel": wheel_entry, "bundles": bundles},
+        }
+
+    placeholder = {
+        "kind": "wheel",
+        "name": release.wheel_asset_name(version),
+        "sha256": "0" * 64,
+        "size": 0,
+    }
+    provisional = document(placeholder)
+    core_bytes = release.canonical_json(release.core_release_index(provisional))
+    with tempfile.TemporaryDirectory(prefix="pyxsd-catalog-wheel-out-") as temporary:
+        built = _build_wheel(root_path, version, core_bytes, Path(temporary))
+        _verify_wheel_snapshot(built, root_path, core_bytes)
+        wheel_bytes = built.read_bytes()
+    wheel_name = release.wheel_asset_name(version)
+    (out / wheel_name).write_bytes(wheel_bytes)
+    final_document = document(
+        {
+            "kind": "wheel",
+            "name": wheel_name,
+            "sha256": _digest_bytes(wheel_bytes),
+            "size": len(wheel_bytes),
+        }
+    )
+    release.validate_release_index(final_document)
+    if release.canonical_json(release.core_release_index(final_document)) != core_bytes:
+        raise RuntimeError("final release index projection changed during wheel build")
+    (out / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(final_document))
+    (out / release.CORE_RELEASE_INDEX_NAME).write_bytes(core_bytes)
+    files = sorted(
+        path.name
+        for path in out.iterdir()
+        if path.is_file() and path.name != release.CHECKSUMS_NAME
+    )
+    (out / release.CHECKSUMS_NAME).write_text(
+        "".join(f"{_digest_bytes((out / name).read_bytes())}  {name}\n" for name in files),
+        encoding="utf-8",
+    )
+    return final_document
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    build = subcommands.add_parser("build", help="build the release asset directory")
+    build.add_argument("--out-dir", required=True, type=Path)
+    build.add_argument("--cache-root", required=True, type=Path)
+    build.add_argument("--origin", default=release.DEFAULT_ORIGIN)
+    build.add_argument(
+        "--allow-network",
+        action="store_true",
+        help="fetch missing pinned catalog resources before building bundles",
+    )
+    verify = subcommands.add_parser("verify", help="verify a built release asset directory")
+    verify.add_argument("--directory", required=True, type=Path)
+    verify.add_argument("--core-version", default=None)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "build":
+            document = build_release_assets(
+                args.out_dir,
+                cache_root=args.cache_root,
+                origin=args.origin,
+                allow_network=args.allow_network,
+            )
+            print(
+                json.dumps(
+                    {
+                        "tag": document["catalog"]["tag"],
+                        "version": document["catalog"]["version"],
+                        "assets": 1 + len(document["assets"]["bundles"]),
+                        "bundles": sorted(document["assets"]["bundles"]),
+                    },
+                    sort_keys=True,
+                )
+            )
+        else:
+            core_version = args.core_version or importlib.metadata.version("pyxsd")
+            summary = release.verify_release_assets(args.directory, core_version=core_version)
+            print(json.dumps(summary, sort_keys=True))
+    except (
+        CatalogError,
+        OSError,
+        RuntimeError,
+        release.ReleaseMetadataError,
+        ValueError,
+    ) as error:
+        parser.exit(1, f"{args.command}: {error}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
