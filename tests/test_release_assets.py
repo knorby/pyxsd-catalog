@@ -13,6 +13,7 @@ import tarfile
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -298,6 +299,311 @@ def test_asset_names_are_deterministic_and_validate_inputs():
         release.wheel_asset_name("v0.1.0")
     with pytest.raises(ReleaseMetadataError, match="version"):
         release.release_asset_name(SYNTH_FORMULA, "0.1")
+
+
+# ---------------------------------------------------------------------------
+# builder CLI
+
+
+@pytest.fixture
+def cli_build(builder, tmp_path, monkeypatch):
+    out = tmp_path / "release"
+    cache = tmp_path / "cache"
+    run = Mock(side_effect=AssertionError("unexpected subprocess"))
+    fetch = Mock(side_effect=AssertionError("unexpected fetch"))
+    monkeypatch.setattr(builder.subprocess, "run", run)
+    monkeypatch.setattr(builder.ResourceFetcher, "fetch", fetch)
+    return SimpleNamespace(
+        out=out,
+        cache=cache,
+        argv=["build", "--out-dir", str(out), "--cache-root", str(cache)],
+        run=run,
+        fetch=fetch,
+    )
+
+
+def _assert_cli_error(builder, capsys, argv, message):
+    with pytest.raises(SystemExit) as error:
+        builder.main(argv)
+    assert error.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"{argv[0]}: {message}\n"
+
+
+def _tree_contents(root):
+    return {
+        path.relative_to(root): path.read_bytes() if path.is_file() else None
+        for path in root.rglob("*")
+    }
+
+
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        (
+            "missing",
+            "install the built pyxsd-catalog wheel in this environment before building assets",
+        ),
+        ("editable", "release assets require an installed catalog wheel, not an editable checkout"),
+        ("version", "installed catalog version '9.9.9' does not match source '0.1.0'"),
+        (
+            "inventory",
+            "installed catalog snapshot does not match source "
+            "(missing=['pyxsd_catalog/__init__.py'], extra=['pyxsd_catalog/obsolete.py'])",
+        ),
+        ("bytes", "installed catalog file pyxsd_catalog/__init__.py does not match source"),
+    ],
+)
+def test_cli_rejects_invalid_installed_snapshot(
+    builder, cli_build, capsys, monkeypatch, tmp_path, problem, message
+):
+    source = ROOT / "src"
+    package_init = "pyxsd_catalog/__init__.py"
+    files = [
+        path.relative_to(source).as_posix()
+        for path in (source / "pyxsd_catalog").rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    ]
+    different_file = tmp_path / "different.py"
+    different_file.write_bytes(b"# not the installed source\n")
+    if problem == "inventory":
+        files.remove(package_init)
+        files.append("pyxsd_catalog/obsolete.py")
+    distribution = SimpleNamespace(
+        version="9.9.9" if problem == "version" else SYNTH_VERSION,
+        files=files,
+        read_text=Mock(
+            return_value='{"dir_info":{"editable":true}}' if problem == "editable" else None,
+        ),
+        locate_file=lambda name: (
+            different_file if problem == "bytes" and name == package_init else source / name
+        ),
+    )
+    get_distribution = Mock(
+        return_value=distribution,
+        side_effect=importlib.metadata.PackageNotFoundError if problem == "missing" else None,
+    )
+    monkeypatch.setattr(builder.importlib.metadata, "distribution", get_distribution)
+
+    _assert_cli_error(builder, capsys, [*cli_build.argv, "--allow-network"], message)
+    get_distribution.assert_called_once_with(release.DISTRIBUTION)
+    assert not _tree_contents(cli_build.out)
+    assert not cli_build.cache.exists()
+    cli_build.fetch.assert_not_called()
+    cli_build.run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "provenance",
+    [
+        None,
+        SimpleNamespace(distribution="private-catalog", entry_point="official"),
+        SimpleNamespace(distribution=release.DISTRIBUTION, entry_point="other"),
+    ],
+    ids=["missing", "wrong-distribution", "wrong-entry-point"],
+)
+def test_cli_rejects_nonofficial_provenance(builder, cli_build, capsys, monkeypatch, provenance):
+    catalog = SimpleNamespace(records={"record": SimpleNamespace(provenance=provenance)})
+    monkeypatch.setattr(builder.Catalog, "discover", lambda: catalog)
+    ResourceCache(cli_build.cache)
+    before = _tree_contents(cli_build.cache)
+
+    _assert_cli_error(
+        builder,
+        capsys,
+        [*cli_build.argv, "--allow-network"],
+        "release assets must be built against a clean environment containing only the "
+        "installed official pyxsd-catalog entry point",
+    )
+    assert not _tree_contents(cli_build.out)
+    assert _tree_contents(cli_build.cache) == before
+    cli_build.fetch.assert_not_called()
+    cli_build.run.assert_not_called()
+
+
+def test_cli_preserves_nonempty_output(builder, cli_build, capsys, monkeypatch):
+    cli_build.out.mkdir()
+    (cli_build.out / "keep").write_bytes(b"previous release")
+    distribution = Mock(side_effect=AssertionError("unexpected distribution lookup"))
+    monkeypatch.setattr(builder.importlib.metadata, "distribution", distribution)
+    before = _tree_contents(cli_build.out)
+
+    _assert_cli_error(
+        builder, capsys, cli_build.argv, f"output directory {cli_build.out} must be absent or empty"
+    )
+    assert _tree_contents(cli_build.out) == before
+    assert not cli_build.cache.exists()
+    distribution.assert_not_called()
+    cli_build.fetch.assert_not_called()
+    cli_build.run.assert_not_called()
+
+
+def test_cli_requires_bundle_codec(builder, cli_build, capsys, monkeypatch):
+    codec_name = "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
+    monkeypatch.setitem(sys.modules, codec_name, None)
+    ResourceCache(cli_build.cache)
+    before = _tree_contents(cli_build.cache)
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+
+    _assert_cli_error(
+        builder,
+        capsys,
+        cli_build.argv,
+        f"Zstandard codec is not installed for Python {version}.\n"
+        'Install it with: python -m pip install "pyxsd[bundles]"\n'
+        "For an offline environment, provision the wheel for backports.zstd and install:\n"
+        '  python -m pip install --no-index --find-links <wheel-dir> "pyxsd[bundles]"',
+    )
+    assert not _tree_contents(cli_build.out)
+    assert _tree_contents(cli_build.cache) == before
+    cli_build.fetch.assert_not_called()
+    cli_build.run.assert_not_called()
+
+
+def test_cli_network_opt_in_requests_pinned_formula_resources(builder, cli_build, capsys):
+    ResourceCache(cli_build.cache)
+    before = _tree_contents(cli_build.cache)
+    cli_build.fetch.side_effect = RuntimeError("offline test transport refused the request")
+
+    _assert_cli_error(
+        builder,
+        capsys,
+        [*cli_build.argv, "--allow-network"],
+        "offline test transport refused the request",
+    )
+    cli_build.fetch.assert_called_once_with(sorted(INVOICE_RESOURCES | {PANDOC_RESOURCE}))
+    assert not _tree_contents(cli_build.out)
+    assert _tree_contents(cli_build.cache) == before
+    cli_build.run.assert_not_called()
+
+
+@pytest.fixture
+def packaged_bundle_only(builder, monkeypatch):
+    # Exercise the real bundle writer using a formula that needs no downloaded archives.
+    select_formulas = builder._formulas_with_content
+    monkeypatch.setattr(
+        builder,
+        "_formulas_with_content",
+        lambda catalog: [
+            (record, resources)
+            for record, resources in select_formulas(catalog)
+            if str(record.id) == FORMULA_PANDOC
+        ],
+    )
+    return release.release_asset_name(FORMULA_PANDOC, SYNTH_VERSION)
+
+
+def _fake_wheel_build(command, *, cwd, env, capture_output, text, check, corrupt=None):
+    out = Path(command[4])
+    assert command == ["uv", "build", "--wheel", "--out-dir", str(out), str(cwd)]
+    assert env["SOURCE_DATE_EPOCH"] == "0"
+    assert capture_output and text and not check
+    source = cwd / "src"
+    with zipfile.ZipFile(out / SYNTH_WHEEL_NAME, "w") as archive:
+        for path in sorted((source / "pyxsd_catalog").rglob("*")):
+            if path.is_file():
+                member = path.relative_to(source).as_posix()
+                if member == corrupt:
+                    archive.writestr(member, b"unexpected bytes")
+                else:
+                    archive.write(path, member)
+        for member in sorted(release.LEGAL_MEMBERS):
+            archive.write(
+                cwd / member, f"pyxsd_catalog-{SYNTH_VERSION}.dist-info/licenses/{member}"
+            )
+        if corrupt == "inventory":
+            archive.writestr("pyxsd_catalog/unexpected.py", b"")
+    return SimpleNamespace(returncode=0)
+
+
+def test_cli_build_and_verify_offline(builder, cli_build, capsys, packaged_bundle_only):
+    cli_build.run.side_effect = _fake_wheel_build
+    origin = "https://example.invalid/releases"
+    assert builder.main([*cli_build.argv, "--origin", origin]) == 0
+    captured = capsys.readouterr()
+    summary = {"tag": SYNTH_TAG, "version": SYNTH_VERSION, "assets": 2, "bundles": [FORMULA_PANDOC]}
+    assert json.loads(captured.out) == summary
+    assert captured.err == ""
+    assert {path.name for path in cli_build.out.iterdir()} == {
+        SYNTH_WHEEL_NAME,
+        packaged_bundle_only,
+        release.RELEASE_INDEX_NAME,
+        release.CORE_RELEASE_INDEX_NAME,
+        release.CHECKSUMS_NAME,
+    }
+    assert json.loads((cli_build.out / release.RELEASE_INDEX_NAME).read_bytes())["origin"] == origin
+    cli_build.fetch.assert_not_called()
+    cli_build.run.assert_called_once()
+    before = _tree_contents(cli_build.out)
+    args = ["verify", "--directory", str(cli_build.out)]
+
+    # The override validates metadata; it does not claim a 1.6.0 runtime is installed.
+    assert builder.main([*args, "--core-version", "1.6.0"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {**summary, "core_range": ">=1.6.0,<1.7"}
+    assert captured.err == ""
+    assert _tree_contents(cli_build.out) == before
+
+
+def test_cli_verify_rejects_incompatible_installed_core(
+    builder, capsys, monkeypatch, synthetic_release
+):
+    directory, _ = synthetic_release
+    installed_version = Mock(return_value="1.5.0")
+    monkeypatch.setattr(builder.importlib.metadata, "version", installed_version)
+    before = _tree_contents(directory)
+    _assert_cli_error(
+        builder,
+        capsys,
+        ["verify", "--directory", str(directory)],
+        "core version '1.5.0' is outside supported range '>=1.6.0,<1.7'",
+    )
+    installed_version.assert_called_once_with("pyxsd")
+    assert _tree_contents(directory) == before
+
+
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        ("uv", "building the release wheel failed:\nbuild stdout\nbuild stderr"),
+        ("missing", f"wheel build did not create {SYNTH_WHEEL_NAME}"),
+        ("inventory", "release wheel contents do not match the source snapshot"),
+        (
+            "pyxsd_catalog/__init__.py",
+            "release wheel file pyxsd_catalog/__init__.py does not match source",
+        ),
+        (
+            "pyxsd_catalog/manifests/release.json",
+            "release wheel release.json does not match generated index",
+        ),
+    ],
+)
+def test_cli_does_not_publish_failed_wheel(
+    builder, cli_build, capsys, packaged_bundle_only, problem, message
+):
+    ResourceCache(cli_build.cache)
+    before = _tree_contents(cli_build.cache)
+    if problem == "uv":
+        cli_build.run.side_effect = None
+        cli_build.run.return_value = SimpleNamespace(
+            returncode=17, stdout="build stdout\n", stderr="build stderr"
+        )
+    elif problem == "missing":
+        cli_build.run.side_effect = None
+        cli_build.run.return_value = SimpleNamespace(returncode=0)
+    else:
+        cli_build.run.side_effect = lambda *args, **kwargs: _fake_wheel_build(
+            *args, **kwargs, corrupt=problem
+        )
+
+    _assert_cli_error(builder, capsys, cli_build.argv, message)
+    # Bundles precede wheel staging. A failed wheel must never escape staging
+    # or leave a release index or checksum file that claims a complete build.
+    assert [path.name for path in cli_build.out.iterdir()] == [packaged_bundle_only]
+    assert _tree_contents(cli_build.cache) == before
+    cli_build.fetch.assert_not_called()
+    cli_build.run.assert_called_once()
 
 
 # ---------------------------------------------------------------------------

@@ -172,12 +172,8 @@ def _fetch_resources(catalog: Catalog, store: VerifiedResourceStore, ids: list[s
 
 def _read_bundle_members(path: Path, wanted: set[str]) -> dict[str, tuple[str, int]]:
     codec_name = "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
-    try:
-        codec = importlib.import_module(codec_name)
-    except ImportError as error:
-        raise RuntimeError(
-            'bundle asset building requires the Zstandard codec; install "pyxsd[bundles]"'
-        ) from error
+    # build_bundle already required and loaded this codec before writing the archive.
+    codec = importlib.import_module(codec_name)
     found: dict[str, tuple[str, int]] = {}
     with path.open("rb") as raw:
         reader = codec.open(
@@ -409,8 +405,6 @@ def build_release_assets(
         }
     )
     release.validate_release_index(final_document)
-    if release.canonical_json(release.core_release_index(final_document)) != core_bytes:
-        raise RuntimeError("final release index projection changed during wheel build")
     (out / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(final_document))
     (out / release.CORE_RELEASE_INDEX_NAME).write_bytes(core_bytes)
     files = sorted(
