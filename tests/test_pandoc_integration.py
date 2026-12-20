@@ -12,6 +12,7 @@ from zipfile import ZipFile
 
 import pytest
 
+from pandoc_fixtures import stored_pandoc_grammar
 from pyxsd.catalog import Catalog, FileCatalogSource, ResourceCache, VerifiedResourceStore
 from pyxsd.pipeline import Pipeline, XsltProvider
 from pyxsd.providers import ProviderRegistry
@@ -162,9 +163,9 @@ def test_private_docx_with_real_pandoc(
 def test_real_pandoc_direct_conversion_and_xml_validation(real_pandoc, tmp_path):
     executable, release = real_pandoc
     catalog = Catalog.discover()
-    record = catalog.get(GRAMMAR)
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    grammar = store.read_local(record, provenance=record.provenance).read_bytes()
+    grammar = stored_pandoc_grammar(catalog, store)
+    assert catalog.get(GRAMMAR).url is not None
     validator = PandocXmlValidator.from_bytes(grammar)
 
     result = convert(

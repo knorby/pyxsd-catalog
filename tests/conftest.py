@@ -212,6 +212,9 @@ def assets(catalog: Catalog, tmp_path_factory: pytest.TempPathFactory) -> Simple
         store.put(record, ResourceData(url, content), provenance=record.provenance)
         contents[resource_id] = content
     seed_components(catalog, store)
+    from pandoc_fixtures import seed_pandoc_component
+
+    seed_pandoc_component(catalog, store)
 
     with zipfile.ZipFile(io.BytesIO(contents[SAMPLE_RESOURCE_ID])) as archive:
         sample_xml = archive.read(SAMPLE_ENTRY)

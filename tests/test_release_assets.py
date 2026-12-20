@@ -18,6 +18,14 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
+from pandoc_fixtures import (
+    PANDOC_COMPONENT_SIZE,
+    PANDOC_COMPONENT_URL,
+    PANDOC_GRAMMAR_ENTRY,
+    PANDOC_GRAMMAR_SHA256,
+    local_component_archive,
+    seed_pandoc_component,
+)
 from pyxsd.catalog import (
     BundleError,
     Catalog,
@@ -39,10 +47,10 @@ from pyxsd_catalog.release import ReleaseMetadataError
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "build_release_assets.py"
-FORMULA_PANDOC = "catalog:pyxsd.official/formula/xhtml-docx@1"
+FORMULA_PANDOC = "catalog:pyxsd.official/formula/xhtml-docx@2"
 FORMULA_INVOICE = "catalog:pyxsd.official/formula/xrechnung-invoice-pdf@1"
 FORMULA_XHTML = "catalog:pyxsd.official/formula/xhtml-pdf@1"
-PANDOC_RESOURCE = "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@1"
+PANDOC_RESOURCE = "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2"
 INVOICE_RESOURCES = {
     "catalog:pyxsd.official/resource/en16931-ubl-validation@validation-1.3.16",
     "catalog:pyxsd.official/resource/ubl-invoice-2.3-xsd@2021-06-15",
@@ -60,8 +68,8 @@ INVOICE_LISTED = {
 PANDOC_LISTED = {
     "catalog:pyxsd.official/format/docx@1",
     "catalog:pyxsd.official/format/pandoc-ast@2",
-    "catalog:pyxsd.official/transform/xhtml-to-pandoc-ast@1",
-    "catalog:pyxsd.official/transform/pandoc-ast-to-docx@1",
+    "catalog:pyxsd.official/transform/xhtml-to-pandoc-ast@2",
+    "catalog:pyxsd.official/transform/pandoc-ast-to-docx@2",
 }
 SMALL_LIMITS = ResourceLimits(
     source_bytes=256 * 1024 * 1024, member_bytes=256 * 1024 * 1024, total_bytes=512 * 1024 * 1024
@@ -253,8 +261,9 @@ def _bundle_members(path: Path, wanted: set[str]) -> dict[str, bytes]:
 
 
 def test_compatibility_range_is_the_tested_next_minor_line():
-    assert release.LEGAL_MEMBERS == ("LICENSE", "NOTICE", "licenses/GPL-2.0.txt")
+    assert release.LEGAL_MEMBERS == ("LICENSE", "NOTICE")
     assert "BSD" not in " ".join(release.LEGAL_MEMBERS)
+    assert "GPL" not in " ".join(release.LEGAL_MEMBERS)
     assert release.SUPPORTED_CORE_RANGE == ">=1.6.0,<1.7"
     assert release.core_version_compatible("1.6.0")
     assert release.core_version_compatible("1.6.9")
@@ -520,6 +529,7 @@ def _fake_wheel_build(command, *, cwd, env, capture_output, text, check, corrupt
 
 
 def test_cli_build_and_verify_offline(builder, cli_build, capsys, packaged_bundle_only):
+    seed_pandoc_component(Catalog.discover(), VerifiedResourceStore(ResourceCache(cli_build.cache)))
     cli_build.run.side_effect = _fake_wheel_build
     origin = "https://example.invalid/releases"
     assert builder.main([*cli_build.argv, "--origin", origin]) == 0
@@ -584,7 +594,7 @@ def test_cli_verify_rejects_incompatible_installed_core(
 def test_cli_does_not_publish_failed_wheel(
     builder, cli_build, capsys, packaged_bundle_only, problem, message
 ):
-    ResourceCache(cli_build.cache)
+    seed_pandoc_component(Catalog.discover(), VerifiedResourceStore(ResourceCache(cli_build.cache)))
     before = _tree_contents(cli_build.cache)
     if problem == "uv":
         cli_build.run.side_effect = None
@@ -700,14 +710,45 @@ def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets,
     assert pandoc["manifest_revision"] == "2026-12-13"
     assert set(pandoc["records"]) >= PANDOC_LISTED
     assert {item["resource_id"] for item in pandoc["resources"]} == {PANDOC_RESOURCE}
-    assert pandoc["resources"][0]["source_url"] is None
-    assert pandoc["resources"][0]["license"] == "GPL-2.0-or-later"
-    pandoc_members = _bundle_members(directory / pandoc["name"], {"bundle.json", "NOTICE"})
+    (pandoc_resource,) = pandoc["resources"]
+    assert pandoc_resource["source_url"] == PANDOC_COMPONENT_URL
+    assert pandoc_resource["license"] == "GPL-2.0-or-later"
+    assert pandoc_resource["archive_entry"] == PANDOC_GRAMMAR_ENTRY
+    assert pandoc_resource["entry_sha256"] == PANDOC_GRAMMAR_SHA256
+    assert pandoc_resource["size"] == PANDOC_COMPONENT_SIZE
+    (pandoc_license,) = pandoc["licenses"]
+    assert pandoc_license["resource_id"] == PANDOC_RESOURCE
+    assert pandoc_license["license"] == "GPL-2.0-or-later"
+    assert pandoc_license["member"].startswith("licenses/pandoc-xml-validation-rnc-")
+    archive = local_component_archive()
+    assert pandoc_resource["member"] == f"objects/{pandoc_resource['digest']}"
+    wanted = {
+        "bundle.json",
+        "NOTICE",
+        pandoc_license["member"],
+        pandoc_resource["member"],
+    }
+    pandoc_members = _bundle_members(directory / pandoc["name"], wanted)
+    assert set(pandoc_members) == wanted
     assert _hash_bytes(pandoc_members["NOTICE"]) == pandoc["notice"]["sha256"]
     assert len(pandoc_members["NOTICE"]) == pandoc["notice"]["size"]
     assert _hash_bytes(pandoc_members["bundle.json"]) == pandoc["bundle_json"]["sha256"]
-    assert b"formula: catalog:pyxsd.official/formula/xhtml-docx@1" in pandoc_members["NOTICE"]
+    assert _hash_bytes(pandoc_members[pandoc_license["member"]]) == pandoc_license["sha256"]
+    assert len(pandoc_members[pandoc_license["member"]]) == pandoc_license["size"]
+    assert b"formula: catalog:pyxsd.official/formula/xhtml-docx@2" in pandoc_members["NOTICE"]
     assert b"GPL-2.0-or-later" in pandoc_members["NOTICE"]
+    assert (
+        b"catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2" in pandoc_members["NOTICE"]
+    )
+    assert PANDOC_COMPONENT_URL.encode() in pandoc_members["NOTICE"]
+    assert b"GNU GENERAL PUBLIC LICENSE" in pandoc_members[pandoc_license["member"]]
+    assert b"Version 2, June 1991" in pandoc_members[pandoc_license["member"]]
+    assert pandoc_members[pandoc_resource["member"]] == archive
+    with zipfile.ZipFile(io.BytesIO(pandoc_members[pandoc_resource["member"]])) as component:
+        assert component.namelist() == ["COPYING", "NOTICE", "pandoc-xml-validation.rnc"]
+        assert b"Modifications" in component.read("NOTICE")
+        assert b"Massimiliano Farinella" in component.read("NOTICE")
+        assert _hash_bytes(component.read(PANDOC_GRAMMAR_ENTRY)) == PANDOC_GRAMMAR_SHA256
 
     invoice = bundles[FORMULA_INVOICE]
     assert set(invoice["records"]) >= INVOICE_LISTED
@@ -815,9 +856,23 @@ def test_offline_bundle_import_preserves_identities_notices_and_licenses(
     pandoc_report = import_bundle(directory / pandoc_entry["name"], catalog=catalog, store=fresh)
     assert pandoc_report.formula == FORMULA_PANDOC
     assert set(pandoc_report.resources) == {PANDOC_RESOURCE}
-    assert pandoc_report.imported == ()
-    assert pandoc_report.existing == (PANDOC_RESOURCE,)
+    assert pandoc_report.imported == (PANDOC_RESOURCE,)
+    assert pandoc_report.existing == ()
     assert "GPL-2.0-or-later" in pandoc_report.notice
+    imported = catalog.get(PANDOC_RESOURCE)
+    imported_view = fresh.cached(
+        imported, provenance=imported.provenance, authorize=lambda _record, _origins: None
+    )
+    assert imported_view is not None
+    assert imported_view.archive_entry == PANDOC_GRAMMAR_ENTRY
+    assert imported_view.digest == PANDOC_GRAMMAR_SHA256
+    assert imported_view.source == PANDOC_COMPONENT_URL
+    assert _hash_bytes(imported_view.read_bytes()) == PANDOC_GRAMMAR_SHA256
+    assert imported_view.archive is not None
+    assert b"Modifications" in imported_view.archive.read_member("NOTICE").read_bytes()
+    assert (
+        b"GNU GENERAL PUBLIC LICENSE" in imported_view.archive.read_member("COPYING").read_bytes()
+    )
 
     invoice_entry = document["assets"]["bundles"][FORMULA_INVOICE]
     invoice = catalog.get(FORMULA_INVOICE)

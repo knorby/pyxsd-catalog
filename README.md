@@ -321,13 +321,18 @@ templates, defaults, includes, `extract-media`, resource paths, URLs, extra argu
 or `chunkedhtml` outputs are rejected before a process starts. This manifest
 ships no formula or transform of its own, and the catalog never installs
 tools or Python extras. The schema-backed Pandoc XML AST formula
-`catalog:pyxsd.official/formula/xhtml-docx@1` chains
-`catalog:pyxsd.official/transform/xhtml-to-pandoc-ast@1` and
-`catalog:pyxsd.official/transform/pandoc-ast-to-docx@1`. The latter writes
+`catalog:pyxsd.official/formula/xhtml-docx@2` chains
+`catalog:pyxsd.official/transform/xhtml-to-pandoc-ast@2` and
+`catalog:pyxsd.official/transform/pandoc-ast-to-docx@2`. The latter writes
 `catalog:pyxsd.official/format/docx@1` (`binary`, extension `docx`).
-The two steps use the packaged validation grammar, a derivative of
-`catalog:pyxsd.official/resource/pandoc-xml-rnc@3.8`. Both grammar records
-use `application/relax-ng-compact-syntax` and are licensed `GPL-2.0-or-later`.
+The two steps use the validation grammar from the separately distributed
+component archive `catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2`
+(`application/zip`, member `pandoc-xml-validation.rnc`), a derivative of
+`catalog:pyxsd.official/resource/pandoc-xml-rnc@3.8`
+(`application/relax-ng-compact-syntax`). Both grammar records are licensed
+`GPL-2.0-or-later`; their component archives carry upstream attribution,
+modification notice, and license text, and are fetched separately instead of
+being packaged.
 The private project below nests the formula's implementation.
 
 | `PandocLimits` field | Default |
@@ -392,18 +397,18 @@ output = "catalog:pyxsd.official/format/docx@1"
 [implementations.ingredient-docx-standard]
 revision = "1"
 formula = "formula/ingredient-docx@1"
-steps = ["transform/ingredient-xhtml@1", "catalog:pyxsd.official/implementation/xhtml-docx-pandoc@1"]
+steps = ["transform/ingredient-xhtml@1", "catalog:pyxsd.official/implementation/xhtml-docx-pandoc@2"]
 modes = [{ transport = "in-process" }]
 ```
 
 The manifest copies no Pandoc record. The nested
-`catalog:pyxsd.official/implementation/xhtml-docx-pandoc@1` brings its two
+`catalog:pyxsd.official/implementation/xhtml-docx-pandoc@2` brings its two
 transforms, the Pandoc XML AST intermediate, its `cli` transport, and
 `catalog:pyxsd.official/requirement/pandoc-xml@1`. That intermediate is
 `catalog:pyxsd.official/format/pandoc-ast@2`, an XDM document with media type
 `application/vnd.pandoc.ast+xml` that each transform validates against the
-pinned `.rnc` grammar
-`catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@1`. The parent
+pinned `.rnc` grammar entry
+`catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2`. The parent
 declares a transport only for its own XSLT step and may not restate a
 transport or requirement of what it nests. The second implementation,
 `ingredient-docx-editorial@1`, differs only in its stylesheet. Both satisfy
@@ -712,5 +717,6 @@ See the [catalog reference](https://pyxsd.knorby.com/catalog.html) for the
 catalog model, source loading, verified resources, locks, and bundles.
 
 Catalog-owned code and published components are Apache-2.0. See
-[NOTICE](NOTICE) for component provenance, the bundled GPL-licensed Pandoc
-grammars, and upstream terms.
+[NOTICE](NOTICE) for component provenance and upstream terms; the external
+Pandoc grammar component archive carries its upstream attribution,
+modification notice, and license text.

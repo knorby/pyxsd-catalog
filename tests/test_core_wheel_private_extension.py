@@ -103,7 +103,7 @@ formula, implementation, *steps = sys.argv[1:]
 assert (candidate.formula_id, candidate.implementation_id) == (formula, implementation)
 assert [str(step.transform_id) for step in candidate.steps] == steps
 schema = result.final_document.provenance.details
-assert schema["schema"] == "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@1"
+assert schema["schema"] == "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2"
 assert catalog.get(schema["schema"]).provenance.distribution == "pyxsd-catalog"
 """
 
@@ -113,7 +113,7 @@ import sys
 from pyxsd.catalog import Catalog, resolve_formula
 
 catalog = Catalog.discover(installed=True)
-resolve_formula(catalog, "catalog:pyxsd.official/formula/xhtml-docx@1")
+resolve_formula(catalog, "catalog:pyxsd.official/formula/xhtml-docx@2")
 try:
     resolve_formula(catalog, sys.argv[1])
 except KeyError:

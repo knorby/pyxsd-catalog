@@ -496,7 +496,7 @@ class PandocProvider:
         resource = resources.get("schema")
         if (
             record.settings.get("schema")
-            not in (_XML_SCHEMA_ID, "resource/pandoc-xml-validation-rnc@1")
+            not in (_XML_SCHEMA_ID, "resource/pandoc-xml-validation-rnc@2")
             or resource is None
             or str(resource.record_id) != _XML_SCHEMA_ID
             or resource.digest != _XML_SCHEMA_DIGEST

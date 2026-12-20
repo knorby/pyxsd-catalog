@@ -31,6 +31,7 @@ from xml.sax.saxutils import escape
 
 import pytest
 
+from pandoc_fixtures import seed_pandoc_component, stored_pandoc_grammar
 from pyxsd import pipeline_cli
 from pyxsd.catalog import (
     Catalog,
@@ -98,14 +99,14 @@ OFFICIAL_SOURCE = "installed:pyxsd-catalog:official:pandoc-xml.toml"
 XHTML = f"{OFFICIAL}/format/xhtml@1"
 DOCX = f"{OFFICIAL}/format/docx@1"
 AST = f"{OFFICIAL}/format/pandoc-ast@2"
-GRAMMAR = f"{OFFICIAL}/resource/pandoc-xml-validation-rnc@1"
+GRAMMAR = f"{OFFICIAL}/resource/pandoc-xml-validation-rnc@2"
 GRAMMAR_SHA256 = "c235e604439803494bcac5c0a5c236ab87496fe28d49fe21d8670174369cc08b"
-NESTED = f"{OFFICIAL}/implementation/xhtml-docx-pandoc@1"
+NESTED = f"{OFFICIAL}/implementation/xhtml-docx-pandoc@2"
 NESTED_STEPS = (
-    f"{OFFICIAL}/transform/xhtml-to-pandoc-ast@1",
-    f"{OFFICIAL}/transform/pandoc-ast-to-docx@1",
+    f"{OFFICIAL}/transform/xhtml-to-pandoc-ast@2",
+    f"{OFFICIAL}/transform/pandoc-ast-to-docx@2",
 )
-NESTED_FORMULA = f"{OFFICIAL}/formula/xhtml-docx@1"
+NESTED_FORMULA = f"{OFFICIAL}/formula/xhtml-docx@2"
 REQUIREMENT = f"{OFFICIAL}/requirement/pandoc-xml@1"
 XSLT_PROVIDER = f"{OFFICIAL}/provider/xslt@builtin-1"
 PANDOC_PROVIDER = f"{OFFICIAL}/provider/pandoc@adapter-1"
@@ -203,9 +204,10 @@ def ingredient_document(path=PROJECT / "ingredient.xml", *, source_id=None, base
 
 
 def grammar_for(catalog: Catalog, store: VerifiedResourceStore):
-    """Compile the pinned Pandoc XML validation grammar from installed bytes."""
+    """Compile the pinned Pandoc XML validation grammar from the verified archive."""
     record = catalog.get(GRAMMAR)
-    data = store.read_local(record, provenance=record.provenance).read_bytes()
+    assert record.archive_entry is not None and record.entry_sha256 == GRAMMAR_SHA256
+    data = stored_pandoc_grammar(catalog, store)
     assert sha256(data) == GRAMMAR_SHA256
     return compile_relaxng(BytesIO(data), syntax="compact")
 
@@ -448,9 +450,16 @@ def policy_for(catalog: Catalog, store: VerifiedResourceStore) -> CatalogResourc
     )
 
 
+def seeded_store(path: Path) -> VerifiedResourceStore:
+    """Open a verified store with the local Pandoc component archive cached."""
+    store = VerifiedResourceStore(ResourceCache(path))
+    seed_pandoc_component(Catalog.discover(), store)
+    return store
+
+
 @pytest.fixture
 def store(tmp_path) -> VerifiedResourceStore:
-    return VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    return seeded_store(tmp_path / "cache")
 
 
 @dataclass
@@ -1156,7 +1165,9 @@ def test_removed_override_stales_the_lock_until_it_is_reviewed(tmp_path, store, 
     assert_chain(baseline, STANDARD, STANDARD_STEP)
     baseline_sources = effective_sources(second.catalog, baseline)
     assert baseline_sources == {STANDARD_STEP: RELEASE_SOURCE, **NESTED_SOURCES}
-    baseline_lock = second.lock(STANDARD)
+    baseline_lock = CatalogLock.create(
+        second.catalog, FORMULA, implementation=STANDARD, resources=second.views()
+    )
     baseline_document = assert_lock(baseline_lock, STANDARD)
     assert set(baseline_document["manifests"]) == {RELEASE_SOURCE, *OFFICIAL_MANIFESTS_LOCKED}
     project = make_scene(
@@ -1224,6 +1235,7 @@ def test_removed_override_stales_the_lock_until_it_is_reviewed(tmp_path, store, 
                 (f"/resources/{_escape(STANDARD_STYLESHEET)}/{field}", "added")
                 for field in RESOURCE_FIELDS
             ),
+            (f"/resources/{_escape(GRAMMAR)}/origins", "changed"),
         ]
     )
     assert update.lock.verify(second.catalog) == () and override_lock.to_json() == text
@@ -1236,7 +1248,9 @@ def test_installed_manifest_upgrade_stales_the_lock(tmp_path, store, monkeypatch
     assert_chain(candidate, STANDARD, STANDARD_STEP)
     baseline_sources = effective_sources(scene.catalog, candidate)
     assert baseline_sources == {STANDARD_STEP: PRIVATE_MANIFEST, **NESTED_SOURCES}
-    lock = scene.lock(STANDARD)
+    lock = CatalogLock.create(
+        scene.catalog, FORMULA, implementation=STANDARD, resources=scene.views()
+    )
     text = lock.to_json()
     document = assert_lock(lock, STANDARD)
     assert set(document["manifests"]) == {PRIVATE_MANIFEST, *OFFICIAL_MANIFESTS_LOCKED}
@@ -1251,9 +1265,15 @@ def test_installed_manifest_upgrade_stales_the_lock(tmp_path, store, monkeypatch
         )
 
     # Serving the installed bytes as a simulated release reproduces the lock.
+    simulated = release_catalog(OfficialRelease())
     assert (
         CatalogLock.create(
-            release_catalog(OfficialRelease()), FORMULA, implementation=STANDARD
+            simulated,
+            FORMULA,
+            implementation=STANDARD,
+            resources=simulated.fetch(
+                [GRAMMAR, STANDARD_STYLESHEET], scene.store, policy_for(simulated, scene.store)
+            ),
         ).to_json()
         == text
     )
@@ -1482,9 +1502,10 @@ def test_cli_selects_runs_and_locks_the_same_routes_as_python(tmp_path, capsys, 
     ]
     document = PROJECT / "ingredient.xml"
     common = [str(document), "--to", DOCX, "--format", INGREDIENT, *base]
+    seeded_store(tmp_path / "cli")
     expected = make_scene(
         Catalog.discover(sources=[FileCatalogSource(PROJECT)]),
-        VerifiedResourceStore(ResourceCache(tmp_path / "python")),
+        seeded_store(tmp_path / "python"),
         ingredient_document(
             document, source_id=str(document), base_uri=document.absolute().as_uri()
         ),
@@ -1588,6 +1609,7 @@ def test_cli_missing_pandoc_inspects_and_blocks_with_authored_remediation(
     fake_executable(monkeypatch, found=False)
     pandoc = FakePandoc()
     installed(monkeypatch, pandoc)
+    seeded_store(tmp_path / "cli")
     cli = pipeline_cli.main
     base = [
         "--catalog",
@@ -1667,6 +1689,7 @@ def test_cli_exact_override_applies_to_one_invocation(tmp_path, capsys, monkeypa
     cli = pipeline_cli.main
     release = Release(tmp_path, monkeypatch)
     installed(monkeypatch, pandoc, release)
+    seeded_store(tmp_path / "cli")
     cache = ["--cache-root", str(tmp_path / "cli")]
     plain = ["--installed-catalogs", *cache]
     override = ["--catalog", OVERRIDE_MANIFEST, *plain]
@@ -1774,6 +1797,7 @@ def test_cli_removed_selection_blocks_and_lock_review_is_explicit(tmp_path, caps
     cli = pipeline_cli.main
     release = Release(tmp_path, monkeypatch)
     installed(monkeypatch, pandoc, release)
+    seeded_store(tmp_path / "cli")
     plain = ["--installed-catalogs", "--cache-root", str(tmp_path / "cli")]
     document = str(PROJECT / "ingredient.xml")
     lock = tmp_path / "editorial.lock.json"
@@ -1883,7 +1907,7 @@ def test_mcp_inspects_clean_and_runs_the_selected_chain_through_trusted_executio
     point = installed(monkeypatch, pandoc)
     expected = make_scene(
         Catalog.discover(sources=[WorkspaceSource(manifest_text())]),
-        VerifiedResourceStore(ResourceCache(tmp_path / "python")),
+        seeded_store(tmp_path / "python"),
         ingredient_document(source_id="ingredient.xml", base_uri="/workspace/ingredient.xml"),
     )
     by_implementation = {item.implementation_id: item for item in expected.routes().available}
@@ -1892,6 +1916,10 @@ def test_mcp_inspects_clean_and_runs_the_selected_chain_through_trusted_executio
         # The clean worker is the real isolated subprocess here: it needs no
         # fake to list the project, and it never loads an installed provider.
         async with connected(tmp_path, execution_backend="trusted-local") as (client, services):
+            seed_pandoc_component(
+                Catalog.discover(),
+                VerifiedResourceStore(ResourceCache(services.pipeline.cache_root)),
+            )
             trusted = InProcessTrusted(services.pipeline.limits)
             services.pipeline.trusted_execution = trusted
             workspace = await create_workspace(client)
@@ -2028,13 +2056,15 @@ def test_mcp_override_is_per_call_and_leaves_a_second_project_unchanged(tmp_path
     release = Release(tmp_path, monkeypatch)
     installed(monkeypatch, pandoc, release)
     second_expected = (
-        make_scene(release.catalog(), VerifiedResourceStore(ResourceCache(tmp_path / "python")))
-        .lock(STANDARD)
-        .to_json()
+        make_scene(release.catalog(), seeded_store(tmp_path / "python")).lock(STANDARD).to_json()
     )
 
     async def scenario():
         async with connected(tmp_path, execution_backend="trusted-local") as (client, services):
+            seed_pandoc_component(
+                Catalog.discover(),
+                VerifiedResourceStore(ResourceCache(services.pipeline.cache_root)),
+            )
             services.pipeline.pool = InProcessCleanPool(services.pipeline.limits)
             services.pipeline.trusted_execution = InProcessTrusted(services.pipeline.limits)
             second = await create_workspace(client)
@@ -2161,11 +2191,20 @@ def test_mcp_override_is_per_call_and_leaves_a_second_project_unchanged(tmp_path
                     **second_request,
                     "action": "update",
                     "lock_json": lock_json,
-                    "refs": [GRAMMAR],
+                    "refs": [GRAMMAR, STANDARD_STYLESHEET],
                 },
             )
             assert not result.is_error, updated
-            assert updated["data"]["lock_json"] == before["data"]["lock_json"]
-            assert {change["kind"] for change in updated["data"]["changes"]} == {"removed"}
+            updated_document = json.loads(updated["data"]["lock_json"])
+            before_document = json.loads(before["data"]["lock_json"])
+            assert updated_document["resources"][GRAMMAR]["origins"]
+            normalized = json.loads(updated["data"]["lock_json"])
+            normalized["resources"][GRAMMAR]["origins"] = []
+            assert normalized == before_document
+            assert {change["kind"] for change in updated["data"]["changes"]} == {
+                "removed",
+                "added",
+                "changed",
+            }
 
     anyio.run(scenario)

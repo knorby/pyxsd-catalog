@@ -52,7 +52,6 @@ CHECKSUMS_NAME = "SHA256SUMS"
 LEGAL_MEMBERS = (
     "LICENSE",
     "NOTICE",
-    "licenses/GPL-2.0.txt",
 )
 
 _TOKEN = r"[A-Za-z0-9][A-Za-z0-9._-]*"

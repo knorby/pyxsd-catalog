@@ -59,12 +59,12 @@ output = "catalog:pyxsd.official/format/docx@1"
 revision = "1"
 description = "Map with the project stylesheet, then run the official XHTML to DOCX implementation."
 formula = "formula/ingredient-docx@1"
-steps = ["transform/ingredient-xhtml@1", "catalog:pyxsd.official/implementation/xhtml-docx-pandoc@1"]
+steps = ["transform/ingredient-xhtml@1", "catalog:pyxsd.official/implementation/xhtml-docx-pandoc@2"]
 modes = [{ transport = "in-process" }]
 
 [implementations.ingredient-docx-editorial]
 revision = "1"
 description = "Map with the editorial stylesheet, then run the official XHTML to DOCX implementation."
 formula = "formula/ingredient-docx@1"
-steps = ["transform/ingredient-editorial-xhtml@1", "catalog:pyxsd.official/implementation/xhtml-docx-pandoc@1"]
+steps = ["transform/ingredient-editorial-xhtml@1", "catalog:pyxsd.official/implementation/xhtml-docx-pandoc@2"]
 modes = [{ transport = "in-process" }]

@@ -267,7 +267,6 @@ def _copy_for_wheel(root: Path, stage: Path) -> None:
     stage.mkdir(parents=True)
     for name in ("pyproject.toml", "README.md", "LICENSE", "NOTICE"):
         shutil.copyfile(root / name, stage / name)
-    shutil.copytree(root / "licenses", stage / "licenses")
     shutil.copytree(
         root / "src",
         stage / "src",

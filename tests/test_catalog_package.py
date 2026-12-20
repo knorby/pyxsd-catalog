@@ -25,6 +25,17 @@ from conftest import (
     component_url,
     seed_components,
 )
+from pandoc_fixtures import (
+    PANDOC_COMPONENT_ID,
+    PANDOC_COMPONENT_SHA256,
+    PANDOC_COMPONENT_SIZE,
+    PANDOC_COMPONENT_URL,
+    PANDOC_GRAMMAR_ENTRY,
+    PANDOC_GRAMMAR_SHA256,
+    PANDOC_GRAMMAR_SIZE,
+    cached_pandoc_grammar,
+    seed_pandoc_component,
+)
 from pyxsd.catalog import Catalog
 
 NS = "catalog:pyxsd.official"
@@ -65,10 +76,7 @@ MANIFESTS = {
     "xhtml-publication",
     "xrechnung",
 }
-RESOURCES = {
-    "pandoc/pandoc-xml-validation.rnc",
-    "pandoc/pandoc-xml.rnc",
-}
+RESOURCES: set[str] = set()
 COMPONENTS = {
     "citygml-oasis-catalog": (
         "citygml/catalog.xml",
@@ -102,9 +110,13 @@ MOVED_SOURCE_PATHS = {
     "src/pyxsd_catalog/manifests/resources/ubl/catalog.xml",
     "src/pyxsd_catalog/manifests/resources/xrechnung/invoice-xhtml.xsl",
     "src/pyxsd_catalog/manifests/resources/xrechnung/invoice.css",
+    "src/pyxsd_catalog/manifests/resources/pandoc/pandoc-xml.rnc",
+    "src/pyxsd_catalog/manifests/resources/pandoc/pandoc-xml-validation.rnc",
 }
-LICENSES = {"LICENSE", "NOTICE", "licenses/GPL-2.0.txt"}
-LICENSE_EXPRESSION = "Apache-2.0 AND GPL-2.0-or-later"
+LICENSES = {"LICENSE", "NOTICE"}
+LICENSE_EXPRESSION = "Apache-2.0"
+UPSTREAM_PANDOC_URL = "https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc"
+UPSTREAM_PANDOC_SHA256 = "294e5160e2f2eed05f5bbab53b872ccb8509137522df1fc43b6c4c333af697ae"
 PACKAGE_CONTENT = {
     "pyxsd_catalog/__init__.py",
     "pyxsd_catalog/_schemas.py",
@@ -146,6 +158,12 @@ PACKAGE_CONTENT = {
     *(f"pyxsd_catalog/manifests/{name}.toml" for name in MANIFESTS),
     *(f"pyxsd_catalog/manifests/resources/{name}" for name in RESOURCES),
 }
+SOURCE_ROOT = ROOT / "src" / "pyxsd_catalog"
+SOURCE_FILES = {
+    path.relative_to(ROOT / "src").as_posix()
+    for path in SOURCE_ROOT.rglob("*")
+    if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+}
 LOCAL_PATH = re.compile(
     rb"(?:/(?:Users|home|Volumes|private/var/folders)/|[A-Za-z]:[\\/]Users[\\/])"
 )
@@ -173,13 +191,12 @@ def test_project_metadata_and_ruff():
     assert project["dependencies"] == []
     assert project["optional-dependencies"] == EXTRAS
     assert project["entry-points"] == ENTRY_POINTS
-    assert project["license"] == LICENSE_EXPRESSION
-    assert LICENSE_EXPRESSION == "Apache-2.0 AND GPL-2.0-or-later"
-    assert "BSD" not in project["license"]
-    assert set(project["license-files"]) == LICENSES
-    assert not (ROOT / "licenses" / "BSD-3-Clause.txt").exists()
+    assert project["license"] == LICENSE_EXPRESSION == "Apache-2.0"
+    assert "BSD" not in project["license"] and "GPL" not in project["license"]
+    assert project["license-files"] == ["LICENSE", "NOTICE"]
+    assert not (ROOT / "licenses").exists()
     notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
-    assert "BSD" not in notice
+    assert "BSD" not in notice and "GPL" not in notice
     for family in ("citygml", "musicxml", "ubl", "xrechnung"):
         assert f"components/{family}/" in notice
     assert {
@@ -194,6 +211,16 @@ def test_project_metadata_and_ruff():
     assert set(ruff["lint"]["select"]) == {"E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF"}
     assert ruff["lint"]["ignore"] == ["E501"]
     assert not config["tool"].get("uv", {}).get("sources")
+
+
+def test_source_package_contains_only_python_and_toml():
+    assert SOURCE_FILES == PACKAGE_CONTENT
+    assert all(Path(name).suffix in {".py", ".toml"} for name in SOURCE_FILES)
+    assert not (SOURCE_ROOT / "manifests" / "resources").exists()
+    assert not any(
+        name.endswith((".rnc", ".txt", ".xml", ".xsl", ".css", ".zip")) for name in SOURCE_FILES
+    )
+    assert not (ROOT / "licenses").exists()
 
 
 @pytest.fixture(scope="module")
@@ -226,8 +253,11 @@ def _assert_archive_is_clean(names):
             ".github",
             "components",
         }.intersection(path.parts), name
-        assert path.suffix not in {".gz", ".whl", ".zip", ".tgz", ".xz", ".bz2", ".pyc"}, name
+        assert path.suffix not in {".gz", ".whl", ".zip", ".tgz", ".xz", ".bz2", ".pyc", ".rnc"}, (
+            name
+        )
         assert "BSD-3-Clause" not in name, name
+        assert "GPL-2.0" not in name, name
 
 
 def _assert_no_moved_component_payloads(names):
@@ -247,6 +277,7 @@ def test_wheel_metadata_and_contents(distributions):
         assert not any(name.startswith("components/") for name in names)
         assert {name for name in names if name.startswith("pyxsd_catalog/")} == PACKAGE_CONTENT
         assert {f"{info}/licenses/{path}" for path in LICENSES} <= names
+        assert not any(name.endswith("/licenses/GPL-2.0.txt") for name in names)
         assert {name.split("/")[0] for name in names} == {"pyxsd_catalog", info}
         points = configparser.ConfigParser()
         points.read_string(archive.read(f"{info}/entry_points.txt").decode())
@@ -256,8 +287,11 @@ def test_wheel_metadata_and_contents(distributions):
         assert metadata["Name"] == "pyxsd-catalog"
         assert metadata["Version"] == "0.1.0"
         assert metadata["Requires-Python"] == ">=3.11"
-        assert metadata["License-Expression"] == LICENSE_EXPRESSION
+        assert metadata["License-Expression"] == LICENSE_EXPRESSION == "Apache-2.0"
         assert set(metadata.get_all("License-File")) == LICENSES
+        assert b"GNU GENERAL PUBLIC LICENSE" not in metadata_bytes
+        assert b"GPL" not in archive.read(f"{info}/licenses/NOTICE")
+        assert b"GNU GENERAL PUBLIC LICENSE" not in archive.read(f"{info}/licenses/NOTICE")
         assert set(metadata.get_all("Provides-Extra")) == set(EXTRAS)
         assert set(metadata.get_all("Requires-Dist")) == {
             "html5lib>=1.1; extra == 'html5lib'",
@@ -270,8 +304,10 @@ def test_wheel_metadata_and_contents(distributions):
             _assert_clean_content(name, archive.read(name))
         for name in PACKAGE_CONTENT:
             assert archive.read(name) == (ROOT / "src" / name).read_bytes()
+            assert Path(name).suffix in {".py", ".toml"}
         for name in LICENSES:
             assert archive.read(f"{info}/licenses/{name}") == (ROOT / name).read_bytes()
+        assert b"GNU GENERAL PUBLIC LICENSE" not in archive.read(info + "/licenses/LICENSE")
 
 
 def test_sdist_contents(distributions):
@@ -297,6 +333,9 @@ def test_sdist_contents(distributions):
             assert relative not in files
             assert f"pyxsd_catalog-0.1.0/{relative}" not in files
         assert not any(name.endswith("licenses/BSD-3-Clause.txt") for name in files)
+        assert not any(name.startswith("licenses/") for name in files)
+        assert not any(name.endswith("licenses/GPL-2.0.txt") for name in files)
+        assert not any(name.endswith(".rnc") for name in files)
         assert {"README.md", "pyproject.toml", "tests/test_catalog_package.py"} <= files.keys()
         assert archive.extractfile(files["README.md"]).read().startswith(b"# pyxsd-catalog\n")
         for name in LICENSES | {f"src/{name}" for name in PACKAGE_CONTENT}:
@@ -380,6 +419,36 @@ def test_catalog_owned_components_are_published_outside_the_package(catalog, tmp
         view = store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
         assert view is not None and view.source == record.url
         assert hashlib.sha256(view.read_bytes()).hexdigest() == record.sha256
+
+
+def test_pandoc_components_are_url_backed_and_archive_entry_pinned(catalog, tmp_path):
+    upstream = catalog.get(f"{NS}/resource/pandoc-xml-rnc@3.8")
+    assert upstream.path is None
+    assert upstream.url == UPSTREAM_PANDOC_URL
+    assert upstream.sha256 == UPSTREAM_PANDOC_SHA256
+    assert upstream.byte_size == 8586
+    assert upstream.archive_entry is None and upstream.entry_sha256 is None
+    assert upstream.license == "GPL-2.0-or-later"
+    validation = catalog.get(PANDOC_COMPONENT_ID)
+    assert validation.path is None
+    assert validation.url == PANDOC_COMPONENT_URL
+    assert validation.sha256 == PANDOC_COMPONENT_SHA256
+    assert validation.byte_size == PANDOC_COMPONENT_SIZE
+    assert validation.archive_entry == PANDOC_GRAMMAR_ENTRY
+    assert validation.entry_sha256 == PANDOC_GRAMMAR_SHA256
+    assert validation.license == "GPL-2.0-or-later"
+    assert UPSTREAM_PANDOC_URL in validation.description
+    with pytest.raises(KeyError):
+        catalog.get(f"{NS}/resource/pandoc-xml-validation-rnc@1")
+    assert not (SOURCE_ROOT / "manifests" / "resources" / "pandoc").exists()
+    from pyxsd.catalog import ResourceCache, VerifiedResourceStore
+
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "pandoc-component"))
+    assert not store.contains(validation)
+    seed_pandoc_component(catalog, store)
+    assert store.contains(validation)
+    grammar = cached_pandoc_grammar(catalog, store)
+    assert len(grammar) == PANDOC_GRAMMAR_SIZE
 
 
 def test_toml_only_external_stylesheet_formula_runs_verified_and_offline(tmp_path):
@@ -806,9 +875,11 @@ def test_installed_pandoc_direct_operations(tmp_path):
     assert AdapterPandocLimits is PandocLimits
     assert validate_ast_version({"pandoc-api-version": [1, 23], "meta": {}, "blocks": []}) == "1.23"
     catalog = Catalog.discover()
-    record = catalog.get("catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@1")
+    record = catalog.get(PANDOC_COMPONENT_ID)
     store = VerifiedResourceStore(ResourceCache(tmp_path / "resources"))
-    grammar = store.read_local(record, provenance=record.provenance).read_bytes()
+    seed_pandoc_component(catalog, store)
+    grammar = cached_pandoc_grammar(catalog, store)
+    assert record.url == PANDOC_COMPONENT_URL and record.path is None
     validator = PandocXmlValidator.from_bytes(grammar)
     tree = XdmDocument.parse(b'<Pandoc api-version="1,23"><meta/><blocks/></Pandoc>')
     assert validator.validate(tree) == ("1,23", "1.23")

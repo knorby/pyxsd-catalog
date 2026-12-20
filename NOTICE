@@ -5,16 +5,6 @@ Catalog-owned component source lives under components/ and is licensed under
 Apache-2.0 with its own notices and provenance; see each family README and the
 corresponding manifest resource record.
 
-Bundled third-party material
----------------------------
-
-src/pyxsd_catalog/manifests/resources/pandoc/pandoc-xml.rnc is the upstream
-Pandoc 3.8 XML grammar, Copyright (C) 2025- Massimiliano Farinella. The adjacent
-pandoc-xml-validation.rnc is a modified copy that excludes declared attributes
-from RELAX NG attribute wildcards. Both retain their original GNU GPL version 2
-or later notice. See licenses/GPL-2.0.txt for the full GPL version 2 text.
-The editable grammars are shipped in both the source distribution and wheel.
-
 Catalog-owned components
 ------------------------
 
@@ -26,6 +16,16 @@ Each manifest pins the component URL, SHA-256 digest, license, and provenance
 metadata; each family README records the Apache-2.0 terms and independent
 revision/publication boundary. Licensing of the XML sources they reference is
 separate.
+
+External third-party components (not bundled)
+---------------------------------------------
+
+The Pandoc XML grammar records in pandoc-xml.toml refer to separately
+distributed components with their own upstream copyright, modification notice,
+and license text. They are not included in this wheel or source distribution;
+each component archive carries its complete attribution and terms, and the
+manifest records the exact immutable URL, archive digest, member digest, and
+license.
 
 Referenced upstream material (not bundled)
 -----------------------------------------
@@ -44,6 +44,9 @@ distribution. Preserve their upstream notices and terms:
   Community Final Specification Agreement (FSA).
 * opendrive.toml: ASAM e.V. schema copyright, with MPL-2.0 terms on the
   qc-opendrive mirror; sample road files are MIT (CARLA) or MPL-2.0 (esmini).
+* pandoc-xml.toml: the upstream Pandoc 3.8 grammar keeps its upstream
+  copyright and license; the validation derivative is published in the
+  dedicated component archive with its modification notice and license text.
 * ubl.toml: the UBL 2.3 archive carries the OASIS copyright notice; the
   manifest records permission to redistribute it unmodified with that notice.
 * xrechnung.toml: the EN 16931 and KoSIT XRechnung validation artifacts and

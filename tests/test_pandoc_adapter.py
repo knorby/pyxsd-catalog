@@ -13,7 +13,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from pandoc_fixtures import AST, AST_BYTES
+from pandoc_fixtures import (
+    AST,
+    AST_BYTES,
+    PANDOC_COMPONENT_ID,
+    PANDOC_GRAMMAR_ENTRY,
+    PANDOC_GRAMMAR_SHA256,
+    PANDOC_GRAMMAR_SIZE,
+    seed_pandoc_component,
+)
 from pandoc_fixtures import fake_pandoc as fake_pandoc
 from pyxsd import Base64Binary
 from pyxsd.catalog import (
@@ -61,10 +69,10 @@ XML_AST_FORMAT = FormatRef(
     catalog_id="catalog:pyxsd.official/format/pandoc-ast@2",
     representation="xdm-document",
 )
-XML_SCHEMA_ID = "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@1"
+XML_SCHEMA_ID = PANDOC_COMPONENT_ID
 XML_AST = b'<Pandoc api-version="1,23"><meta/><blocks><Para>Hello</Para></blocks></Pandoc>'
-XML_IMPORT = {"from": "html", "to": "xml", "schema": "resource/pandoc-xml-validation-rnc@1"}
-XML_EXPORT = {"from": "xml", "to": "docx", "schema": "resource/pandoc-xml-validation-rnc@1"}
+XML_IMPORT = {"from": "html", "to": "xml", "schema": "resource/pandoc-xml-validation-rnc@2"}
+XML_EXPORT = {"from": "xml", "to": "docx", "schema": "resource/pandoc-xml-validation-rnc@2"}
 XML_READERS = {"stdout": b"html\njson\nxml\n".hex()}
 XML_WRITERS = {"stdout": b"docx\njson\nxml\n".hex()}
 
@@ -540,9 +548,17 @@ def test_real_pandoc_round_trip(pandoc_module):
 
 @pytest.fixture
 def xml_resources(pandoc_module, tmp_path):
-    record = Catalog.discover().get(XML_SCHEMA_ID)
+    catalog = Catalog.discover()
+    record = catalog.get(XML_SCHEMA_ID)
     store = VerifiedResourceStore(ResourceCache(tmp_path / "resources"))
-    return {"schema": store.read_local(record, provenance=record.provenance)}
+    seed_pandoc_component(catalog, store)
+    view = store.cached(
+        record, provenance=record.provenance, authorize=lambda _record, _origins: None
+    )
+    assert view is not None
+    assert view.archive_entry == PANDOC_GRAMMAR_ENTRY
+    assert view.digest == PANDOC_GRAMMAR_SHA256
+    return {"schema": view}
 
 
 def xml_document(payload=XML_AST, version=None):
@@ -765,8 +781,11 @@ def test_xml_import_rejects_mismatched_schema_pin(
     altered = replace(
         record,
         name=record_name,
+        url=None,
         path=str(tmp_path / "grammar.rnc"),
         provenance=None,
+        archive_entry=None,
+        entry_sha256=None,
         sha256=sha256(content).hexdigest(),
         byte_size=len(content),
     )
@@ -787,8 +806,19 @@ def test_xml_import_rejects_corrupt_pinned_schema(pandoc_module, fake_pandoc, tm
     record = catalog.get(XML_SCHEMA_ID)
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
     path = tmp_path / "failed.rnc"
-    path.write_bytes(b" " * record.byte_size)
-    source = store.read_local(replace(record, path=str(path), provenance=None))
+    path.write_bytes(b" " * PANDOC_GRAMMAR_SIZE)
+    source = store.read_local(
+        replace(
+            record,
+            url=None,
+            path=str(path),
+            provenance=None,
+            archive_entry=None,
+            entry_sha256=None,
+            sha256=PANDOC_GRAMMAR_SHA256,
+            byte_size=PANDOC_GRAMMAR_SIZE,
+        )
+    )
     with pytest.raises(AdapterExecutionError, match=r"could not load .* schema: .*SHA-256"):
         build(pandoc_module, XML_IMPORT, XML_AST_FORMAT, resources={"schema": source})
     assert fake_pandoc.calls() == []
