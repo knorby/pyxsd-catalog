@@ -82,9 +82,13 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/adapters/xrechnung_reportlab.py",
     "pyxsd_catalog/bpmn/__init__.py",
     "pyxsd_catalog/bpmn/schemas.py",
+    "pyxsd_catalog/citygml/__init__.py",
+    "pyxsd_catalog/citygml/schemas.py",
     "pyxsd_catalog/manifests/__init__.py",
     "pyxsd_catalog/musicxml/__init__.py",
     "pyxsd_catalog/musicxml/schemas.py",
+    "pyxsd_catalog/opendrive/__init__.py",
+    "pyxsd_catalog/opendrive/schemas.py",
     "pyxsd_catalog/release.py",
     "pyxsd_catalog/runners/__init__.py",
     "pyxsd_catalog/runners/_protocol.py",
@@ -93,8 +97,10 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/ubl/__init__.py",
     "pyxsd_catalog/ubl/invoice.py",
     "pyxsd_catalog/ubl/projections.py",
+    "pyxsd_catalog/ubl/schemas.py",
     "pyxsd_catalog/xrechnung/__init__.py",
     "pyxsd_catalog/xrechnung/reportlab.py",
+    "pyxsd_catalog/xrechnung/schemas.py",
     *(f"pyxsd_catalog/manifests/{name}.toml" for name in MANIFESTS),
     *(f"pyxsd_catalog/manifests/resources/{name}" for name in RESOURCES),
 }
@@ -440,13 +446,19 @@ def test_family_modules_import_without_optional_renderers():
 
         import pyxsd_catalog.bpmn
         import pyxsd_catalog.bpmn.schemas
+        import pyxsd_catalog.citygml
+        import pyxsd_catalog.citygml.schemas
         import pyxsd_catalog.musicxml
         import pyxsd_catalog.musicxml.schemas
+        import pyxsd_catalog.opendrive
+        import pyxsd_catalog.opendrive.schemas
         import pyxsd_catalog.ubl
         import pyxsd_catalog.ubl.invoice
         import pyxsd_catalog.ubl.projections
+        import pyxsd_catalog.ubl.schemas
         import pyxsd_catalog.xrechnung
         import pyxsd_catalog.xrechnung.reportlab
+        import pyxsd_catalog.xrechnung.schemas
         import pyxsd_catalog.runners.reportlab
 
         loaded = sorted(

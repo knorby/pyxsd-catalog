@@ -140,9 +140,11 @@ def invoice_root() -> dict:
 
 def test_ubl_package_exposes_canonical_operations():
     import pyxsd_catalog.ubl as ubl
-    from pyxsd_catalog.ubl import invoice
+    from pyxsd_catalog.ubl import invoice, schemas
 
     assert set(ubl.__all__) == {
+        "compile_schema",
+        "fetch_schema",
         "invoice_lines",
         "invoice_parties",
         "monetary_total",
@@ -152,6 +154,8 @@ def test_ubl_package_exposes_canonical_operations():
     assert ubl.monetary_total is invoice.monetary_total
     assert ubl.tax_subtotals is invoice.tax_subtotals
     assert ubl.invoice_lines is invoice.invoice_lines
+    assert ubl.compile_schema is schemas.compile_schema
+    assert ubl.fetch_schema is schemas.fetch_schema
 
 
 def test_invoice_parties_preserve_repeated_structure_without_fallbacks():
