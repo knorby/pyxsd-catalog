@@ -1,0 +1,74 @@
+catalog_version = 2
+namespace = "pyxsd.official"
+manifest_revision = "2026-12-13"
+
+[formats.pandoc-ast]
+revision = "2"
+description = "Pandoc XML AST with an unnamespaced Pandoc root and an api-version attribute."
+representation = "xdm-document"
+media_type = "application/vnd.pandoc.ast+xml"
+root_local_names = ["Pandoc"]
+
+[formats.docx]
+revision = "1"
+representation = "binary"
+media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+extensions = ["docx"]
+
+[resources.pandoc-xml-rnc]
+revision = "3.8"
+description = "Byte-exact upstream Pandoc 3.8 XML grammar from https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc, retained as the source of the validation derivative."
+url = "https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc"
+sha256 = "294e5160e2f2eed05f5bbab53b872ccb8509137522df1fc43b6c4c333af697ae"
+byte_size = 8586
+media_type = "application/relax-ng-compact-syntax"
+license = "GPL-2.0-or-later"
+role = "Upstream Pandoc XML grammar"
+
+[resources.pandoc-xml-validation-rnc]
+revision = "2"
+description = "Archive of the validation derivative of resource/pandoc-xml-rnc@3.8 from https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc, with each attribute wildcard excluding declared names; published as pandoc-xml-validation-rnc-2.zip."
+url = "https://github.com/knorby/pyxsd-pandoc-components/releases/download/pandoc-xml-validation-rnc-2/pandoc-xml-validation-rnc-2.zip"
+sha256 = "10b95866d62c5844eec903221460ca5d9ff1cca67901812029bb6e12587154f9"
+byte_size = 10590
+archive_entry = "pandoc-xml-validation.rnc"
+entry_sha256 = "c235e604439803494bcac5c0a5c236ab87496fe28d49fe21d8670174369cc08b"
+media_type = "application/zip"
+license = "GPL-2.0-or-later"
+role = "Pandoc XML validation grammar"
+
+[requirements.pandoc-xml]
+revision = "1"
+layer = "non-python"
+kind = "executable"
+requires = { executable = "pandoc", version = ">=3.8" }
+setup = { summary = "Install Pandoc 3.8 or later as a system executable with the xml reader and writer.", channels = { brew = "brew install pandoc", apt = "apt-get install pandoc", manual = "https://pandoc.org/installing.html" } }
+
+[transforms.xhtml-to-pandoc-ast]
+revision = "2"
+input = "format/xhtml@1"
+output = "format/pandoc-ast@2"
+provider = "provider/pandoc@adapter-1"
+capability = "transform.pandoc"
+settings = { from = "html", to = "xml", schema = "resource/pandoc-xml-validation-rnc@2" }
+
+[transforms.pandoc-ast-to-docx]
+revision = "2"
+input = "format/pandoc-ast@2"
+output = "format/docx@1"
+provider = "provider/pandoc@adapter-1"
+capability = "transform.pandoc"
+settings = { from = "xml", to = "docx", schema = "resource/pandoc-xml-validation-rnc@2" }
+
+[formulas.xhtml-docx]
+revision = "2"
+description = "Convert XHTML to DOCX through a validated Pandoc XML AST."
+input = "format/xhtml@1"
+output = "format/docx@1"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+
+[implementations.xhtml-docx-pandoc]
+revision = "2"
+formula = "formula/xhtml-docx@2"
+steps = ["transform/xhtml-to-pandoc-ast@2", "transform/pandoc-ast-to-docx@2"]
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]

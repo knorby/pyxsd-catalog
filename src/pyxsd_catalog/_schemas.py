@@ -1,0 +1,201 @@
+"""Internal verified acquisition and compilation for concrete family schemas.
+
+This module is shared plumbing, not a public registry. Family modules own
+their resource closure, binding mode, allowed origins, byte limits, and OASIS
+mapping. Here we only construct the catalog, verified store, and resource
+policy, perform explicit verified fetching, and compile one catalog schema
+through the public ``Schema.compile(..., resource_policy=...)`` interface.
+
+Compiled schemas are process-cached and shared across calls. A ``Schema`` must
+not be parsed concurrently or reentrantly; concurrent callers must request
+``fresh=True`` or compile separate ``Schema`` instances for each parser.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from functools import cache
+from pathlib import Path
+from typing import Protocol
+
+from pyxsd import BindingPolicy, RemoteLimits, RemoteResourcePolicy, Schema
+from pyxsd.catalog import (
+    Catalog,
+    CatalogResourcePolicy,
+    CatalogSettings,
+    FetchMode,
+    ResolvedResource,
+    ResourceCache,
+    ResourceLimits,
+    VerifiedResourceStore,
+    resolve_cache_root,
+)
+
+
+class _LocationResolver(Protocol):
+    """The resolver methods public :class:`CatalogResourcePolicy` consumes."""
+
+    def resolve_uri(self, uri: str) -> str | None:
+        """Return an alternate location for *uri*, or ``None``."""
+
+    def resolve_system(self, system: str) -> str | None:
+        """Return an alternate location for *system*, or ``None``."""
+
+
+ResolverFactory = Callable[[Catalog, CatalogResourcePolicy], _LocationResolver]
+
+
+def resolve_root(cache_root: str | os.PathLike[str] | None) -> Path:
+    """Return the absolute verified cache root for *cache_root*."""
+    override = None if cache_root is None else os.fspath(cache_root)
+    return resolve_cache_root(CatalogSettings(), override)
+
+
+def _store(root: Path, *, source_bytes: int) -> VerifiedResourceStore:
+    return VerifiedResourceStore(
+        ResourceCache(root),
+        ResourceLimits(source_bytes=source_bytes),
+    )
+
+
+def _policy(
+    catalog: Catalog,
+    store: VerifiedResourceStore,
+    *,
+    origins: tuple[str, ...],
+    source_bytes: int,
+    location_resolver: _LocationResolver | None = None,
+) -> CatalogResourcePolicy:
+    remote = RemoteResourcePolicy(
+        allowed_origins=origins,
+        limits=RemoteLimits(response_bytes=source_bytes),
+    )
+    return CatalogResourcePolicy(
+        catalog,
+        remote,
+        store=store,
+        fetch_mode=FetchMode.OFFLINE,
+        location_resolver=location_resolver,
+    )
+
+
+def fetch_resources(
+    refs: tuple[str, ...],
+    *,
+    cache_root: str | os.PathLike[str] | None,
+    refresh: bool,
+    origins: tuple[str, ...],
+    source_bytes: int,
+) -> tuple[ResolvedResource, ...]:
+    """Fetch and verify *refs* in order through the official catalog."""
+    catalog = Catalog.discover()
+    store = _store(resolve_root(cache_root), source_bytes=source_bytes)
+    policy = _policy(catalog, store, origins=origins, source_bytes=source_bytes)
+    return catalog.fetch(refs, store, policy, refresh=refresh)
+
+
+def _compile(
+    schema_id: str,
+    *,
+    variant: str | None,
+    closure: tuple[str, ...],
+    mode: BindingPolicy,
+    root: Path,
+    allow_network: bool,
+    origins: tuple[str, ...],
+    source_bytes: int,
+    location_resolver: ResolverFactory | None,
+) -> Schema:
+    catalog = Catalog.discover()
+    store = _store(root, source_bytes=source_bytes)
+    policy = _policy(catalog, store, origins=origins, source_bytes=source_bytes)
+    if allow_network:
+        catalog.fetch(closure, store, policy)
+        policy = _policy(catalog, store, origins=origins, source_bytes=source_bytes)
+    if location_resolver is not None:
+        resolver = location_resolver(catalog, policy)
+        policy = _policy(
+            catalog,
+            store,
+            origins=origins,
+            source_bytes=source_bytes,
+            location_resolver=resolver,
+        )
+    return Schema.compile(schema_id, mode=mode, resource_policy=policy)
+
+
+@cache
+def _cached_compile(
+    schema_id: str,
+    variant: str | None,
+    closure: tuple[str, ...],
+    mode: BindingPolicy,
+    root: Path,
+    allow_network: bool,
+    origins: tuple[str, ...],
+    source_bytes: int,
+    location_resolver: ResolverFactory | None,
+) -> Schema:
+    return _compile(
+        schema_id,
+        variant=variant,
+        closure=closure,
+        mode=mode,
+        root=root,
+        allow_network=allow_network,
+        origins=origins,
+        source_bytes=source_bytes,
+        location_resolver=location_resolver,
+    )
+
+
+def compile_resource(
+    schema_id: str,
+    *,
+    closure: tuple[str, ...],
+    mode: BindingPolicy,
+    cache_root: str | os.PathLike[str] | None = None,
+    allow_network: bool = False,
+    fresh: bool = False,
+    origins: tuple[str, ...],
+    source_bytes: int,
+    variant: str | None = None,
+    location_resolver: ResolverFactory | None = None,
+) -> Schema:
+    """Compile *schema_id* from verified catalog resources, with process caching.
+
+    ``allow_network=True`` fetches the complete declared *closure* first. The
+    compile itself always uses an offline policy, so only the explicit fetch
+    step may reach the network. Process cache keys include the family
+    *variant*, resolved cache root, and acquisition mode; ``fresh=True``
+    bypasses the process cache and recompiles from the verified store.
+
+    The returned ``Schema`` may be shared through the process cache. A
+    ``Schema`` must not be parsed concurrently or reentrantly; concurrent
+    callers request ``fresh=True`` or compile separate ``Schema`` instances.
+    """
+    root = resolve_root(cache_root)
+    if fresh:
+        return _compile(
+            schema_id,
+            variant=variant,
+            closure=closure,
+            mode=mode,
+            root=root,
+            allow_network=allow_network,
+            origins=origins,
+            source_bytes=source_bytes,
+            location_resolver=location_resolver,
+        )
+    return _cached_compile(
+        schema_id,
+        variant,
+        closure,
+        mode,
+        root,
+        allow_network,
+        origins,
+        source_bytes,
+        location_resolver,
+    )

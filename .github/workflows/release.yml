@@ -1,0 +1,101 @@
+name: Catalog release assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_wheel_url:
+        description: HTTPS URL to a prebuilt compatible pyxsd wheel
+        type: string
+        required: true
+      core_wheel_sha256:
+        description: Expected SHA-256 digest of the core wheel
+        type: string
+        required: true
+      dry_run:
+        description: Build and verify release assets without publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      - name: Download and verify the candidate core wheel
+        shell: bash
+        env:
+          CORE_URL: ${{ inputs.core_wheel_url }}
+          CORE_SHA256: ${{ inputs.core_wheel_sha256 }}
+        run: |
+          case "$CORE_URL" in
+            https://*) ;;
+            *) echo "core_wheel_url must be an HTTPS URL" >&2; exit 1 ;;
+          esac
+          [[ "$CORE_URL" != *"@"* ]] || { echo "core_wheel_url must not contain credentials" >&2; exit 1; }
+          [[ "$CORE_SHA256" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "core_wheel_sha256 must be 64 hexadecimal digits" >&2; exit 1; }
+          name="${CORE_URL##*/}"
+          [[ "$name" =~ ^pyxsd-[A-Za-z0-9_.+-]+\.whl$ ]] || { echo "core_wheel_url must name a pyxsd wheel" >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/core"
+          curl --fail --silent --show-error --location \
+            --proto '=https' --proto-redir '=https' --max-time 120 \
+            --output "$RUNNER_TEMP/core/$name" -- "$CORE_URL"
+          echo "$CORE_SHA256  $RUNNER_TEMP/core/$name" | sha256sum --check -
+      - name: Build base catalog wheel from the checkout
+        run: uv build --wheel --out-dir "$RUNNER_TEMP/catalog-base"
+      - name: Prepare the isolated installed-wheel release environment
+        run: |
+          uv export --locked --all-extras --no-emit-project --no-hashes \
+            --output-file "$RUNNER_TEMP/constraints.txt"
+          export UV_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+          uv venv --python 3.13 "$RUNNER_TEMP/release-env"
+          core_wheel=( "$RUNNER_TEMP"/core/pyxsd-*.whl )
+          base_wheel=( "$RUNNER_TEMP"/catalog-base/pyxsd_catalog-*.whl )
+          uv pip install --python "$RUNNER_TEMP/release-env/bin/python" \
+            "${core_wheel[0]}[bundles]" "${base_wheel[0]}"
+      - name: Build release assets (first run)
+        run: |
+          "$RUNNER_TEMP/release-env/bin/python" -I scripts/build_release_assets.py build \
+            --out-dir "$RUNNER_TEMP/release-assets" \
+            --cache-root "$RUNNER_TEMP/catalog-cache" \
+            --allow-network
+      - name: Rebuild release assets and compare digests
+        run: |
+          "$RUNNER_TEMP/release-env/bin/python" -I scripts/build_release_assets.py build \
+            --out-dir "$RUNNER_TEMP/release-assets-repeat" \
+            --cache-root "$RUNNER_TEMP/catalog-cache" \
+            --allow-network
+          diff -r "$RUNNER_TEMP/release-assets" "$RUNNER_TEMP/release-assets-repeat"
+      - name: Verify release metadata, checksums, and wheel contents
+        run: |
+          core_version="$("$RUNNER_TEMP/release-env/bin/python" -I -c 'import pyxsd; print(pyxsd.__version__)')"
+          "$RUNNER_TEMP/release-env/bin/python" -I scripts/build_release_assets.py verify \
+            --directory "$RUNNER_TEMP/release-assets" \
+            --core-version "$core_version"
+      - name: Verify offline bundle import in a fresh environment
+        run: |
+          export UV_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+          uv venv --python 3.13 "$RUNNER_TEMP/import-env"
+          core_wheel=( "$RUNNER_TEMP"/core/pyxsd-*.whl )
+          release_wheel=( "$RUNNER_TEMP"/release-assets/pyxsd_catalog-*.whl )
+          uv pip install --python "$RUNNER_TEMP/import-env/bin/python" \
+            "${core_wheel[0]}[bundles]" "${release_wheel[0]}"
+          for bundle in "$RUNNER_TEMP"/release-assets/*.tar.zst; do
+            "$RUNNER_TEMP/import-env/bin/python" -I -m pyxsd catalog import "$bundle" \
+              --cache-root "$RUNNER_TEMP/import-cache" \
+              --max-source-bytes 268435456 --max-member-bytes 268435456
+          done
+      - name: Report read-only dry run
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          echo "dry_run=$DRY_RUN"
+          echo "Publication remains manual and requires separate maintainer authorization."

@@ -1,0 +1,56 @@
+pyxsd-catalog
+
+Catalog-owned code is licensed under the Apache License 2.0 (LICENSE).
+Catalog-owned component source lives under components/ and is licensed under
+Apache-2.0 with its own notices and provenance; see each family README and the
+corresponding manifest resource record.
+
+Catalog-owned components
+------------------------
+
+The OASIS XML catalog mappings for CityGML, MusicXML, and UBL under
+components/citygml/, components/musicxml/, and components/ubl/, and the
+XRechnung invoice stylesheet and CSS under components/xrechnung/, are
+catalog-owned Apache-2.0 files published independently from this repository.
+Each manifest pins the component URL, SHA-256 digest, license, and provenance
+metadata; each family README records the Apache-2.0 terms and independent
+revision/publication boundary. Licensing of the XML sources they reference is
+separate.
+
+External third-party components (not bundled)
+---------------------------------------------
+
+The Pandoc XML grammar records in pandoc-xml.toml refer to separately
+distributed components with their own upstream copyright, modification notice,
+and license text. They are not included in this wheel or source distribution;
+each component archive carries its complete attribution and terms, and the
+manifest records the exact immutable URL, archive digest, member digest, and
+license.
+
+Referenced upstream material (not bundled)
+-----------------------------------------
+
+The manifest license fields identify the terms for each pinned upstream
+resource. These files are fetched separately and are not relicensed by this
+distribution. Preserve their upstream notices and terms:
+
+* bpmn.toml: OMG BPMN 2.0 schemas carry Object Management Group copyright
+  (Apache-2.0 mirror); the bpmn-io bpmn-js and bpmn-js-examples example
+  documents are MIT.
+* citygml.toml: CityGML 2.0 and GML 3.1.1 carry Open Geospatial Consortium
+  notices; the recursive schema closures also reference W3C documents and an
+  OASIS xAL document under their respective notices.
+* musicxml.toml: the W3C MusicXML 4.0 schemas are recorded under the W3C
+  Community Final Specification Agreement (FSA).
+* opendrive.toml: ASAM e.V. schema copyright, with MPL-2.0 terms on the
+  qc-opendrive mirror; sample road files are MIT (CARLA) or MPL-2.0 (esmini).
+* pandoc-xml.toml: the upstream Pandoc 3.8 grammar keeps its upstream
+  copyright and license; the validation derivative is published in the
+  dedicated component archive with its modification notice and license text.
+* ubl.toml: the UBL 2.3 archive carries the OASIS copyright notice; the
+  manifest records permission to redistribute it unmodified with that notice.
+* xrechnung.toml: the EN 16931 and KoSIT XRechnung validation artifacts and
+  KoSIT test suite are Apache-2.0 under their upstream notices.
+
+Provider dependencies and executables retain their own licenses. Their entry
+points and setup records do not distribute copies of those tools.

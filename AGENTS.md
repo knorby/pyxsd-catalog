@@ -1,138 +1,111 @@
-# AGENTS.md
+# Working on pyxsd-catalog
 
-Instructions and steering for AI coding agents working in this repository.
+## Product identity
 
-This is a general-purpose starter template. Customize per project and keep this
-file updated as conventions evolve.
+`pyxsd-catalog` has three first-class deliverables:
 
----
+1. **Schema and resource collections** with versioned identities, verified
+   acquisition, and direct schema consumption through supported `pyxsd.Schema`
+   interfaces.
+2. **Vocabulary-specific Python operations and extensions** that make document
+   knowledge reusable by ordinary applications and future binding extensions.
+3. **Declarative transformation formulas** with independently selectable
+   implementations, including TOML-plus-stylesheet formulas with no Python
+   module or wrapper.
 
-## Setup
+None is a wrapper around another. Keep all three equally supported in records,
+code, tests, documentation, and releases. Do not force Python around
+declarative records or demote formulas to convenience integrations.
 
-### System requirements
+## Ownership and boundaries
 
-Before installing pre-commit hooks, ensure the following are available on the
-system:
+- **Family ownership:** each vocabulary family owns its manifests, canonical
+  references, reusable Python operations, concrete tests, and component
+  sources. Family knowledge belongs beside the family records, not in provider
+  adapters, renderers, or examples.
+- Reusable behavior is **ordinary Python operations** over the authoritative
+  `pyxsd` document or schema view and ordinary arguments. They must not depend
+  on adapter contexts, pipeline values, or renderer mappings, so applications,
+  providers, runners, and future binding mixins can call the same implementation
+  without duplicate vocabulary logic.
+- **Thin providers, adapters, and runners** own discovery, pipeline
+  translation, transport, and invocation. They call shared family operations or
+  declarative transforms; they do not own vocabulary semantics.
+- Keep **canonical document interpretation** separate from presentation, report
+  layout, serialization, and summary projections. Name and document a
+  projection's choices explicitly so they never leak into canonical operations
+  or other vocabulary consumers. Canonical operations preserve structure,
+  order, repetition, and exact lexical values. UBL's bound `pyxsd.Document`
+  remains authoritative; do not create a parallel document model.
+- Use only **supported public core interfaces** for runtime and typing imports.
+  Ask for a narrow core export when a public interface is missing; do not import
+  private core implementation, add family-local resolver workarounds, or build a
+  catalog-local execution or binding framework.
+- A new family may contribute schemas and resources alone, declarative formulas
+  alone, Python operations alone, or any combination. Contributing one must not
+  require an unrelated adapter, provider, runner, or registry edit.
 
-1. **pre-commit** — install via `pipx install pre-commit` or
-   `brew install pre-commit`.
-2. **gitleaks** — install via `brew install gitleaks` or see
-   <https://github.com/gitleaks/gitleaks>. The hook uses the
-   system-installed binary (`gitleaks-system` hook ID) for lightweight
-   regex-based secret scanning.
-3. **Go toolchain** — required for the TruffleHog hook, which pre-commit builds
-   from source in an isolated GOPATH on first run (slow; cached afterward).
-   Install via `brew install go` or see <https://go.dev/dl/>.
-4. **Python 3** — required for `psf/black` and `pre-commit/pygrep-hooks`.
-   Removable if the Python block is deleted from `.pre-commit-config.yaml`
-   (see [Adding and removing hooks](#adding-and-removing-hooks)).
-5. **shellcheck** is **not** a system dependency — `shellcheck-py` ships its
-   own bundled binary.
+## Declarative formulas and private authoring
 
-### Install hooks
+- A TOML manifest plus a stylesheet or other existing-provider resource is a
+  complete formula contribution: **no Python module or wrapper** is required.
+  Preserve cross-vocabulary composition, nested implementations, typed
+  intermediates, validation gates, explicit implementation selection, provider
+  independence, private exact-ID overrides, and private local `path=`
+  resources.
+- **Private local formula authoring** works without a hosted component, Python
+  package, provider, fork, or release. A private manifest may reference
+  manifest-anchored `path=` resources or an exact-ID override.
+- Keep functions delegation-ready. Actual binding-mixin and
+  extension-collection mechanics depend on the **future core extension
+  framework**; do not invent a catalog binding or extension framework or claim
+  it already exists. Extension requirements stay selective: an implementation
+  or schema operation that needs an extension declares it, and another
+  implementation for the same vocabulary does not inherit it.
 
-```bash
-pre-commit install          # wire hooks into .git/hooks/
-pre-commit run --all-files  # validate against the entire repo
-```
+## Components, acquisition, and dependency scope
 
-### Adding and removing hooks
+- Official components (stylesheets, grammars, schemas, and other external
+  payloads) are **independently managed** and live outside
+  `src/pyxsd_catalog` and outside Python distributions. They are **downloadable**
+  verified artifacts or **offline-bundleable** packs, with their own revision,
+  digest, rights, and notices; private local components remain supported. Keep
+  official component payloads out of wheel and sdist contents.
+- Support both acquisition modes into the same verified store:
+  - **Ahead-of-time:** an explicit verified fetch or offline bundle import
+    provisions pinned components, and later runs work offline.
+  - **On-demand:** an operation that is explicitly authorized for on-demand
+    acquisition may fetch the missing selected resources once for that call.
+    Acquisition is **never implicit**: discovery, inspection, `Pipeline.routes()`,
+    and offline preflight are side-effect-free and make no transport requests,
+    and `OFFLINE` execution never fetches.
+- **Selected dependency scope:** runtime, selected locks, acquisition, and
+  bundles use the same **selected resource closure**. Selecting one
+  implementation provisions only its resources and requirements; never
+  provision another implementation's resources or requirements. Python extras,
+  executables, native libraries, and extensions belong only to the operation,
+  implementation, or mode that uses them. Keep the base distribution
+  dependency-free and providers lazy; probes report unavailable capabilities
+  and remediation, and never install packages, acquire executables, or
+  provision prerequisites.
 
-- **Prefer existing hooks.** Always check the pre-commit hooks index
-  (<https://pre-commit.com/hooks.html>) and the featured repositories
-  (<https://pre-commit.com/hooks.html#featured-hooks>) before writing a custom
-  hook. Existing, maintained hooks are preferred over custom ones.
-- **If no existing hook can satisfy a requirement**, flag this in your output
-  and request input before adding a custom hook.
-- **Python hooks** (`psf/black`, `pre-commit/pygrep-hooks`,
-  `requirements-txt-fixer`): remove the marked block in
-  `.pre-commit-config.yaml` if the repository will never use Python.
-- **TruffleHog**: replaceable with another secret scanner if preferred. Both
-  gitleaks and TruffleHog run in pre-commit. If CI-based secret scanning is
-  also desired (e.g. to catch secrets when hooks are skipped), add a workflow
-  in `.github/workflows/` and document it here.
-- **Hook revisions** are pinned. Bump deliberately and review changelogs.
-- Reference: <https://pre-commit.com/hooks.html>
+## Records, licensing, and tests
 
----
-
-## Testing and CI
-
-- Add tests for the project in a `tests/` directory (or the
-  language-appropriate equivalent). Pick a test framework that fits the project.
-- **GitHub Actions** is the recommended way to run tests in CI. Create workflow
-  files in `.github/workflows/`. A typical pattern:
-
-  ```yaml
-  # .github/workflows/tests.yml
-  name: Tests
-  on:
-    push:
-      branches: [main]
-    pull_request:
-      branches: [main]
-  jobs:
-    test:
-      runs-on: ubuntu-latest
-      steps:
-        - uses: actions/checkout@v4
-        # - setup language runtime
-        # - install dependencies
-        # - run test command
-  ```
-
-- pre-commit hooks run locally only (via `pre-commit install`). They are **not**
-  run in GitHub Actions in this template. If CI enforcement of pre-commit is
-  desired, add a workflow that runs `pre-commit run --all-files` and document it
-  here.
-- Optional security scanning additions (free for public repos): CodeQL
-  (<https://github.com/github/codeql-action>), gitleaks-action
-  (<https://github.com/gitleaks/gitleaks-action>), Semgrep
-  (<https://github.com/returntocorp/semgrep-action>). Add workflows in
-  `.github/workflows/` if desired and document them here.
-- Add a "Testing" section to `README.md` once a test runner is configured.
-
----
-
-## Guardrails and steering rules
-
-These rules are mandatory. Follow them strictly.
-
-### Git operations
-
-- Do **not** perform git write operations — `commit`, `push`, `amend`, `tag`,
-  create PRs — unless explicitly asked by the user.
-
-### File removal
-
-- `rm` is intentionally blocked in this environment. Do **not** attempt to
-  bypass this restriction (no `find -delete`, `python -c "os.remove(...)"`,
-  shell tricks, or alternative deletion methods).
-- Use `git rm` for tracked files that need removal.
-- If untracked files need removal, or if your action is required to remove
-  something, **stop** and flag what needs to be removed and why in your output.
-
-### Licensing
-
-- Do **not** add a `LICENSE` file, license headers, or any licensing declarations
-  without explicit user instruction.
-- This applies broadly: build configs, package manifests (e.g. `license` fields
-  in `pyproject.toml`, `package.json`, etc.), boilerplate, comments, and
-  anywhere else a license might appear. Committing an unintentional license is
-  not acceptable. If a license field is required by a tool's schema, leave it
-  blank or omit it and flag it in your output for the user to decide.
-
-### Documentation
-
-- Keep `AGENTS.md` and `README.md` up to date as part of any change that
-  affects setup, conventions, or project structure.
-- Use the `docs/` directory for higher-level design notes, architecture, and
-  decision records (ADRs). See `docs/README.md` for the ADR template.
-- Treat `docs/` as living documentation. Create an ADR in `docs/decisions/` for
-  significant design decisions.
-
-### Before declaring done
-
-- Run configured lint, typecheck, and test commands if present for the project.
-- Verify that `AGENTS.md` and `README.md` still reflect the current state of the
-  repository.
+- Preserve manifest, provider, and resource IDs. Publish a new record revision
+  for changed semantics or bytes. Preserve pins, provenance, and upstream
+  notices. Prefer schema-backed XML for new document representations when the
+  upstream format provides a grammar. Validate at the boundary.
+- **Licensing evidence is required, not assumed.** Keep the Python
+  distribution's license expression and notices separate from independently
+  distributed component licenses and notices. Audit inherited code and notices
+  before declaring package licensing; carry applicable component notices with
+  components and offline data packs.
+- Rendered artifacts must carry no library branding, including generator
+  comments and metadata. Keep pinned third-party files byte-for-byte.
+- Use the explicit candidate wheel and real-tool gates in
+  [CONTRIBUTING.md](CONTRIBUTING.md). Keep synthetic tests and installed-wheel
+  proofs useful independently. Require 100% statement and branch coverage on
+  changed lines, and keep tests portable to Python 3.11–3.15.
+- Keep developer-local data, paths, and environments out of the project and
+  release artifacts. Use `git rm` only for intended tracked-file removal.
+  Commit, push, or publish only with the applicable authorization.

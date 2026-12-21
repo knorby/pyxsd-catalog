@@ -1,0 +1,82 @@
+name: Catalog CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      core_wheel_url:
+        description: HTTPS URL to a prebuilt pyxsd wheel
+        type: string
+        required: true
+      core_wheel_sha256:
+        description: Expected SHA-256 digest of the candidate wheel
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      - name: Check lock, lint, and format
+        run: |
+          uv lock --check
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+      - name: Install Gitleaks
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            --output "$archive"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Check pre-commit hooks and workflows
+        run: |
+          uv run --locked pre-commit validate-config
+          # The branch guard is for local commits; CI may test main itself.
+          SKIP=no-commit-to-branch uv run --locked pre-commit run --all-files
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  base:
+    name: Core-only and catalog lazy-base / Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    env:
+      PYXSD_WHEEL_URL: ${{ inputs.core_wheel_url || vars.PYXSD_WHEEL_URL }}
+      PYXSD_WHEEL_SHA256: ${{ inputs.core_wheel_sha256 || vars.PYXSD_WHEEL_SHA256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Core-only (no catalog wheel or renderer extras)
+        run: python -I scripts/test_installed_wheel.py core-only
+      - name: Build catalog wheel and sdist
+        run: uv build
+      - name: Catalog lazy-base and artifact contents (no extras)
+        run: |
+          wheel=(dist/pyxsd_catalog-*.whl)
+          PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py lazy-base
+      - name: Cross-distribution clean worker (external providers blocked)
+        run: |
+          wheel=(dist/pyxsd_catalog-*.whl)
+          PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py clean-worker
