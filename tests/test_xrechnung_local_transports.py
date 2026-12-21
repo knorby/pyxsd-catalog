@@ -37,8 +37,13 @@ import pytest
 
 import pyxsd_catalog.adapters._cli as cli_adapter
 import pyxsd_catalog.adapters.weasyprint as weasy_adapter
+import pyxsd_catalog.adapters.weasyprint.adapter as weasy_adapter_module
+import pyxsd_catalog.adapters.weasyprint.fetch as weasy_fetch_module
+import pyxsd_catalog.adapters.weasyprint.runner as weasy_runner_module
 import pyxsd_catalog.adapters.xhtml as xhtml_adapter
 import pyxsd_catalog.adapters.xrechnung_reportlab as reportlab_adapter
+import pyxsd_catalog.adapters.xrechnung_reportlab.adapter as reportlab_adapter_module
+import pyxsd_catalog.adapters.xrechnung_reportlab.runner as reportlab_runner_module
 import pyxsd_catalog.ubl.projections as ubl_projections
 import pyxsd_catalog.xrechnung.reportlab as reportlab_presentation
 from conftest import (
@@ -97,6 +102,11 @@ PACKAGE_BASE_URI = "https://pyxsd.invalid/invoice.xhtml"
 PDF_FORMAT_REF = FormatRef("application/pdf", representation="binary")
 CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
 CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+
+
+def _concrete_runner(module):
+    return weasy_runner_module if module is weasy_adapter else reportlab_runner_module
+
 
 FAKE_RUNNER = """
 import base64, json, os, sys, time
@@ -978,7 +988,9 @@ def test_core_supports_transport_context_threading():
 @pytest.mark.parametrize("present", [True, False])
 def test_weasyprint_supports_in_process_requires_importable(monkeypatch, present):
     provider = weasy_adapter.WeasyPrintProvider()
-    monkeypatch.setattr(weasy_adapter, "find_spec", lambda name: object() if present else None)
+    monkeypatch.setattr(
+        weasy_adapter_module, "find_spec", lambda name: object() if present else None
+    )
     assert provider.supports_transport("in-process", None) is present
     assert provider.supports_transport("in-process", object()) is present
 
@@ -987,14 +999,16 @@ def test_weasyprint_supports_in_process_find_spec_failure(monkeypatch):
     def broken(name):
         raise ValueError("spec is None")
 
-    monkeypatch.setattr(weasy_adapter, "find_spec", broken)
+    monkeypatch.setattr(weasy_adapter_module, "find_spec", broken)
     assert weasy_adapter.WeasyPrintProvider().supports_transport("in-process", None) is False
 
 
 @pytest.mark.parametrize("present", [True, False])
 def test_reportlab_supports_in_process_requires_importable(monkeypatch, present):
     provider = reportlab_adapter.ReportLabProvider()
-    monkeypatch.setattr(reportlab_adapter, "find_spec", lambda name: object() if present else None)
+    monkeypatch.setattr(
+        reportlab_adapter_module, "find_spec", lambda name: object() if present else None
+    )
     assert provider.supports_transport("in-process", None) is present
 
 
@@ -1002,7 +1016,7 @@ def test_reportlab_supports_in_process_find_spec_failure(monkeypatch):
     def broken(name):
         raise ValueError("spec is None")
 
-    monkeypatch.setattr(reportlab_adapter, "find_spec", broken)
+    monkeypatch.setattr(reportlab_adapter_module, "find_spec", broken)
     assert reportlab_adapter.ReportLabProvider().supports_transport("in-process", None) is False
 
 
@@ -1023,7 +1037,7 @@ def test_supports_transport_rejects_cli_and_unknown(adapter_module, provider_typ
 
 def _supports_matrix(adapter_module, provider_type, monkeypatch, tmp_path, mode="ok"):
     root, _record = write_fake_runner_root(tmp_path, mode=mode)
-    monkeypatch.setattr(adapter_module, "_runner_package_root", lambda: root)
+    monkeypatch.setattr(_concrete_runner(adapter_module), "_runner_package_root", lambda: root)
     return provider_type()
 
 
@@ -1107,7 +1121,7 @@ def test_weasyprint_probe_unavailable_without_renderer_or_transport(monkeypatch)
     def missing():
         raise ImportError("no weasyprint")
 
-    monkeypatch.setattr(weasy_adapter, "_load_renderer", missing)
+    monkeypatch.setattr(weasy_adapter_module, "_load_renderer", missing)
     result = weasy_adapter.WeasyPrintProvider().probe(_probe_context())
     assert result.available is False
     assert result.capabilities == frozenset()
@@ -1119,7 +1133,7 @@ def test_weasyprint_probe_available_via_configured_runner(monkeypatch, tmp_path)
     def missing():
         raise ImportError("no weasyprint")
 
-    monkeypatch.setattr(weasy_adapter, "_load_renderer", missing)
+    monkeypatch.setattr(weasy_adapter_module, "_load_renderer", missing)
     provider = _supports_matrix(
         weasy_adapter, weasy_adapter.WeasyPrintProvider, monkeypatch, tmp_path
     )
@@ -1133,7 +1147,7 @@ def test_weasyprint_probe_available_via_configured_cli(monkeypatch, tmp_path):
     def missing():
         raise ImportError("no weasyprint")
 
-    monkeypatch.setattr(weasy_adapter, "_load_renderer", missing)
+    monkeypatch.setattr(weasy_adapter_module, "_load_renderer", missing)
     _calls, cli = _install_fake_cli(monkeypatch, tmp_path)
     result = weasy_adapter.WeasyPrintProvider().probe(
         _probe_context(paths={"weasyprint-cli": str(cli)})
@@ -1144,7 +1158,7 @@ def test_weasyprint_probe_available_via_configured_cli(monkeypatch, tmp_path):
 
 
 def test_weasyprint_probe_available_when_renderer_loads(monkeypatch):
-    monkeypatch.setattr(weasy_adapter, "_load_renderer", lambda: (object(), None))
+    monkeypatch.setattr(weasy_adapter_module, "_load_renderer", lambda: (object(), None))
     result = weasy_adapter.WeasyPrintProvider().probe(_probe_context())
     assert result.available is True
     assert result.capabilities == frozenset({WEASY_CAPABILITY})
@@ -1160,7 +1174,7 @@ def test_reportlab_probe_available_via_configured_runner(monkeypatch, tmp_path, 
     def missing():
         raise error
 
-    monkeypatch.setattr(reportlab_adapter, "_load_reportlab", missing)
+    monkeypatch.setattr(reportlab_adapter_module, "_load_reportlab", missing)
     provider = _supports_matrix(
         reportlab_adapter, reportlab_adapter.ReportLabProvider, monkeypatch, tmp_path
     )
@@ -1183,9 +1197,9 @@ def test_reportlab_probe_available_via_runner_returns_registry_adapter(
     def missing():
         raise ImportError("no reportlab")
 
-    monkeypatch.setattr(reportlab_adapter, "_load_reportlab", missing)
+    monkeypatch.setattr(reportlab_adapter_module, "_load_reportlab", missing)
     root, _record = write_fake_runner_root(tmp_path)
-    monkeypatch.setattr(reportlab_adapter, "_runner_package_root", lambda: root)
+    monkeypatch.setattr(reportlab_runner_module, "_runner_package_root", lambda: root)
     from pyxsd.providers import ProviderRegistry
 
     providers = ProviderRegistry(catalog=catalog)
@@ -1205,7 +1219,7 @@ def test_reportlab_probe_unavailable_when_runner_not_ready(monkeypatch, tmp_path
     def missing():
         raise ImportError("no reportlab")
 
-    monkeypatch.setattr(reportlab_adapter, "_load_reportlab", missing)
+    monkeypatch.setattr(reportlab_adapter_module, "_load_reportlab", missing)
     provider = _supports_matrix(
         reportlab_adapter,
         reportlab_adapter.ReportLabProvider,
@@ -1235,7 +1249,7 @@ def test_load_renderer_suppresses_import_banner_stdout(monkeypatch, tmp_path, ca
     ]:
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.syspath_prepend(str(tmp_path))
-    html, response = weasy_adapter._load_renderer()
+    html, response = weasy_adapter_module._load_renderer()
     assert html.__name__ == "HTML"
     assert response is None
     assert capsys.readouterr().out == ""
@@ -1280,7 +1294,7 @@ def test_supports_transport_runner_probe_timeout(
     provider = _supports_matrix(
         adapter_module, provider_type, monkeypatch, tmp_path, mode="probe-sleep"
     )
-    monkeypatch.setattr(adapter_module, "_PROBE_TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(_concrete_runner(adapter_module), "_PROBE_TIMEOUT_SECONDS", 0.3)
     assert provider.supports_transport("runner", None, runner_context()) is False
 
 
@@ -1307,7 +1321,7 @@ def test_supports_transport_runner_missing_interpreter(
 
 def _weasy_runner_transform(monkeypatch, tmp_path, *, mode="ok", **context_overrides):
     root, record = write_fake_runner_root(tmp_path, mode=mode)
-    monkeypatch.setattr(weasy_adapter, "_runner_package_root", lambda: root)
+    monkeypatch.setattr(weasy_runner_module, "_runner_package_root", lambda: root)
     provider = weasy_adapter.WeasyPrintProvider()
     transform = provider.transform(
         provider_stub(WEASY_PROVIDER_ID),
@@ -1319,7 +1333,7 @@ def _weasy_runner_transform(monkeypatch, tmp_path, *, mode="ok", **context_overr
 
 def _reportlab_runner_transform(monkeypatch, tmp_path, *, mode="ok", **context_overrides):
     root, record = write_fake_runner_root(tmp_path, mode=mode)
-    monkeypatch.setattr(reportlab_adapter, "_runner_package_root", lambda: root)
+    monkeypatch.setattr(reportlab_runner_module, "_runner_package_root", lambda: root)
     provider = reportlab_adapter.ReportLabProvider()
     transform = provider.transform(
         provider_stub(REPORTLAB_PROVIDER_ID),
@@ -1333,11 +1347,11 @@ def _reportlab_runner_transform(monkeypatch, tmp_path, *, mode="ok", **context_o
     "adapter_module", [weasy_adapter, reportlab_adapter], ids=["weasyprint", "reportlab"]
 )
 def test_runner_environment_platform_keys(adapter_module, monkeypatch):
-    monkeypatch.setattr(adapter_module.sys, "platform", "linux")
-    linux_env = adapter_module._runner_environment()
+    monkeypatch.setattr(_concrete_runner(adapter_module).sys, "platform", "linux")
+    linux_env = _concrete_runner(adapter_module)._runner_environment()
     assert set(linux_env) == {"PYTHONPATH", "PYTHONUTF8", "PATH"}
-    monkeypatch.setattr(adapter_module.sys, "platform", "darwin")
-    darwin_env = adapter_module._runner_environment()
+    monkeypatch.setattr(_concrete_runner(adapter_module).sys, "platform", "darwin")
+    darwin_env = _concrete_runner(adapter_module)._runner_environment()
     assert darwin_env["DYLD_FALLBACK_LIBRARY_PATH"] == os.pathsep.join(
         ("/opt/homebrew/lib", "/usr/local/lib")
     )
@@ -1531,7 +1545,7 @@ def test_transform_rejects_unsupported_transport_without_conversion(
     adapter_module, provider_type, provider_id, monkeypatch, tmp_path, transport
 ):
     root, record = write_fake_runner_root(tmp_path)
-    monkeypatch.setattr(adapter_module, "_runner_package_root", lambda: root)
+    monkeypatch.setattr(_concrete_runner(adapter_module), "_runner_package_root", lambda: root)
     context = ProviderExecutionContext(transport=transport, paths={"runner-python": sys.executable})
     with pytest.raises(CapabilityUnavailable) as caught:
         provider_type().transform(provider_stub(provider_id), resources={}, context=context)
@@ -1576,7 +1590,7 @@ def test_transform_runner_rejects_non_pdf_target(
     from pyxsd.pipeline.errors import AdapterExecutionError
 
     root, _record = write_fake_runner_root(tmp_path)
-    monkeypatch.setattr(adapter_module, "_runner_package_root", lambda: root)
+    monkeypatch.setattr(_concrete_runner(adapter_module), "_runner_package_root", lambda: root)
     context = ProviderExecutionContext(
         transport="runner",
         paths={"runner-python": sys.executable},
@@ -1682,7 +1696,7 @@ def test_weasyprint_runner_timeout_and_limit_map_without_fallback(monkeypatch, t
     assert "timeout" in str(caught.value)
 
     transform, _record = _weasy_runner_transform(monkeypatch, tmp_path, mode="flood")
-    monkeypatch.setattr(weasy_adapter, "_MAX_RUNNER_STDOUT_BYTES", 1024)
+    monkeypatch.setattr(weasy_runner_module, "_MAX_RUNNER_STDOUT_BYTES", 1024)
     with pytest.raises(AdapterExecutionError) as caught:
         run_adapter_transform(transform, package_document())
     assert "stdout" in str(caught.value)
@@ -1700,7 +1714,7 @@ def test_reportlab_runner_timeout_and_limit_map_without_fallback(monkeypatch, tm
     assert "timeout" in str(caught.value)
 
     transform, _record = _reportlab_runner_transform(monkeypatch, tmp_path, mode="flood")
-    monkeypatch.setattr(reportlab_adapter, "_MAX_RUNNER_STDOUT_BYTES", 1024)
+    monkeypatch.setattr(reportlab_runner_module, "_MAX_RUNNER_STDOUT_BYTES", 1024)
     with pytest.raises(AdapterExecutionError) as caught:
         run_adapter_transform(transform, ubl_pipeline_document(), bindings=bindings)
     assert "stdout" in str(caught.value)
@@ -1739,7 +1753,7 @@ def test_weasyprint_runner_serialization_failure_before_process(monkeypatch, tmp
 
     transform, record = _weasy_runner_transform(monkeypatch, tmp_path)
 
-    monkeypatch.setattr(weasy_adapter, "inspect_xhtml_package", serialization_failure)
+    monkeypatch.setattr(weasy_fetch_module, "inspect_xhtml_package", serialization_failure)
     with pytest.raises(AdapterExecutionError) as caught:
         run_adapter_transform(transform, package_document())
     assert caught.value.reason == "conversion"
@@ -1780,7 +1794,7 @@ def test_runner_request_encoding_failure_maps_to_adapter_error(
     def deny(stream, reply):
         raise ProtocolError("reply-too-large")
 
-    monkeypatch.setattr(adapter_module, "write_reply", deny)
+    monkeypatch.setattr(_concrete_runner(adapter_module), "write_reply", deny)
     if builder == "weasy":
         transform, _record = _weasy_runner_transform(monkeypatch, tmp_path)
         document, bindings = package_document(), {}
@@ -1887,7 +1901,7 @@ def _runner_providers(catalog, runner_python_executable):
 
 
 def test_real_reportlab_prepared_runner_route(catalog, assets, runner_python, monkeypatch):
-    monkeypatch.setattr(reportlab_adapter, "find_spec", lambda name: None)
+    monkeypatch.setattr(reportlab_adapter_module, "find_spec", lambda name: None)
     providers = _runner_providers(catalog, runner_python)
     pipeline = make_pipeline(catalog, assets.store, providers=providers)
     document = invoice_document(assets.sample_xml)
@@ -1911,7 +1925,7 @@ def test_real_reportlab_prepared_runner_route(catalog, assets, runner_python, mo
 
 
 def test_real_weasyprint_prepared_runner_route(catalog, assets, runner_python, monkeypatch):
-    monkeypatch.setattr(weasy_adapter, "find_spec", lambda name: None)
+    monkeypatch.setattr(weasy_adapter_module, "find_spec", lambda name: None)
     providers = _runner_providers(catalog, runner_python)
     pipeline = make_pipeline(catalog, assets.store, providers=providers)
     document = invoice_document(assets.sample_xml)
@@ -2727,7 +2741,7 @@ def test_cli_transform_serialization_failure_before_run(monkeypatch, tmp_path):
 
     calls, cli = _install_fake_cli(monkeypatch, tmp_path)
 
-    monkeypatch.setattr(weasy_adapter, "inspect_xhtml_package", serialization_failure)
+    monkeypatch.setattr(weasy_fetch_module, "inspect_xhtml_package", serialization_failure)
     transform = _direct_cli_transform(cli)
     with pytest.raises(AdapterExecutionError) as caught:
         run_adapter_transform(transform, package_document())

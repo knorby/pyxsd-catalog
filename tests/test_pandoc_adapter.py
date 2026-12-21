@@ -174,7 +174,8 @@ def test_probe_does_not_start_without_time_budget(pandoc_module, fake_pandoc):
 def test_probe_refuses_platform_without_bounded_process_support(
     pandoc_module, fake_pandoc, monkeypatch
 ):
-    monkeypatch.setattr(pandoc_module, "os", SimpleNamespace(name="nt"))
+    adapter = importlib.import_module("pyxsd_catalog.adapters.pandoc.adapter")
+    monkeypatch.setattr(adapter, "os", SimpleNamespace(name="nt"))
     provider = pandoc_module.provider()
     assert not provider.supports_transport("cli", None)
     probe = provider.probe(probe_context())
@@ -838,15 +839,14 @@ def test_xml_transform_maps_grammar_compile_failure(
     pandoc_module, fake_pandoc, xml_resources, monkeypatch
 ):
     cause = ValueError("invalid grammar")
+    adapter = importlib.import_module("pyxsd_catalog.adapters.pandoc.adapter")
     ast_module = importlib.import_module("pyxsd_catalog.pandoc.ast")
 
     def fail_from_bytes(cls, grammar):
         assert cls is pandoc_module.PandocXmlValidator
         raise ast_module.PandocAstError("grammar compile failed") from cause
 
-    monkeypatch.setattr(
-        pandoc_module.PandocXmlValidator, "from_bytes", classmethod(fail_from_bytes)
-    )
+    monkeypatch.setattr(adapter.PandocXmlValidator, "from_bytes", classmethod(fail_from_bytes))
     with pytest.raises(AdapterExecutionError, match="grammar compile failed") as caught:
         build(
             pandoc_module,
@@ -882,7 +882,8 @@ def test_xml_export_reports_serialization_failure(
     def fail_serialization(*args):
         raise XsltSerializationError("cannot serialize", code="SERE0008")
 
-    monkeypatch.setattr(pandoc_module, "encode_xdm", fail_serialization)
+    adapter_module = importlib.import_module("pyxsd_catalog.adapters.pandoc.adapter")
+    monkeypatch.setattr(adapter_module, "encode_xdm", fail_serialization)
     adapter = build(pandoc_module, XML_EXPORT, DOCX, exporting=True, resources=xml_resources)
     with pytest.raises(AdapterExecutionError, match="source: Pandoc could not encode the XML AST"):
         convert(adapter, xml_document())

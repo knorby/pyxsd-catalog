@@ -111,8 +111,14 @@ def adapters():
         modules_before_import=modules_before_import,
         html5lib=importlib.import_module("pyxsd_catalog.adapters.html5lib"),
         reportlab=importlib.import_module("pyxsd_catalog.adapters.xrechnung_reportlab"),
+        reportlab_adapter=importlib.import_module(
+            "pyxsd_catalog.adapters.xrechnung_reportlab.adapter"
+        ),
         weasyprint=importlib.import_module("pyxsd_catalog.adapters.weasyprint"),
+        weasyprint_adapter=importlib.import_module("pyxsd_catalog.adapters.weasyprint.adapter"),
+        weasyprint_fetch=importlib.import_module("pyxsd_catalog.adapters.weasyprint.fetch"),
         xhtml=importlib.import_module("pyxsd_catalog.adapters.xhtml"),
+        xhtml_composition=importlib.import_module("pyxsd_catalog.adapters.xhtml.composition"),
     )
 
 
@@ -356,12 +362,12 @@ def ubl_binding(value) -> BindingView:
 def test_provider_entry_points_resolve_through_the_registry(adapters, monkeypatch, catalog):
     html = FakeHTML()
     monkeypatch.setattr(
-        adapters.weasyprint, "import_module", lambda name: SimpleNamespace(HTML=html)
+        adapters.weasyprint_adapter, "import_module", lambda name: SimpleNamespace(HTML=html)
     )
-    monkeypatch.setattr(adapters.weasyprint, "version", lambda name: "62.0")
+    monkeypatch.setattr(adapters.weasyprint_adapter, "version", lambda name: "62.0")
     renderer, _state = fake_reportlab(adapters)
-    monkeypatch.setattr(adapters.reportlab, "_load_reportlab", lambda: renderer)
-    monkeypatch.setattr(adapters.reportlab, "version", lambda name: "4.2.0")
+    monkeypatch.setattr(adapters.reportlab_adapter, "_load_reportlab", lambda: renderer)
+    monkeypatch.setattr(adapters.reportlab_adapter, "version", lambda name: "4.2.0")
 
     capabilities = {
         "html5lib": ("adapter-1", "parse.html5.xdm"),
@@ -582,7 +588,7 @@ def test_composition_serialization_failure_is_an_adapter_error(adapters, monkeyp
     def fail(sequence, parameters):
         raise RuntimeError("cannot serialize")
 
-    monkeypatch.setattr(adapters.xhtml, "encode_xdm", fail)
+    monkeypatch.setattr(adapters.xhtml_composition, "encode_xdm", fail)
     transform = adapters.xhtml.provider().transform(
         record_stub("catalog:pyxsd.official/provider/xhtml-resources@formula-1"),
         resources={"stylesheet": stylesheet_resource()},
@@ -871,7 +877,7 @@ def test_general_composition_package_errors_map_to_adapter_error(
     def fail(*args, **kwargs):
         raise XhtmlPackageError("composition failed") from cause
 
-    monkeypatch.setattr(adapters.xhtml, "compose_xhtml", fail)
+    monkeypatch.setattr(adapters.xhtml_composition, "compose_xhtml", fail)
     transform = adapters.xhtml.provider().transform(
         record_stub(
             "catalog:pyxsd.official/provider/xhtml-resources@formula-1",
@@ -941,7 +947,7 @@ def test_weasyprint_unavailable_probe_and_transform(adapters, monkeypatch, error
             raise error
         return SimpleNamespace()
 
-    monkeypatch.setattr(adapters.weasyprint, "import_module", load)
+    monkeypatch.setattr(adapters.weasyprint_adapter, "import_module", load)
     provider = adapters.weasyprint.provider()
     probe = provider.probe(provider_context(WEASY_ID))
     assert not probe.available
@@ -975,9 +981,9 @@ def test_weasyprint_available_probe_reads_the_distribution_version(adapters, mon
         return version
 
     monkeypatch.setattr(
-        adapters.weasyprint, "import_module", lambda name: SimpleNamespace(HTML=FakeHTML())
+        adapters.weasyprint_adapter, "import_module", lambda name: SimpleNamespace(HTML=FakeHTML())
     )
-    monkeypatch.setattr(adapters.weasyprint, "version", fake_version)
+    monkeypatch.setattr(adapters.weasyprint_adapter, "version", fake_version)
     probe = adapters.weasyprint.provider().probe(provider_context(WEASY_ID))
     assert probe.available
     assert probe.capabilities == {"render.xhtml.pdf"}
@@ -999,7 +1005,7 @@ def test_weasyprint_renderer_loading_response_types(adapters, monkeypatch):
         pass
 
     modern = SimpleNamespace(HTML=HTML, urls=SimpleNamespace(URLFetcherResponse=URLFetcherResponse))
-    monkeypatch.setattr(adapters.weasyprint, "import_module", lambda name: modern)
+    monkeypatch.setattr(adapters.weasyprint_adapter, "import_module", lambda name: modern)
     html, response_factory = adapters.weasyprint._load_renderer()
     assert html is HTML
     assert response_factory is not None
@@ -1013,13 +1019,13 @@ def test_weasyprint_renderer_loading_response_types(adapters, monkeypatch):
     assert response.headers == {"Content-Type": "text/css"}
 
     legacy = SimpleNamespace(HTML=HTML)
-    monkeypatch.setattr(adapters.weasyprint, "import_module", lambda name: legacy)
+    monkeypatch.setattr(adapters.weasyprint_adapter, "import_module", lambda name: legacy)
     html, response_factory = adapters.weasyprint._load_renderer()
     assert html is HTML
     assert response_factory is None
 
     empty_urls = SimpleNamespace(HTML=HTML, urls=SimpleNamespace())
-    monkeypatch.setattr(adapters.weasyprint, "import_module", lambda name: empty_urls)
+    monkeypatch.setattr(adapters.weasyprint_adapter, "import_module", lambda name: empty_urls)
     _html, response_factory = adapters.weasyprint._load_renderer()
     assert response_factory is None
 
@@ -1136,7 +1142,7 @@ def test_weasyprint_inspection_failures_map_to_adapter_errors(adapters, monkeypa
     def fail(document):
         raise XhtmlPackageError("not a package") from cause
 
-    monkeypatch.setattr(adapters.weasyprint, "inspect_xhtml_package", fail)
+    monkeypatch.setattr(adapters.weasyprint_fetch, "inspect_xhtml_package", fail)
     html = FakeHTML()
     transform = adapters.weasyprint.WeasyPrintTransform(
         html_factory=html, fetcher=adapters.weasyprint.PolicyUrlFetcher()
@@ -1159,7 +1165,7 @@ def test_weasyprint_inspection_failures_map_to_adapter_errors(adapters, monkeypa
 def test_weasyprint_rejects_a_non_pdf_target(adapters, monkeypatch, format_):
     html = FakeHTML()
     monkeypatch.setattr(
-        adapters.weasyprint, "import_module", lambda name: SimpleNamespace(HTML=html)
+        adapters.weasyprint_adapter, "import_module", lambda name: SimpleNamespace(HTML=html)
     )
     with pytest.raises(AdapterExecutionError, match="PDF output format"):
         adapters.weasyprint.provider().transform(
@@ -1173,7 +1179,7 @@ def test_weasyprint_rejects_a_non_pdf_target(adapters, monkeypatch, format_):
 def test_weasyprint_provider_honours_a_custom_pdf_target(adapters, monkeypatch):
     html = FakeHTML()
     monkeypatch.setattr(
-        adapters.weasyprint, "import_module", lambda name: SimpleNamespace(HTML=html)
+        adapters.weasyprint_adapter, "import_module", lambda name: SimpleNamespace(HTML=html)
     )
     target = FormatRef(
         "application/pdf",
@@ -1225,7 +1231,7 @@ def test_weasyprint_modern_response_factory_is_used(adapters):
     [("in-process", True), ("cli", False), ("runner", False), ("http", False)],
 )
 def test_weasyprint_supports_transport_matrix(adapters, monkeypatch, transport, supported):
-    monkeypatch.setattr(adapters.weasyprint, "find_spec", lambda name: object())
+    monkeypatch.setattr(adapters.weasyprint_adapter, "find_spec", lambda name: object())
     provider = adapters.weasyprint.provider()
     assert provider.supports_transport(transport, None) is supported
     assert provider.supports_transport(transport, object()) is supported
@@ -1245,16 +1251,16 @@ def test_weasyprint_renderer_disappearing_after_probe(adapters, monkeypatch, cat
         capability="render.xhtml.pdf",
     )
     monkeypatch.setattr(
-        adapters.weasyprint, "import_module", lambda name: SimpleNamespace(HTML=FakeHTML())
+        adapters.weasyprint_adapter, "import_module", lambda name: SimpleNamespace(HTML=FakeHTML())
     )
-    monkeypatch.setattr(adapters.weasyprint, "version", lambda name: "62.0")
+    monkeypatch.setattr(adapters.weasyprint_adapter, "version", lambda name: "62.0")
     assert registry.probe(record.provider).available
     error = OSError("native library removed")
 
     def load(name):
         raise error
 
-    monkeypatch.setattr(adapters.weasyprint, "import_module", load)
+    monkeypatch.setattr(adapters.weasyprint_adapter, "import_module", load)
     with pytest.raises(CapabilityUnavailable) as caught:
         run_transform(ProviderTransform(registry, record), xhtml_document())
     assert caught.value.__cause__ is error
@@ -1619,7 +1625,7 @@ def test_weasyprint_rendering_a_composed_package_uses_its_bag(adapters, monkeypa
     html = FakeHTML()
     html.fetch_urls = ("styles/invoice.css",)
     monkeypatch.setattr(
-        adapters.weasyprint, "import_module", lambda name: SimpleNamespace(HTML=html)
+        adapters.weasyprint_adapter, "import_module", lambda name: SimpleNamespace(HTML=html)
     )
     transform = adapters.weasyprint.provider().transform(
         record_stub(WEASY_ID),
@@ -1892,7 +1898,7 @@ REPORTLAB_ID = "catalog:pyxsd.official/provider/xrechnung-reportlab@adapter-1"
 def reportlab_transform(adapters, monkeypatch, *, renderer=None, context=None):
     if renderer is None:
         renderer, _state = fake_reportlab(adapters)
-    monkeypatch.setattr(adapters.reportlab, "_load_reportlab", lambda: renderer)
+    monkeypatch.setattr(adapters.reportlab_adapter, "_load_reportlab", lambda: renderer)
     return adapters.reportlab.provider().transform(
         record_stub(REPORTLAB_ID),
         resources={},
@@ -1902,13 +1908,13 @@ def reportlab_transform(adapters, monkeypatch, *, renderer=None, context=None):
 
 def test_reportlab_available_probe_uses_the_installed_version(adapters, monkeypatch):
     renderer, _state = fake_reportlab(adapters)
-    monkeypatch.setattr(adapters.reportlab, "_load_reportlab", lambda: renderer)
+    monkeypatch.setattr(adapters.reportlab_adapter, "_load_reportlab", lambda: renderer)
 
     def fake_version(name):
         assert name == "reportlab"
         return "4.2.5"
 
-    monkeypatch.setattr(adapters.reportlab, "version", fake_version)
+    monkeypatch.setattr(adapters.reportlab_adapter, "version", fake_version)
     probe = adapters.reportlab.provider().probe(provider_context(REPORTLAB_ID))
     assert probe.available
     assert probe.capabilities == {"render.xrechnung.pdf"}
@@ -1919,12 +1925,12 @@ def test_reportlab_available_probe_uses_the_installed_version(adapters, monkeypa
 
 def test_reportlab_probe_without_distribution_metadata(adapters, monkeypatch):
     renderer, _state = fake_reportlab(adapters)
-    monkeypatch.setattr(adapters.reportlab, "_load_reportlab", lambda: renderer)
+    monkeypatch.setattr(adapters.reportlab_adapter, "_load_reportlab", lambda: renderer)
 
     def missing_version(name):
         raise PackageNotFoundError(name)
 
-    monkeypatch.setattr(adapters.reportlab, "version", missing_version)
+    monkeypatch.setattr(adapters.reportlab_adapter, "version", missing_version)
     probe = adapters.reportlab.provider().probe(provider_context(REPORTLAB_ID))
     assert probe.available
     assert probe.observed_version is None
@@ -1938,7 +1944,7 @@ def test_reportlab_unavailable_probe_names_the_extra(adapters, monkeypatch, erro
     def load():
         raise error
 
-    monkeypatch.setattr(adapters.reportlab, "_load_reportlab", load)
+    monkeypatch.setattr(adapters.reportlab_adapter, "_load_reportlab", load)
     provider = adapters.reportlab.provider()
     probe = provider.probe(provider_context(REPORTLAB_ID))
     assert not probe.available
@@ -1999,7 +2005,7 @@ def test_reportlab_loader_imports_the_real_submodules(adapters, monkeypatch):
     [("in-process", True), ("cli", False), ("runner", False), ("http", False)],
 )
 def test_reportlab_supports_transport_matrix(adapters, monkeypatch, transport, supported):
-    monkeypatch.setattr(adapters.reportlab, "find_spec", lambda name: object())
+    monkeypatch.setattr(adapters.reportlab_adapter, "find_spec", lambda name: object())
     provider = adapters.reportlab.provider()
     assert provider.supports_transport(transport, None) is supported
     assert provider.supports_transport(transport, object()) is supported
@@ -2142,7 +2148,7 @@ def test_reportlab_render_failure_is_an_adapter_error(adapters, monkeypatch):
 )
 def test_reportlab_rejects_a_non_pdf_target(adapters, monkeypatch, format_):
     renderer, _state = fake_reportlab(adapters)
-    monkeypatch.setattr(adapters.reportlab, "_load_reportlab", lambda: renderer)
+    monkeypatch.setattr(adapters.reportlab_adapter, "_load_reportlab", lambda: renderer)
     with pytest.raises(AdapterExecutionError, match="PDF output format"):
         adapters.reportlab.provider().transform(
             record_stub(REPORTLAB_ID),

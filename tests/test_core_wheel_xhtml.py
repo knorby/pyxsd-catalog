@@ -18,8 +18,13 @@ from pypdf import PdfReader
 CATALOG_ROOT = Path(__file__).resolve().parents[1]
 # Scope: production Python files changed by the XHTML publication plan.
 PUBLICATION_MODULES = (
-    "adapters/xhtml.py",
-    "adapters/weasyprint.py",
+    "adapters/xhtml/__init__.py",
+    "adapters/xhtml/adapter.py",
+    "adapters/xhtml/composition.py",
+    "adapters/weasyprint/__init__.py",
+    "adapters/weasyprint/adapter.py",
+    "adapters/weasyprint/fetch.py",
+    "adapters/weasyprint/runner.py",
     "adapters/_cli.py",
     "adapters/_cli_hook.py",
     "adapters/_pdf.py",

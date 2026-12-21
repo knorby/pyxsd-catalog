@@ -35,6 +35,9 @@ from pypdf import PdfReader
 
 import pyxsd_catalog.adapters._cli as cli_adapter
 import pyxsd_catalog.adapters.weasyprint as weasy_adapter
+import pyxsd_catalog.adapters.weasyprint.adapter as weasy_adapter_module
+import pyxsd_catalog.adapters.weasyprint.fetch as weasy_fetch_module
+import pyxsd_catalog.adapters.weasyprint.runner as weasy_runner_module
 from pyxsd.catalog import (
     Catalog,
     CatalogId,
@@ -306,7 +309,9 @@ def install_fake_renderer(monkeypatch) -> None:
     FakeHTML.extra_urls = ()
     FakeHTML.stylesheet_href = ARTICLE_STYLESHEET
     FakeHTML.figure_href = ARTICLE_FIGURE
-    monkeypatch.setattr(weasy_adapter, "import_module", lambda name: SimpleNamespace(HTML=FakeHTML))
+    monkeypatch.setattr(
+        weasy_adapter_module, "import_module", lambda name: SimpleNamespace(HTML=FakeHTML)
+    )
 
 
 FAKE_RUNNER = """
@@ -453,7 +458,7 @@ def build_transport(name: str, monkeypatch, tmp_path: Path, *, budgets=None, mod
         return transform, FakeHTML.instances
     if name == "runner":
         root = write_fake_runner_root(tmp_path, mode=mode)
-        monkeypatch.setattr(weasy_adapter, "_runner_package_root", lambda: root)
+        monkeypatch.setattr(weasy_runner_module, "_runner_package_root", lambda: root)
         transform = weasy_adapter.WeasyPrintProvider().transform(
             provider_record(),
             resources={},
@@ -501,9 +506,9 @@ def test_in_process_consumes_the_inspected_package(monkeypatch):
     package = article_package()
     inspection = inspect_xhtml_package(package)
     seen = []
-    real = weasy_adapter.inspect_xhtml_package
+    real = weasy_fetch_module.inspect_xhtml_package
     monkeypatch.setattr(
-        weasy_adapter,
+        weasy_fetch_module,
         "inspect_xhtml_package",
         lambda document: (seen.append(document), real(document))[1],
     )
@@ -1054,9 +1059,9 @@ def test_cli_fails_closed_when_the_primary_collides_with_a_resource(monkeypatch,
 def test_each_transport_inspects_the_package_once(monkeypatch, tmp_path, transport):
     package = article_package()
     seen = []
-    real = weasy_adapter.inspect_xhtml_package
+    real = weasy_fetch_module.inspect_xhtml_package
     monkeypatch.setattr(
-        weasy_adapter,
+        weasy_fetch_module,
         "inspect_xhtml_package",
         lambda document: (seen.append(document), real(document))[1],
     )
@@ -1223,8 +1228,8 @@ def test_no_transport_falls_back_after_a_conversion_failure(monkeypatch, tmp_pat
     # Each transport has one entry point that starts it. The two the failing
     # transport does not own are replaced by spies that fail the test.
     entry_points = {
-        "in-process": (weasy_adapter, "_load_renderer"),
-        "runner": (weasy_adapter, "_convert_with_runner"),
+        "in-process": (weasy_adapter_module, "_load_renderer"),
+        "runner": (weasy_runner_module, "_convert_with_runner"),
         "cli": (cli_adapter, "run_cli_conversion"),
     }
     foreign = []
