@@ -21,6 +21,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from base64 import b64decode
 from dataclasses import dataclass, replace
 from io import BytesIO
@@ -152,11 +153,22 @@ RESOURCE_FIELDS = (
 STANDARD_SETTING = {"stylesheet": "resource/ingredient-xhtml-xsl@1"}
 EDITORIAL_SETTING = {"stylesheet": "resource/ingredient-editorial-xhtml-xsl@1"}
 LOCAL_SETTING = {"stylesheet": "resource/ingredient-xhtml-local-xsl@1"}
-AUTHORED_SETUP = "Install Pandoc 3.8 or later with the xml reader and writer."
-MISSING_PANDOC = (
-    f'{REQUIREMENT}: pandoc was not found. {AUTHORED_SETUP} pip install "pandoc" '
-    "Download from https://pandoc.org/installing.html"
+AUTHORED_SETUP = (
+    "Install Pandoc 3.8 or later as a system executable with the xml reader and writer."
 )
+
+
+def _pandoc_channel_commands() -> list[str]:
+    manual = "Download from https://pandoc.org/installing.html"
+    if sys.platform == "darwin":
+        return ["brew install pandoc", manual]
+    if sys.platform.startswith("linux"):
+        return ["apt-get install pandoc", manual]
+    return [manual]
+
+
+PANDOC_ADVICE = " ".join([AUTHORED_SETUP, *_pandoc_channel_commands()])
+MISSING_PANDOC = f"{REQUIREMENT}: pandoc was not found. {PANDOC_ADVICE}"
 # What the nested official steps hand their provider: the transform, its
 # transport, and the verified grammar the transforms name in their settings.
 NESTED_CALLS = [(step, "cli", GRAMMAR, GRAMMAR_SHA256) for step in NESTED_STEPS]
@@ -1630,9 +1642,9 @@ def test_cli_missing_pandoc_inspects_and_blocks_with_authored_remediation(
     )
     assert [item["command"] for item in candidate["instructions"]] == [
         AUTHORED_SETUP,
-        'pip install "pandoc"',
-        "Download from https://pandoc.org/installing.html",
+        *_pandoc_channel_commands(),
     ]
+    assert all('pip install "pandoc"' not in item["command"] for item in candidate["instructions"])
     assert sorted(
         (item["implementation_id"], item["transport"], item["state"]) for item in report["modes"]
     ) == sorted([(STANDARD, "in-process", "blocked"), (NESTED, "cli", "blocked")])
@@ -1973,10 +1985,8 @@ def test_mcp_inspects_clean_and_runs_the_selected_chain_through_trusted_executio
             ]
             summaries = [item["summary"] for item in editorial["remediation"]]
             assert any("requires trusted-local execution" in text for text in summaries)
-            assert any(
-                f"{REQUIREMENT}: requires trusted-local execution. {AUTHORED_SETUP}" in text
-                for text in summaries
-            )
+            assert f"{REQUIREMENT}: requires trusted-local execution. {PANDOC_ADVICE}" in summaries
+            assert all('pip install "pandoc"' not in text for text in summaries)
             assert not point.load.called and trusted.calls == []
             # The selected implementation is one explicit route.
             result, listed = await call(
@@ -2034,6 +2044,47 @@ def test_mcp_inspects_clean_and_runs_the_selected_chain_through_trusted_executio
                 {**request, "action": "verify", "lock_json": created["data"]["lock_json"]},
             )
             assert not result.is_error and verified["data"]["changes"] == []
+
+    anyio.run(scenario)
+
+
+def test_mcp_missing_pandoc_reports_executable_channels_without_pip(tmp_path, monkeypatch):
+    pytest.importorskip("mcp")
+    import anyio
+
+    from mcp_fixtures import call, connected, create_workspace, upload_files
+
+    fake_executable(monkeypatch, found=False)
+    pandoc = FakePandoc()
+    installed(monkeypatch, pandoc)
+
+    async def scenario():
+        async with connected(tmp_path, execution_backend="trusted-local") as (client, services):
+            seed_pandoc_component(
+                Catalog.discover(),
+                VerifiedResourceStore(ResourceCache(services.pipeline.cache_root)),
+            )
+            workspace = await create_workspace(client)
+            await upload_files(client, workspace, project_files())
+            request = {
+                "workspace_id": workspace,
+                "catalog_manifests": [{"path": "catalog.toml"}],
+                "source_format": INGREDIENT,
+                "target_format": DOCX,
+                "document": {"path": "ingredient.xml"},
+                "formula": FORMULA,
+                "implementation": STANDARD,
+            }
+            result, listed = await call(client, "pyxsd_pipeline_routes", request)
+            assert not result.is_error, listed
+            (blocked,) = listed["data"]["routes"]["blocked"]
+            summaries = [item["summary"] for item in blocked["remediation"]]
+            guidance = "\n".join(summaries)
+            assert AUTHORED_SETUP in guidance
+            for command in _pandoc_channel_commands():
+                assert command in guidance
+            assert 'pip install "pandoc"' not in guidance
+            assert pandoc.calls == []
 
     anyio.run(scenario)
 
@@ -2142,9 +2193,12 @@ def test_mcp_override_is_per_call_and_leaves_a_second_project_unchanged(tmp_path
                 None,
             )
             assert any(
-                f"{REQUIREMENT}: requires trusted-local execution. {AUTHORED_SETUP}"
-                in item["summary"]
+                f"{REQUIREMENT}: requires trusted-local execution. {PANDOC_ADVICE}"
+                == item["summary"]
                 for item in candidate["remediation"]
+            )
+            assert all(
+                'pip install "pandoc"' not in item["summary"] for item in candidate["remediation"]
             )
             result, ran = await call(
                 client,

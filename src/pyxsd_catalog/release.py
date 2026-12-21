@@ -40,7 +40,7 @@ __all__ = [
     "wheel_asset_name",
 ]
 
-RELEASE_SCHEMA_VERSION = 1
+RELEASE_SCHEMA_VERSION = 2
 DISTRIBUTION = "pyxsd-catalog"
 SUPPORTED_CORE_RANGE = ">=1.6.0,<1.7"
 MANIFEST_VERSIONS = (1, 2)
@@ -405,6 +405,10 @@ def _validate_bundle_asset(
     for record_id in records:
         if record_id not in catalog_records:
             _fail(f"bundle {implementation} record {record_id} is not in catalog_records")
+    if formula not in records:
+        _fail(f"bundle {implementation} records omit its formula {formula!r}")
+    if implementation not in records:
+        _fail(f"bundle {implementation} records omit its selected implementation")
     resource_ids = _validate_bundle_resources(item["resources"], implementation, catalog_resources)
     _validate_bundle_licenses(item["licenses"], implementation, resource_ids)
     _validate_bundle_member(item["notice"], "NOTICE", f"bundle {implementation} NOTICE")

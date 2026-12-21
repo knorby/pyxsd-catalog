@@ -333,6 +333,25 @@ def test_invalid_invoice_blocks_both_sinks(request, fixture_name):
     assert result.final_document.format.representation == "xdm-document"
 
 
+def test_invoice_asset_loading_never_acquires_pandoc_component(
+    catalog, assets, tmp_path, monkeypatch
+):
+    import pandoc_fixtures
+    from conftest import load_invoice_assets
+
+    pandoc_id = f"{NS}/resource/pandoc-xml-validation-rnc@2"
+    assert not assets.store.contains(catalog.get(pandoc_id))
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Pandoc component acquisition invoked for invoice assets")
+
+    monkeypatch.setattr(pandoc_fixtures, "seed_pandoc_component", forbidden)
+    monkeypatch.setattr(pandoc_fixtures, "local_component_archive", forbidden)
+    fresh = load_invoice_assets(catalog, tmp_path / "fresh-invoice-cache", contents=assets.contents)
+    assert fresh.sample_xml == assets.sample_xml
+    assert not fresh.store.contains(catalog.get(pandoc_id))
+
+
 # ---------------------------------------------------------------------------
 # 3. Direct ReportLab route
 # ---------------------------------------------------------------------------

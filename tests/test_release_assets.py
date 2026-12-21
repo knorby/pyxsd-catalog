@@ -116,11 +116,11 @@ def builder():
 
 
 @pytest.fixture(scope="session")
-def release_assets(builder, assets, tmp_path_factory):
+def release_assets(builder, pandoc_assets, tmp_path_factory):
     directory = tmp_path_factory.mktemp("catalog-release-assets")
     document = builder.build_release_assets(
         directory,
-        cache_root=assets.root,
+        cache_root=pandoc_assets.root,
         root=ROOT,
         allow_network=False,
     )
@@ -169,7 +169,7 @@ def _create_synthetic_release(directory: Path) -> tuple[Path, dict]:
         "size": len(bundle_bytes),
         "namespace": "demo",
         "manifest_revision": "2026-12-13",
-        "records": [SYNTH_RESOURCE],
+        "records": sorted([SYNTH_FORMULA, SYNTH_IMPLEMENTATION, SYNTH_RESOURCE]),
         "resources": [resource],
         "licenses": [
             {
@@ -681,11 +681,13 @@ def test_cli_does_not_publish_failed_wheel(
 # installed-snapshot assets
 
 
-def test_build_is_deterministic_and_matches_metadata(builder, release_assets, assets, tmp_path):
+def test_build_is_deterministic_and_matches_metadata(
+    builder, release_assets, pandoc_assets, tmp_path
+):
     second = tmp_path / "repeat"
     document = builder.build_release_assets(
         second,
-        cache_root=assets.root,
+        cache_root=pandoc_assets.root,
         root=ROOT,
         allow_network=False,
     )
@@ -710,7 +712,7 @@ def test_build_is_deterministic_and_matches_metadata(builder, release_assets, as
 
 
 def test_build_sorts_selected_bundle_entries_globally(
-    builder, release_assets, assets, tmp_path, monkeypatch
+    builder, release_assets, pandoc_assets, tmp_path, monkeypatch
 ):
     selected = builder._selected_bundles
 
@@ -727,7 +729,7 @@ def test_build_sorts_selected_bundle_entries_globally(
     directory = tmp_path / "reordered"
     document = builder.build_release_assets(
         directory,
-        cache_root=assets.root,
+        cache_root=pandoc_assets.root,
         root=ROOT,
         allow_network=False,
     )
@@ -738,7 +740,7 @@ def test_build_sorts_selected_bundle_entries_globally(
     ).read_bytes()
 
 
-def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets, assets):
+def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets):
     document = release_assets.document
     directory = release_assets.directory
     catalog = Catalog.discover()
@@ -748,7 +750,7 @@ def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets,
         for record_id, record in catalog.records.items()
         if record_id.kind.value == "resource"
     )
-    assert document["schema_version"] == release.RELEASE_SCHEMA_VERSION
+    assert document["schema_version"] == release.RELEASE_SCHEMA_VERSION == 2
     assert document["catalog"] == {
         "name": "pyxsd-catalog",
         "version": "0.1.0",
@@ -806,6 +808,8 @@ def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets,
         assert entry["sha256"] == _hash_bytes(path.read_bytes())
         assert entry["size"] == path.stat().st_size
         assert entry["records"] == sorted(entry["records"])
+        assert entry["formula"] in entry["records"]
+        assert entry["implementation"] in entry["records"]
         assert [item["resource_id"] for item in entry["resources"]] == sorted(
             item["resource_id"] for item in entry["resources"]
         )
@@ -915,7 +919,9 @@ def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets,
         assert sorted(lock_document["resources"]) == [
             item["resource_id"] for item in entry["resources"]
         ]
-        assert sorted(lock_document["records"]) == sorted(entry["records"])
+        assert sorted(
+            {lock_document["formula"], lock_document["implementation"], *lock_document["records"]}
+        ) == sorted(entry["records"])
     assert resolved.provenance.distribution_version == "0.1.0"
 
 
@@ -946,7 +952,13 @@ def test_selected_implementation_bundles_match_locks_and_exclude_alternatives(
     assert sorted(reportlab_locked["resources"]) == sorted(
         item["resource_id"] for item in reportlab_entry["resources"]
     )
-    assert sorted(reportlab_locked["records"]) == sorted(reportlab_entry["records"])
+    assert sorted(
+        {
+            reportlab_locked["formula"],
+            reportlab_locked["implementation"],
+            *reportlab_locked["records"],
+        }
+    ) == sorted(reportlab_entry["records"])
 
     excluded_members = {
         f"objects/{catalog.get(resource_id).sha256}" for resource_id in INVOICE_XHTML_ONLY_RESOURCES
@@ -978,7 +990,9 @@ def test_selected_implementation_bundles_match_locks_and_exclude_alternatives(
         assert sorted(locked["resources"]) == sorted(
             item["resource_id"] for item in entry["resources"]
         )
-        assert sorted(locked["records"]) == sorted(entry["records"])
+        assert sorted({locked["formula"], locked["implementation"], *locked["records"]}) == sorted(
+            entry["records"]
+        )
         members = set(_bundle_members(directory / entry["name"]))
         assert excluded_members <= members
         assert members == {
@@ -1210,7 +1224,7 @@ SYNTH_INVALID = [
     ("missing-key", _delete(["origin"]), None, "keys"),
     ("extra-key", _set(["surprise"], 1), None, "keys"),
     ("schema-bool", _set(["schema_version"], True), None, "schema version"),
-    ("schema-two", _set(["schema_version"], 2), None, "schema version"),
+    ("schema-three", _set(["schema_version"], 3), None, "schema version"),
     ("catalog-type", _set(["catalog"], []), None, "catalog"),
     ("catalog-key", _set(["catalog", "extra"], 1), None, "keys"),
     ("catalog-name", _set(["catalog", "name"], "other"), None, "catalog name"),
@@ -1366,6 +1380,24 @@ SYNTH_INVALID = [
         ),
         None,
         "records",
+    ),
+    (
+        "bundle-records-omit-formula",
+        _set(
+            ["assets", "bundles", SYNTH_IMPLEMENTATION, "records"],
+            sorted([SYNTH_IMPLEMENTATION, SYNTH_RESOURCE]),
+        ),
+        None,
+        "omit its formula",
+    ),
+    (
+        "bundle-records-omit-implementation",
+        _set(
+            ["assets", "bundles", SYNTH_IMPLEMENTATION, "records"],
+            sorted([SYNTH_FORMULA, SYNTH_RESOURCE]),
+        ),
+        None,
+        "omit its selected implementation",
     ),
     (
         "bundle-resources-type",
@@ -1570,6 +1602,16 @@ def test_release_index_rejects_malformed_metadata(
     mutator(document)
     with pytest.raises(ReleaseMetadataError, match=message):
         release.validate_release_index(document)
+
+
+def test_rich_release_schema_is_version_two_and_core_projection_stays_version_one(
+    synthetic_release,
+):
+    assert release.RELEASE_SCHEMA_VERSION == 2
+    _directory, document = synthetic_release
+    assert document["schema_version"] == 2
+    core = release.core_release_index(document)
+    assert core["version"] == 1
 
 
 def test_load_release_document_is_strict_json(synthetic_release):

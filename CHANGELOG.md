@@ -23,10 +23,10 @@
   components.
 - Emit selected-implementation release bundles with matching selected locks
   and deterministic implementation names: ReportLab and XHTML/WeasyPrint
-  invoice selections carry only their own resources. Rich
-  `release-index.json` entries are keyed by selected implementation ID, the
-  standalone strict version-1 `release.json` projection names only each
-  formula's default selection, and the Python and TOML-only wheel does not
-  embed `release.json`. Component notices and license files stay with their
-  offline bundles, and alternative selections are installed manually from the
-  rich index.
+  invoice selections carry only their own resources. The rich
+  `release-index.json` schema version 2 entries are keyed by selected
+  implementation ID, the standalone strict version-1 `release.json` projection
+  names only each formula's default selection, and the Python and TOML-only
+  wheel does not embed `release.json`. Component notices and license files stay
+  with their offline bundles, and alternative selections are installed manually
+  from the rich index.

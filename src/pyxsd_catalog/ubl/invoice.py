@@ -49,6 +49,28 @@ def _export(document: Document) -> dict[str, object]:
     return document.to_dict(typed=False)
 
 
+def _parties_from_root(root: Mapping[str, object]) -> Mapping[str, Mapping[str, object]]:
+    return {
+        "supplier": _mapping(root.get(_key(CAC, "AccountingSupplierParty"))),
+        "customer": _mapping(root.get(_key(CAC, "AccountingCustomerParty"))),
+    }
+
+
+def _monetary_total_from_root(root: Mapping[str, object]) -> Mapping[str, object]:
+    return _mapping(root.get(_key(CAC, "LegalMonetaryTotal")))
+
+
+def _tax_subtotals_from_root(root: Mapping[str, object]) -> tuple[Mapping[str, object], ...]:
+    entries: list[dict[str, object]] = []
+    for total in _elements(root, _key(CAC, "TaxTotal")):
+        entries.extend(_elements(total, _key(CAC, "TaxSubtotal")))
+    return tuple(entries)
+
+
+def _lines_from_root(root: Mapping[str, object]) -> tuple[Mapping[str, object], ...]:
+    return tuple(_elements(root, _key(CAC, "InvoiceLine")))
+
+
 def invoice_parties(document: Document) -> Mapping[str, Mapping[str, object]]:
     """Return the raw supplier and customer accounting subtrees.
 
@@ -59,11 +81,7 @@ def invoice_parties(document: Document) -> Mapping[str, Mapping[str, object]]:
     their document order and repetition; no display name, fallback name, or
     flattened address is derived.
     """
-    root = _export(document)
-    return {
-        "supplier": _mapping(root.get(_key(CAC, "AccountingSupplierParty"))),
-        "customer": _mapping(root.get(_key(CAC, "AccountingCustomerParty"))),
-    }
+    return _parties_from_root(_export(document))
 
 
 def monetary_total(document: Document) -> Mapping[str, object]:
@@ -73,8 +91,7 @@ def monetary_total(document: Document) -> Mapping[str, object]:
     not rounded, reformatted, or converted to a number). The mapping is empty
     when the element is absent.
     """
-    root = _export(document)
-    return _mapping(root.get(_key(CAC, "LegalMonetaryTotal")))
+    return _monetary_total_from_root(_export(document))
 
 
 def tax_subtotals(document: Document) -> tuple[Mapping[str, object], ...]:
@@ -86,11 +103,7 @@ def tax_subtotals(document: Document) -> tuple[Mapping[str, object], ...]:
     and repeated elements both produce a tuple. No flattened report fields are
     derived.
     """
-    root = _export(document)
-    entries: list[dict[str, object]] = []
-    for total in _elements(root, _key(CAC, "TaxTotal")):
-        entries.extend(_elements(total, _key(CAC, "TaxSubtotal")))
-    return tuple(entries)
+    return _tax_subtotals_from_root(_export(document))
 
 
 def invoice_lines(document: Document) -> tuple[Mapping[str, object], ...]:
@@ -102,5 +115,4 @@ def invoice_lines(document: Document) -> tuple[Mapping[str, object], ...]:
     first-value collapse is applied. A single line still returns a one-item
     tuple.
     """
-    root = _export(document)
-    return tuple(_elements(root, _key(CAC, "InvoiceLine")))
+    return _lines_from_root(_export(document))

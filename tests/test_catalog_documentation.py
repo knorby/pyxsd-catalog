@@ -1,5 +1,10 @@
 """Keep catalog-owned provider, resource, and recipe documentation accurate."""
 
+import os
+import re
+import shutil
+import subprocess
+import sys
 import tomllib
 from dataclasses import fields
 from importlib import import_module
@@ -9,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from pandoc_fixtures import local_component_archive
+from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
 from pyxsd_catalog.adapters.pandoc import PandocLimits
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -379,6 +386,9 @@ def test_release_docs_describe_selected_bundles_standalone_index_and_component_n
         assert phrase in docs, phrase
     for phrase in ("xrechnung-reportlab", "xrechnung-xhtml-weasyprint"):
         assert phrase in docs, phrase
+    for text in (docs, readme, changelog):
+        assert "schema version 2" in text
+        assert "version 1" in text or "version-1" in text
 
 
 def test_release_docs_do_not_claim_package_install_reads_the_standalone_index():
@@ -394,3 +404,106 @@ def test_release_docs_do_not_claim_package_install_reads_the_standalone_index():
     assert "`pyxsd catalog install` reads" not in readme
     assert "generic `catalog install` reads" not in docs
     assert "has no release index to install from" in docs
+
+
+def test_guidance_documents_process_cached_schema_concurrency():
+    from pyxsd_catalog import _schemas
+
+    texts = (
+        " ".join((_schemas.__doc__ or "").split()),
+        " ".join((_schemas.compile_resource.__doc__ or "").split()),
+        _guidance_text("docs/architecture.md"),
+        _guidance_text("README.md"),
+    )
+    for text in texts:
+        lowered = text.lower()
+        assert "must not be parsed concurrently" in lowered
+        assert "fresh=true" in lowered
+        assert "separate" in lowered
+
+
+def _private_section() -> str:
+    return README.split("### Local records plus installed records", 1)[1].split(
+        "### Replace one record", 1
+    )[0]
+
+
+def _private_example() -> str:
+    section = _private_section()
+    blocks = re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)
+    assert len(blocks) == 2
+    code = "\n".join(blocks)
+    assert "FetchMode.OFFLINE" in code
+    assert "store.put" in code
+    assert code.index("store.put") < code.index("pipeline.routes")
+    return code
+
+
+def test_private_documentation_provisions_grammar_before_offline_routes():
+    section = _private_section()
+    before_offline = section.split("```python", 2)[1]
+    assert "deliberately unpublished" in " ".join(before_offline.split())
+    assert "pandoc-xml-validation-rnc@2" in section
+    shell_blocks = [
+        block.replace("\\\n", " ").split()
+        for block in re.findall(r"```sh\n(.*?)```", section, flags=re.DOTALL)
+    ]
+    (cli,) = [command for command in shell_blocks if command[:3] == ["pyxsd", "pipeline", "routes"]]
+    assert cli[cli.index("--cache-root") + 1] == ".cache"
+    assert "--offline" in cli
+    assert "ROUTE_ID" not in section
+
+
+def _require_real_pandoc() -> None:
+    executable = shutil.which("pandoc")
+    reason = "Pandoc 3.8 or later with XML reader and writer is required"
+    if executable is None:
+        if os.environ.get("PYXSD_REQUIRE_PANDOC") == "1":
+            pytest.fail(reason)
+        pytest.skip(reason)
+    try:
+        version = subprocess.check_output([executable, "--version"], text=True, timeout=15)
+        inputs = subprocess.check_output(
+            [executable, "--list-input-formats"], text=True, timeout=15
+        ).split()
+        outputs = subprocess.check_output(
+            [executable, "--list-output-formats"], text=True, timeout=15
+        ).split()
+    except (OSError, subprocess.SubprocessError):
+        if os.environ.get("PYXSD_REQUIRE_PANDOC") == "1":
+            pytest.fail(reason)
+        pytest.skip(reason)
+    match = re.match(r"pandoc (\d+)\.(\d+)", version)
+    if match is None or tuple(int(part) for part in match.groups()) < (3, 8):
+        if os.environ.get("PYXSD_REQUIRE_PANDOC") == "1":
+            pytest.fail(reason)
+        pytest.skip(reason)
+    if "xml" not in inputs or "xml" not in outputs:
+        if os.environ.get("PYXSD_REQUIRE_PANDOC") == "1":
+            pytest.fail(reason)
+        pytest.skip(reason)
+
+
+def test_documented_private_offline_example_runs_from_a_fresh_cache(tmp_path):
+    _require_real_pandoc()
+    work = tmp_path / "private-example"
+    shutil.copytree(
+        ROOT / "tests" / "fixtures" / "private-ingredient",
+        work / "tests" / "fixtures" / "private-ingredient",
+    )
+    (work / "pandoc-xml-validation-rnc-2.zip").write_bytes(local_component_archive())
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHONHOME", None)
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", _private_example()],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert (work / "ingredient.docx").read_bytes().startswith(b"PK\x03\x04")
+    grammar = Catalog.discover().get("catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2")
+    assert VerifiedResourceStore(ResourceCache(work / ".cache")).contains(grammar)

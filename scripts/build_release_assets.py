@@ -268,7 +268,7 @@ def _build_bundle_asset(
         "size": len(raw),
         "namespace": index.namespace,
         "manifest_revision": index.manifest_revision,
-        "records": list(index.records),
+        "records": sorted({*index.records, formula, implementation}),
         "resources": resources,
         "licenses": licenses,
         "notice": {

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import ast
-import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -80,26 +80,6 @@ INVOICE_ASSETS = (
     f"{NS}/resource/kosit-xrechnung-sample@v2026-08-31",
 )
 ASSET_ORIGINS = ("https://release-assets.githubusercontent.com", "https://codeload.github.com")
-SEED_COMPONENTS_SCRIPT = """
-import json
-import sys
-from pathlib import Path
-
-from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
-from pyxsd.resource_policy import ResourceData
-
-catalog = Catalog.discover()
-store = VerifiedResourceStore(ResourceCache(Path("cache")))
-for resource_id, path in json.loads(sys.argv[1]).items():
-    record = catalog.get(resource_id)
-    assert record.path is None and record.url is not None
-    store.put(
-        record,
-        ResourceData(record.url, Path(path).read_bytes()),
-        provenance=record.provenance,
-    )
-"""
-
 INVOICE_SCRIPT = """
 import sys
 from base64 import b64decode
@@ -115,7 +95,7 @@ from pyxsd.remote import RemoteResourcePolicy
 
 ns = "catalog:pyxsd.official"
 catalog = Catalog.discover()
-store = VerifiedResourceStore(ResourceCache(Path("cache")), ResourceLimits(source_bytes=70000000))
+store = VerifiedResourceStore(ResourceCache(Path(".cache")), ResourceLimits(source_bytes=70000000))
 policy = CatalogResourcePolicy(
     catalog, RemoteResourcePolicy(allowed_origins=sys.argv[1:]),
     store=store, fetch_mode=FetchMode.OFFLINE,
@@ -244,6 +224,16 @@ def test_xhtml_publication_from_wheels(tmp_path: Path) -> None:
     publication = readme.split("## Publish an XHTML article", 1)[1]
     article = publication.split("```python\n", 1)[1].split("```", 1)[0]
     run(python, "-I", "-c", article)
+    shutil.copytree(CATALOG_ROOT / "components", tmp_path / "components")
+    invoice_docs = readme.split("## Run the XRechnung invoice formula", 1)[1].split(
+        "## HTML recovery", 1
+    )[0]
+    provisioning = next(
+        block
+        for block in re.findall(r"```python\n(.*?)```", invoice_docs, flags=re.DOTALL)
+        if "xrechnung-invoice-css@1" in block
+    )
+    run(python, "-I", "-c", provisioning)
     run(
         python,
         "-I",
@@ -253,7 +243,7 @@ def test_xhtml_publication_from_wheels(tmp_path: Path) -> None:
         "fetch",
         *INVOICE_ASSETS,
         "--cache-root",
-        "cache",
+        ".cache",
         "--allow-network",
         "--max-source-bytes",
         "70000000",
@@ -264,15 +254,6 @@ def test_xhtml_publication_from_wheels(tmp_path: Path) -> None:
         "--allow-origin",
         ASSET_ORIGINS[1],
     )
-    shutil.copytree(CATALOG_ROOT / "components", tmp_path / "components")
-    component_paths = {
-        f"{NS}/resource/citygml-oasis-catalog@1": "components/citygml/catalog.xml",
-        f"{NS}/resource/musicxml-oasis-catalog@1": "components/musicxml/catalog.xml",
-        f"{NS}/resource/ubl-invoice-xhtml-xsl@1": "components/xrechnung/invoice-xhtml.xsl",
-        f"{NS}/resource/ubl-oasis-catalog@1": "components/ubl/catalog.xml",
-        f"{NS}/resource/xrechnung-invoice-css@1": "components/xrechnung/invoice.css",
-    }
-    run(python, "-I", "-c", SEED_COMPONENTS_SCRIPT, json.dumps(component_paths))
     run(python, "-I", "-c", INVOICE_SCRIPT, *ASSET_ORIGINS)
 
     for name, expected_text in (

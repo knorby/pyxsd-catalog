@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from pyxsd import Document
 from pyxsd.validation import ValidationReport as DocumentReport
 from pyxsd_catalog.ubl import invoice_lines, invoice_parties, monetary_total, tax_subtotals
@@ -334,6 +336,65 @@ def test_invoice_facts_is_the_documented_summary_projection():
     assert facts["totals"]["payable"] == "336.9"
     assert facts["totals"]["payable"] != "336.90"
     json.dumps(facts)
+
+
+@pytest.mark.parametrize(
+    ("lexical", "expected"),
+    [("true", True), ("1", True), ("false", False), ("0", False)],
+)
+def test_invoice_facts_understands_all_xml_schema_boolean_charge_forms(lexical, expected):
+    root = {
+        key(CAC, "AllowanceCharge"): {
+            key(CBC, "ChargeIndicator"): lexical,
+            key(CBC, "Amount"): "1",
+            key(CBC, "AllowanceChargeReason"): "test",
+        }
+    }
+    facts = invoice_facts(bound_document(root))
+    assert facts["allowances"] == [{"charge": expected, "amount": "1", "reason": "test"}]
+
+
+def _counting_document(root: dict) -> tuple[Document, list[bool]]:
+    document = Document(None, None, None, DocumentReport())
+    calls: list[bool] = []
+
+    def to_dict(typed=False):
+        calls.append(typed)
+        return root
+
+    document.to_dict = to_dict
+    return document, calls
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [invoice_parties, monetary_total, tax_subtotals, invoice_lines],
+)
+def test_canonical_invoice_operations_export_the_document_once(operation):
+    document, calls = _counting_document(invoice_root())
+    operation(document)
+    assert calls == [False]
+
+
+def test_invoice_facts_reuses_one_document_export_for_all_views():
+    document, calls = _counting_document(invoice_root())
+    facts = invoice_facts(document)
+    assert set(facts) == {
+        "id",
+        "issue_date",
+        "due_date",
+        "type_code",
+        "currency",
+        "buyer_reference",
+        "notes",
+        "supplier",
+        "customer",
+        "totals",
+        "allowances",
+        "tax_subtotals",
+        "lines",
+    }
+    assert calls == [False]
 
 
 def test_adapter_aliases_point_at_projection_and_presentation_owners():

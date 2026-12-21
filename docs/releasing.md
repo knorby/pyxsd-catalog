@@ -25,11 +25,13 @@ the catalog behavior, but metadata validation intentionally rejects its
 whose installed metadata is inside the declared range; do not weaken the range
 or fake the version to make a dry run pass.
 
-The index also records the supported manifest grammar versions (`1` and `2`)
-and the declared provider protocol (`1`), along with the exact catalog record
-and resource identities, the wheel and bundle names, digests, sizes, NOTICE
-digests, and upstream license files. `release.py` owns and validates this rich
-metadata without requiring any new pyxsd API.
+The rich `release-index.json` uses schema version 2. The index also records the
+supported manifest grammar versions (`1` and `2`) and the declared provider
+protocol (`1`), along with the exact catalog record and resource identities, the
+wheel and bundle names, digests, sizes, NOTICE digests, and upstream license
+files. Its standalone strict `release.json` projection remains version 1 for
+pyxsd's existing core reader. `release.py` owns and validates this rich metadata
+without requiring any new pyxsd API.
 
 ## Build the assets
 
@@ -75,7 +77,7 @@ an already verified cache. The build emits:
   content; each XHTML/WeasyPrint bundle includes them together with its nested
   implementation resources. Every selected bundle matches its selected
   `CatalogLock` closure;
-- `release-index.json`, the rich schema-versioned catalog release metadata
+- `release-index.json`, the rich schema-version-2 catalog release metadata
   whose `assets.bundles` entries are keyed by selected implementation ID and
   include the `implementation` field. It lists every selected implementation;
 - `release.json`, the standalone strict version-1 projection for release
@@ -147,10 +149,12 @@ Run the installed-wheel suite and patch coverage as described in
 
 The Pandoc validation grammar archive URL recorded in the manifest is
 deliberately unpublished until maintainer review authorizes creating the
-external repository and release asset. Tests exercise verified offline
+external repository and release asset. The catalog-owned component URLs under
+`raw.githubusercontent.com` also pin the component publication commit and are
+not live until that commit is published. Tests exercise verified offline
 acquisition through the local archive hook named by
-`PYXSD_PANDOC_COMPONENT_ARCHIVE` or fake transports; they never claim that the
-live URL is available. The Python wheel and source distribution remain
+`PYXSD_PANDOC_COMPONENT_ARCHIVE`, the checkout component sources, or fake
+transports; they never claim either unpublished location is available. The Python wheel and source distribution remain
 Apache-2.0 only, while the Pandoc offline bundle carries the component's GPL
 notice and license text. Actual HTTPS availability of that component archive
 is a post-review publication gate, like the release-host redirect gate below.

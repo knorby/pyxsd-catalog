@@ -647,9 +647,9 @@ def test_formats_schemas_profile_providers_transforms_and_requirements(catalog):
     assert "pyxsd-catalog[html5lib]" in html5lib_requirement.setup["uvx"]
     pandoc_requirement = get(catalog, cid("requirement", "pandoc"))
     assert isinstance(pandoc_requirement, RequirementRecord)
-    assert pandoc_requirement.setup["package"] == "pandoc"
+    assert "package" not in pandoc_requirement.setup
     assert dict(pandoc_requirement.setup["channels"]) == {
-        "homebrew": "brew install pandoc",
+        "brew": "brew install pandoc",
         "apt": "apt-get install pandoc",
         "manual": "https://pandoc.org/installing.html",
     }

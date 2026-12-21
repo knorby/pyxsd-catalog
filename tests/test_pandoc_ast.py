@@ -108,8 +108,8 @@ def test_xml_validator_requires_one_root_and_no_outside_text(grammar_bytes, cont
         validator.validate(build_result_tree(nodes[content]))
 
 
-def test_xml_validator_reports_schema_issue_location(grammar_bytes):
-    validator = PandocXmlValidator.from_bytes(grammar_bytes)
+def test_xml_validator_reports_official_schema_issue_location(grammar_bytes):
+    validator = PandocXmlValidator.from_bytes(grammar_bytes, schema_id=PANDOC_COMPONENT_ID)
     payload = b'<Pandoc api-version="1,23">\n<meta/><blocks><Invalid/></blocks></Pandoc>'
     with pytest.raises(PandocAstError) as caught:
         validator.validate(xml_tree(payload))
@@ -118,6 +118,37 @@ def test_xml_validator_reports_schema_issue_location(grammar_bytes):
     assert "(byte " in message
     assert PANDOC_COMPONENT_ID in message
     assert "violates schema" in message
+
+
+def test_xml_validator_caller_supplied_grammar_does_not_claim_official_identity(grammar_bytes):
+    validator = PandocXmlValidator.from_bytes(grammar_bytes)
+    payload = b'<Pandoc api-version="1,23">\n<meta/><blocks><Invalid/></blocks></Pandoc>'
+    with pytest.raises(PandocAstError) as caught:
+        validator.validate(xml_tree(payload))
+    message = str(caught.value)
+    assert "source.xml/Pandoc[1]/blocks[1]/Invalid[1]" in message
+    assert "violates schema" in message
+    assert PANDOC_COMPONENT_ID not in message
+    assert "caller-supplied" in message
+
+    with pytest.raises(PandocAstError) as load_error:
+        PandocXmlValidator.from_bytes(b"not a valid RELAX NG grammar")
+    assert PANDOC_COMPONENT_ID not in str(load_error.value)
+    with pytest.raises(PandocAstError) as explicit_error:
+        PandocXmlValidator.from_bytes(
+            b"not a valid RELAX NG grammar", schema_id=PANDOC_COMPONENT_ID
+        )
+    assert PANDOC_COMPONENT_ID in str(explicit_error.value)
+
+
+def test_xml_validator_missing_api_version_is_location_aware_not_key_error():
+    validator = PandocXmlValidator.from_bytes(b"start = element Pandoc { empty }")
+    with pytest.raises(PandocAstError) as caught:
+        validator.validate(xml_tree(b"<Pandoc/>"))
+    assert not isinstance(caught.value, KeyError)
+    message = str(caught.value)
+    assert "source.xml/Pandoc[1]/@api-version (byte 0)" in message
+    assert "missing" in message and "api-version" in message
 
 
 def test_xml_validator_rejects_invalid_api_version_format(grammar_bytes):

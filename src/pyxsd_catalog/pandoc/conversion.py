@@ -187,9 +187,10 @@ class _Observed:
     outputs: tuple[str, ...]
 
 
-def _observe(executable: str, timeout: float) -> _Observed:
-    # Reserve time for process polling and cleanup before the registry's deadline.
-    deadline = monotonic() + min(3.0, timeout - 0.15)
+def _observe(executable: str, timeout: float, *, deadline: float | None = None) -> _Observed:
+    if deadline is None:
+        # Reserve time for process polling and cleanup before the registry's deadline.
+        deadline = monotonic() + min(3.0, timeout - 0.15)
 
     def inspect(option: str) -> str:
         remaining = deadline - monotonic()
@@ -266,8 +267,9 @@ def convert(
         raise PandocConversionError(
             f"Pandoc stdin exceeded its {limits.max_stdin_bytes}-byte limit."
         )
+    deadline = monotonic() + limits.max_time_seconds
     resolved = _resolve_executable(executable)
-    observed = _observe(resolved, 3.0)
+    observed = _observe(resolved, limits.max_time_seconds, deadline=deadline)
     xml_ast = "xml" in (reader, writer)
     if xml_ast:
         major, minor = (observed.version + ".0").split(".")[:2]
@@ -296,5 +298,13 @@ def convert(
     )
     if standalone or (xml_ast and writer == "xml"):
         argv += ("--standalone",)
-    content = _run(resolved, argv, stdin, limits._process_limits())
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise PandocConversionError("Pandoc conversion timeout exceeded.")
+    content = _run(
+        resolved,
+        argv,
+        stdin,
+        ProcessLimits(remaining, limits.max_stdout_bytes, limits.max_stderr_bytes),
+    )
     return PandocResult(content, observed.version)

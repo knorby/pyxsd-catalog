@@ -50,7 +50,10 @@ Applications normally consume `pyxsd.catalog.Catalog`,
 `pyxsd.providers.ProviderRegistry`, `pyxsd.pipeline.Pipeline`, and ordinary
 `pyxsd.Schema` objects. Direct schema consumption uses the supported
 `pyxsd.Schema` interfaces after verified provisioning; it does not require a
-pipeline or renderer. Use `pyxsd.formats.xhtml` for XHTML composition and
+pipeline or renderer. Family compile helpers return process-cached `pyxsd.Schema`
+instances shared across calls. A `Schema` must not be parsed concurrently or
+reentrantly; callers that parse concurrently request `fresh=True` or compile
+separate instances for each parser. Use `pyxsd.formats.xhtml` for XHTML composition and
 inspection. `pyxsd_catalog.adapters.html5lib.HtmlImportAdapter` and
 `Html5libProvider` also support direct HTML import. The [pyxsd API
 reference](https://pyxsd.knorby.com/api.html) describes the core modules; the
@@ -83,7 +86,10 @@ Official components are independently managed, versioned, verified artifacts
 outside `src/pyxsd_catalog` and outside the Python distributions. They are
 downloadable HTTPS payloads or **offline-bundleable** data packs carrying their
 own revision, digest, rights, and notices; private local components remain
-supported. `src/pyxsd_catalog` contains Python and TOML only.
+supported. `src/pyxsd_catalog` contains Python and TOML only. The catalog-owned
+component URLs and the external Pandoc validation archive URL are publication
+gates; until they are published, local component sources or offline bundles
+supply their verified bytes.
 
 Both acquisition modes populate the same **verified store**:
 

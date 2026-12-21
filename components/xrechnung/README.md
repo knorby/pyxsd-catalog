@@ -12,3 +12,10 @@ the `pyxsd-catalog` Python package release: changes to these bytes require a
 new component publication and reviewed catalog resource revisions. They are
 not packaged in the Python wheel or source distribution. Licensing of the UBL
 and XRechnung schemas and validation artifacts they accompany is separate.
+
+The version-1 `invoice-xhtml.xsl` recognizes only the `true` lexical form of
+`cbc:ChargeIndicator`; XML Schema boolean `1` is not distinguished there. The
+Python invoice projection accepts both `true` and `1`. Updating the stylesheet
+bytes is deferred to a new component revision because this revision's bytes,
+digest, canonical URL, and publication are pinned; do not edit the component in
+place.

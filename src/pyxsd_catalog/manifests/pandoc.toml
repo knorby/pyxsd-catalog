@@ -19,4 +19,4 @@ revision = "1"
 layer = "non-python"
 kind = "executable"
 requires = { executable = "pandoc", version = ">=3" }
-setup = { summary = "Install Pandoc 3 or later where the executor can find it.", package = "pandoc", channels = { homebrew = "brew install pandoc", apt = "apt-get install pandoc", manual = "https://pandoc.org/installing.html" } }
+setup = { summary = "Install Pandoc 3 or later as a system executable where the executor can find it.", channels = { brew = "brew install pandoc", apt = "apt-get install pandoc", manual = "https://pandoc.org/installing.html" } }

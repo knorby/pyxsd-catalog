@@ -10,9 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import shutil
-import subprocess
-import sys
 import urllib.request
 import zipfile
 from base64 import b64decode
@@ -169,17 +166,7 @@ def catalog() -> Catalog:
     return discovered
 
 
-@pytest.fixture(scope="session")
-def assets(catalog: Catalog, tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
-    """Download the four pinned upstream resources once and verify them.
-
-    Each download is bounded in time and size, its SHA-256 must match the
-    pinned record digest, and the verified bytes are published through
-    ``VerifiedResourceStore.put`` (which re-verifies). Any failure raises
-    instead of skipping.
-    """
-    root = tmp_path_factory.mktemp("pyxsd-catalog-proof-cache")
-    store = VerifiedResourceStore(ResourceCache(root), STORE_LIMITS)
+def _download_invoice_contents(catalog: Catalog) -> dict[str, bytes]:
     contents: dict[str, bytes] = {}
     for resource_id in UPSTREAM_IDS:
         record = catalog.get(resource_id)
@@ -205,18 +192,37 @@ def assets(catalog: Catalog, tmp_path_factory: pytest.TempPathFactory) -> Simple
             raise AssertionError(
                 f"failed to download pinned resource {resource_id} from {url}: {exc}"
             ) from exc
+        contents[resource_id] = content
+    return contents
+
+
+def load_invoice_assets(
+    catalog: Catalog,
+    root: Path,
+    *,
+    contents: dict[str, bytes] | None = None,
+) -> SimpleNamespace:
+    """Verify and publish the invoice fixtures and catalog-owned components.
+
+    The shared invoice fixture never acquires the unrelated Pandoc component;
+    callers that need it request the dedicated :func:`pandoc_assets` fixture.
+    """
+    downloaded = _download_invoice_contents(catalog) if contents is None else dict(contents)
+    store = VerifiedResourceStore(ResourceCache(root), STORE_LIMITS)
+    verified: dict[str, bytes] = {}
+    for resource_id in UPSTREAM_IDS:
+        record = catalog.get(resource_id)
+        url = record.url
+        assert url is not None, f"{resource_id} has no URL to download"
+        content = downloaded[resource_id]
         digest = hashlib.sha256(content).hexdigest()
         assert digest == record.sha256, (
             f"{resource_id}: downloaded SHA-256 {digest} != pinned {record.sha256}"
         )
         store.put(record, ResourceData(url, content), provenance=record.provenance)
-        contents[resource_id] = content
+        verified[resource_id] = content
     seed_components(catalog, store)
-    from pandoc_fixtures import seed_pandoc_component
-
-    seed_pandoc_component(catalog, store)
-
-    with zipfile.ZipFile(io.BytesIO(contents[SAMPLE_RESOURCE_ID])) as archive:
+    with zipfile.ZipFile(io.BytesIO(verified[SAMPLE_RESOURCE_ID])) as archive:
         sample_xml = archive.read(SAMPLE_ENTRY)
     assert hashlib.sha256(sample_xml).hexdigest() == SAMPLE_ENTRY_SHA256, (
         "KoSIT sample member digest does not match the pinned entry digest"
@@ -228,7 +234,27 @@ def assets(catalog: Catalog, tmp_path_factory: pytest.TempPathFactory) -> Simple
         authorize=lambda _record, _origins: None,
     )
     assert cached_sample is not None and cached_sample.digest == SAMPLE_ENTRY_SHA256
-    return SimpleNamespace(store=store, contents=contents, sample_xml=sample_xml, root=root)
+    return SimpleNamespace(store=store, contents=verified, sample_xml=sample_xml, root=root)
+
+
+@pytest.fixture(scope="session")
+def assets(catalog: Catalog, tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
+    """Download and verify the invoice fixtures and catalog-owned components once."""
+    root = tmp_path_factory.mktemp("pyxsd-catalog-proof-cache")
+    return load_invoice_assets(catalog, root)
+
+
+@pytest.fixture(scope="session")
+def pandoc_assets(
+    catalog: Catalog, assets: SimpleNamespace, tmp_path_factory: pytest.TempPathFactory
+) -> SimpleNamespace:
+    """Dedicated combined cache for Pandoc and release-asset tests only."""
+    root = tmp_path_factory.mktemp("pyxsd-catalog-pandoc-proof-cache")
+    combined = load_invoice_assets(catalog, root, contents=assets.contents)
+    from pandoc_fixtures import seed_pandoc_component
+
+    seed_pandoc_component(catalog, combined.store)
+    return combined
 
 
 @pytest.fixture(scope="session")
@@ -237,59 +263,3 @@ def sample_path(tmp_path_factory: pytest.TempPathFactory, assets: SimpleNamespac
     path = tmp_path_factory.mktemp("pyxsd-catalog-proof-input") / "01.01a-INVOICE_ubl.xml"
     path.write_bytes(assets.sample_xml)
     return path
-
-
-README_FETCH_REFS = UPSTREAM_IDS[:3]
-_DOCUMENTED_FETCH_ARGS = (
-    "catalog",
-    "fetch",
-    *README_FETCH_REFS,
-    "--cache-root",
-    ".cache",
-    "--allow-network",
-    "--max-source-bytes",
-    "70000000",
-    "--max-response-bytes",
-    "70000000",
-    "--allow-origin",
-    "https://release-assets.githubusercontent.com",
-)
-_CLI_TIMEOUT = 1500
-
-
-def _installed_executable() -> Path:
-    """Return the console script installed beside the test interpreter."""
-    candidate = Path(sys.executable).with_name("pyxsd")
-    if candidate.is_file():
-        return candidate
-    found = shutil.which("pyxsd")
-    assert found is not None, "the pyxsd console script is not installed in this environment"
-    return Path(found)
-
-
-@pytest.fixture(scope="session")
-def documented_fetch(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
-    """Run the README's clean-cache catalog fetch through the installed CLI."""
-    executable = _installed_executable()
-    root = tmp_path_factory.mktemp("pyxsd-catalog-setup") / "cache"
-    existed_before = root.exists()
-    entries_before = tuple(sorted(path.name for path in root.iterdir())) if root.is_dir() else ()
-    argv = list(_DOCUMENTED_FETCH_ARGS)
-    argv[argv.index("--cache-root") + 1] = str(root)
-    completed = subprocess.run(
-        [str(executable), *argv],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=_CLI_TIMEOUT,
-    )
-    return SimpleNamespace(
-        executable=executable,
-        cache_root=root,
-        argv=tuple(argv),
-        existed_before=existed_before,
-        entries_before=entries_before,
-        returncode=completed.returncode,
-        stdout=completed.stdout,
-        stderr=completed.stderr,
-    )

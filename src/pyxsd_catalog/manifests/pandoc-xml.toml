@@ -42,7 +42,7 @@ revision = "1"
 layer = "non-python"
 kind = "executable"
 requires = { executable = "pandoc", version = ">=3.8" }
-setup = { summary = "Install Pandoc 3.8 or later with the xml reader and writer.", package = "pandoc", channels = { manual = "https://pandoc.org/installing.html" } }
+setup = { summary = "Install Pandoc 3.8 or later as a system executable with the xml reader and writer.", channels = { brew = "brew install pandoc", apt = "apt-get install pandoc", manual = "https://pandoc.org/installing.html" } }
 
 [transforms.xhtml-to-pandoc-ast]
 revision = "2"

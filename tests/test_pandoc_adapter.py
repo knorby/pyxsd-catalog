@@ -6,6 +6,7 @@ import importlib
 import json
 import os
 import sys
+import time
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -366,7 +367,7 @@ def test_requires_observed_reader_and_writer(pandoc_module, fake_pandoc, setting
     ("response", "limits", "message"),
     [
         ({"status": 9, "stderr": b"cannot convert\xff".hex()}, {}, "status 9.*cannot convert"),
-        ({"delay": 5}, {"max_time_seconds": 0.2}, "timeout"),
+        ({"delay": 5}, {"max_time_seconds": 1.0}, "timeout"),
         ({"stdout": (b"x" * 16384).hex()}, {"max_stdout_bytes": 8}, "stdout"),
         ({"stderr": (b"x" * 16384).hex()}, {"max_stderr_bytes": 8}, "stderr"),
     ],
@@ -378,6 +379,20 @@ def test_execution_failure_is_operational(pandoc_module, fake_pandoc, response, 
     assert caught.value.reason == "conversion"
     assert not hasattr(caught.value, "report")
     assert len([call for call in fake_pandoc.calls() if "--sandbox" in call[0]]) <= 1
+
+
+def test_execution_delayed_probe_stays_within_budget_and_maps_to_unavailable(
+    pandoc_module, fake_pandoc
+):
+    fake_pandoc.respond(**{"--version": {"delay": 5}})
+    started = time.monotonic()
+    with pytest.raises(CapabilityUnavailable, match="time"):
+        convert(
+            build(pandoc_module, {**IMPORT, "limits": {"max_time_seconds": 0.4}}),
+            document(as_xdm("hello")),
+        )
+    assert time.monotonic() - started < 1.2
+    assert not any(call[0][0] == "--sandbox" for call in fake_pandoc.calls())
 
 
 def test_stdin_budget_applies_before_probe_or_conversion(pandoc_module, fake_pandoc):
@@ -842,8 +857,9 @@ def test_xml_transform_maps_grammar_compile_failure(
     adapter = importlib.import_module("pyxsd_catalog.adapters.pandoc.adapter")
     ast_module = importlib.import_module("pyxsd_catalog.pandoc.ast")
 
-    def fail_from_bytes(cls, grammar):
+    def fail_from_bytes(cls, grammar, *, schema_id=None):
         assert cls is pandoc_module.PandocXmlValidator
+        assert schema_id == "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2"
         raise ast_module.PandocAstError("grammar compile failed") from cause
 
     monkeypatch.setattr(adapter.PandocXmlValidator, "from_bytes", classmethod(fail_from_bytes))

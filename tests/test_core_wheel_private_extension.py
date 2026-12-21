@@ -17,22 +17,6 @@ from test_private_extension import DOCX, FORMULA, INGREDIENT, NESTED_STEPS, STAN
 CATALOG_ROOT = Path(__file__).resolve().parents[1]
 PROJECT = Path("tests/fixtures/private-ingredient")
 
-SEED_CACHE_SCRIPT = """
-import sys
-from pathlib import Path
-
-from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
-from pyxsd.resource_policy import ResourceData
-
-cache_root, archive_path, record_id = sys.argv[1:]
-catalog = Catalog.discover()
-record = catalog.get(record_id)
-assert record.path is None and record.url is not None
-store = VerifiedResourceStore(ResourceCache(cache_root))
-store.put(record, ResourceData(record.url, Path(archive_path).read_bytes()),
-          provenance=record.provenance)
-"""
-
 MCP_SERVER_SCRIPT = """
 import os
 from pathlib import Path
@@ -209,7 +193,14 @@ def test_private_extension_from_wheels(tmp_path):
         python_example + PYTHON_EVIDENCE + SECOND_PROJECT,
         "README example and second project",
         frozenset(
-            {"pyxsd.catalog", "pyxsd.pipeline", "pyxsd.providers", "pyxsd.remote", "pyxsd.xdm"}
+            {
+                "pyxsd.catalog",
+                "pyxsd.pipeline",
+                "pyxsd.providers",
+                "pyxsd.remote",
+                "pyxsd.resource_policy",
+                "pyxsd.xdm",
+            }
         ),
     )
     imports += collect_public_imports(MCP_SCRIPT, "MCP client", frozenset())
@@ -217,7 +208,7 @@ def test_private_extension_from_wheels(tmp_path):
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
-    component_archive = tmp_path / "pandoc-component.zip"
+    component_archive = tmp_path / "pandoc-xml-validation-rnc-2.zip"
     component_archive.write_bytes(local_component_archive())
     mcp_server = tmp_path / "mcp_server.py"
     mcp_server.write_text(MCP_SERVER_SCRIPT, encoding="utf-8")
@@ -238,15 +229,6 @@ def test_private_extension_from_wheels(tmp_path):
     run("uv", "--no-config", "pip", "install", "--python", python, f"{core}[mcp]", str(catalog))
     run(python, "-I", "-c", INSTALLED_IMPORT_AUDIT, json.dumps(imports))
     steps = [STANDARD_STEP, *NESTED_STEPS]
-    run(
-        python,
-        "-I",
-        "-c",
-        SEED_CACHE_SCRIPT,
-        str(tmp_path / ".cache"),
-        str(component_archive),
-        PANDOC_COMPONENT_ID,
-    )
     run(python, "-I", "-c", python_example + PYTHON_EVIDENCE, FORMULA, STANDARD, *steps)
 
     common = (
@@ -263,19 +245,11 @@ def test_private_extension_from_wheels(tmp_path):
         str(PROJECT),
         "--installed-catalogs",
         "--cache-root",
-        str(tmp_path / "cli-cache"),
+        ".cache",
+        "--offline",
         "--json",
     )
     cli = (python, "-I", "-m", "pyxsd", "pipeline")
-    run(
-        python,
-        "-I",
-        "-c",
-        SEED_CACHE_SCRIPT,
-        str(tmp_path / "cli-cache"),
-        str(component_archive),
-        PANDOC_COMPONENT_ID,
-    )
     (route,) = json.loads(run(*cli, "routes", *common))["available"]
     assert [step["transform_id"] for step in route["steps"]] == steps
     ran = json.loads(run(*cli, "run", *common, "--route", route["id"], "--output", "docx=cli.docx"))

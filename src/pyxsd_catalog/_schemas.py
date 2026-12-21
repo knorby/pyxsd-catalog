@@ -5,6 +5,10 @@ their resource closure, binding mode, allowed origins, byte limits, and OASIS
 mapping. Here we only construct the catalog, verified store, and resource
 policy, perform explicit verified fetching, and compile one catalog schema
 through the public ``Schema.compile(..., resource_policy=...)`` interface.
+
+Compiled schemas are process-cached and shared across calls. A ``Schema`` must
+not be parsed concurrently or reentrantly; concurrent callers must request
+``fresh=True`` or compile separate ``Schema`` instances for each parser.
 """
 
 from __future__ import annotations
@@ -166,6 +170,10 @@ def compile_resource(
     step may reach the network. Process cache keys include the family
     *variant*, resolved cache root, and acquisition mode; ``fresh=True``
     bypasses the process cache and recompiles from the verified store.
+
+    The returned ``Schema`` may be shared through the process cache. A
+    ``Schema`` must not be parsed concurrently or reentrantly; concurrent
+    callers request ``fresh=True`` or compile separate ``Schema`` instances.
     """
     root = resolve_root(cache_root)
     if fresh:

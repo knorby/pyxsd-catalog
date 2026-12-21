@@ -88,27 +88,32 @@ class PandocXmlValidator:
     """
 
     grammar: RelaxNGSchema
+    schema_id: str | None = None
     _lock: LockType = field(default_factory=Lock, compare=False, repr=False)
 
     @classmethod
-    def from_bytes(cls, grammar: bytes) -> PandocXmlValidator:
+    def from_bytes(cls, grammar: bytes, *, schema_id: str | None = None) -> PandocXmlValidator:
         """Compile compact-syntax RELAX NG grammar bytes into a validator.
 
         :param grammar: Compact-syntax RELAX NG grammar bytes.
+        :param schema_id: Optional catalog resource identity for diagnostics of
+            an officially provisioned grammar. Caller-supplied grammars leave
+            this unset and never claim a catalog identity.
         :returns: A validator that owns the compiled grammar.
         :raises TypeError: *grammar* is not bytes.
         :raises PandocAstError: The grammar cannot compile or is invalid.
         """
         if not isinstance(grammar, bytes):
             raise TypeError("Pandoc XML AST grammar must be bytes.")
+        prefix = f"{schema_id}: " if schema_id is not None else ""
         try:
             compiled = compile_relaxng(BytesIO(grammar), syntax="compact")
             compiled.require_valid()
         except (PyXSDError, OSError) as error:
             raise PandocAstError(
-                f"{_XML_SCHEMA_ID}: could not load Pandoc XML AST schema: {error}"
+                f"{prefix}could not load Pandoc XML AST schema: {error}"
             ) from error
-        return cls(compiled)
+        return cls(compiled, schema_id)
 
     def validate(self, tree: XdmDocument, expected: str | None = None) -> tuple[str, str]:
         """Validate one XML AST document against the compiled grammar.
@@ -149,12 +154,17 @@ class PandocXmlValidator:
         if not validated.is_valid:
             issue = validated.report.issues[0]
             where = _xml_location(tree, issue.location or location)
+            schema_label = self.schema_id or "caller-supplied Pandoc XML AST grammar"
             raise PandocAstError(
-                f"{where}: Pandoc XML AST violates schema {_XML_SCHEMA_ID}: {issue.format()}"
+                f"{where}: Pandoc XML AST violates schema {schema_label}: {issue.format()}"
             )
-        api_version = element.attrib["api-version"]
-        version = api_version.replace(",", ".")
         location = replace(location, attribute="api-version")
+        api_version = element.attrib.get("api-version")
+        if api_version is None:
+            raise PandocAstError(
+                f"{_xml_location(tree, location)}: Pandoc XML AST is missing its required api-version."
+            )
+        version = api_version.replace(",", ".")
         if not re.fullmatch(_XML_API_VERSION, api_version):
             raise PandocAstError(
                 f"{_xml_location(tree, location)}: Pandoc XML AST has an invalid api-version."

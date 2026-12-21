@@ -416,7 +416,7 @@ class PandocProvider:
                 f"{_XML_SCHEMA_ID}: could not load Pandoc XML AST schema: {error}"
             ) from error
         try:
-            xml = PandocXmlValidator.from_bytes(grammar)
+            xml = PandocXmlValidator.from_bytes(grammar, schema_id=_XML_SCHEMA_ID)
         except PandocAstError as error:
             raise _error(str(error)) from (error.__cause__ or error)
         executable = _executable(context.paths, context.environment)

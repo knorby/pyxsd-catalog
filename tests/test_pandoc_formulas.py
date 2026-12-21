@@ -158,10 +158,17 @@ def test_pandoc_ast_contract_is_rnc_backed_xml(catalog, tmp_path):
             catalog.get(f"{NS}/transform/{name}@1")
     requirement = catalog.get(f"{NS}/requirement/pandoc-xml@1")
     assert requirement.requires == {"executable": "pandoc", "version": ">=3.8"}
+    assert "package" not in requirement.setup
+    assert "executable" in requirement.setup["summary"]
     assert (
         "xml" in requirement.setup["summary"]
         and "reader and writer" in requirement.setup["summary"]
     )
+    assert dict(requirement.setup["channels"]) == {
+        "brew": "brew install pandoc",
+        "apt": "apt-get install pandoc",
+        "manual": "https://pandoc.org/installing.html",
+    }
     implementation = catalog.get(IMPLEMENTATION)
     assert str(implementation.formula.to_id()) == FORMULA
     assert [str(ref.to_id()) for ref in implementation.steps] == [

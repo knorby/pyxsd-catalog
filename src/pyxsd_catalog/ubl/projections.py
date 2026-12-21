@@ -33,11 +33,11 @@ from pyxsd_catalog.ubl.invoice import (
     CBC,
     _elements,
     _key,
+    _lines_from_root,
     _mapping,
-    invoice_lines,
-    invoice_parties,
-    monetary_total,
-    tax_subtotals,
+    _monetary_total_from_root,
+    _parties_from_root,
+    _tax_subtotals_from_root,
 )
 
 __all__ = ["invoice_facts"]
@@ -120,7 +120,7 @@ def _allowances(root: Mapping[str, object]) -> list[dict[str, object]]:
     for charge in _elements(root, _key(CAC, "AllowanceCharge")):
         entries.append(
             {
-                "charge": _text(charge.get(_key(CBC, "ChargeIndicator"))) == "true",
+                "charge": _text(charge.get(_key(CBC, "ChargeIndicator"))) in {"true", "1"},
                 "amount": _text(charge.get(_key(CBC, "Amount"))),
                 "reason": _text(charge.get(_key(CBC, "AllowanceChargeReason"))),
             }
@@ -178,7 +178,7 @@ def invoice_facts(document: Document) -> dict[str, object]:
     are ``None``.
     """
     root = document.to_dict(typed=False)
-    parties = invoice_parties(document)
+    parties = _parties_from_root(root)
     return {
         "id": _text(root.get(_key(CBC, "ID"))),
         "issue_date": _text(root.get(_key(CBC, "IssueDate"))),
@@ -189,8 +189,8 @@ def invoice_facts(document: Document) -> dict[str, object]:
         "notes": _strings(root.get(_key(CBC, "Note"))),
         "supplier": _party(parties["supplier"]),
         "customer": _party(parties["customer"]),
-        "totals": _totals(monetary_total(document)),
+        "totals": _totals(_monetary_total_from_root(root)),
         "allowances": _allowances(root),
-        "tax_subtotals": _tax_subtotals(tax_subtotals(document)),
-        "lines": _lines(invoice_lines(document)),
+        "tax_subtotals": _tax_subtotals(_tax_subtotals_from_root(root)),
+        "lines": _lines(_lines_from_root(root)),
     }

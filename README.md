@@ -50,6 +50,11 @@ semantics. See [Architecture](docs/architecture.md) and
   and extension-collection mechanics depend on the future core extension
   framework; this catalog does not invent or claim a binding framework.
 
+Cached family schema compilers return shared process-cached `pyxsd.Schema`
+instances. A `Schema` must not be parsed concurrently or reentrantly;
+applications that parse from multiple threads or tasks request `fresh=True`
+or compile separate instances for each concurrent parser.
+
 ## Install the candidate
 
 Use Python 3.11–3.15 and a candidate pyxsd wheel built with the catalog,
@@ -90,6 +95,12 @@ verified store:
   on-demand acquisition fetches the missing selected resources once and leaves
   them verified for later offline runs. Acquisition is never implicit, and
   `OFFLINE` execution never fetches.
+
+The catalog-owned component URLs under `raw.githubusercontent.com` and the
+external Pandoc validation archive URL are publication gates. Until those
+pinned locations are published, provision their verified bytes from a local
+component checkout or an offline bundle as shown in the examples below; the
+test and pre-publication commands never claim those URLs are live.
 
 Selected dependency scope follows the selected resource closure across runtime
 preflight, selected locks, acquisition, and bundles. Selecting one
@@ -193,23 +204,103 @@ PYXSD_CATALOG_WHEEL="$PWD/dist/pyxsd_catalog-0.1.0-py3-none-any.whl" \
 
 ## Run the XRechnung invoice formula
 
-With the `xrechnung` extra installed and the pinned validation archives in a
-local cache, list and run either PDF implementation with the installed CLI.
+With the `xrechnung` extra installed and a provisioned verified cache, list and
+run either PDF implementation with the installed CLI. Each selection has one
+complete resource closure: the three pinned validation archives are common to
+both, the direct ReportLab selection additionally needs the OASIS catalog, and
+the XHTML/WeasyPrint selections also need the XSL stylesheet and CSS.
+
 The pinned UBL 2.3 archive is 69,739,001 bytes, larger than both the default
 source-byte budget and the default 16 MiB response budget;
 `--max-source-bytes 70000000` and `--max-response-bytes 70000000` raise those
-budgets for the verified content. GitHub-hosted downloads redirect to another
-origin that must be authorized with `--allow-origin`:
+budgets for the verified content. The EN 16931 GitHub release redirects to
+`https://release-assets.githubusercontent.com`, which must be authorized with
+`--allow-origin`; OASIS, KoSIT, and `raw.githubusercontent.com` component URLs
+are direct. Fetch the complete ReportLab selection closure into a fresh cache
+with:
 
 ```sh
 pyxsd catalog fetch \
   catalog:pyxsd.official/resource/ubl-invoice-2.3-xsd@2021-06-15 \
   catalog:pyxsd.official/resource/en16931-ubl-validation@validation-1.3.16 \
   catalog:pyxsd.official/resource/xrechnung-ubl-validation@2.6.0 \
+  catalog:pyxsd.official/resource/ubl-oasis-catalog@1 \
   --cache-root .cache --allow-network --max-source-bytes 70000000 \
   --max-response-bytes 70000000 \
   --allow-origin https://release-assets.githubusercontent.com
 ```
+
+The complete XHTML/WeasyPrint selection closure also includes the stylesheet
+and CSS:
+
+```sh
+pyxsd catalog fetch \
+  catalog:pyxsd.official/resource/ubl-invoice-2.3-xsd@2021-06-15 \
+  catalog:pyxsd.official/resource/en16931-ubl-validation@validation-1.3.16 \
+  catalog:pyxsd.official/resource/xrechnung-ubl-validation@2.6.0 \
+  catalog:pyxsd.official/resource/ubl-oasis-catalog@1 \
+  catalog:pyxsd.official/resource/ubl-invoice-xhtml-xsl@1 \
+  catalog:pyxsd.official/resource/xrechnung-invoice-css@1 \
+  --cache-root .cache --allow-network --max-source-bytes 70000000 \
+  --max-response-bytes 70000000 \
+  --allow-origin https://release-assets.githubusercontent.com
+```
+
+The catalog-owned component URLs pin the component publication commit. Until
+that commit is published, provision the selected verified component bytes from
+a checkout's `components/` directory with the public verified-store API, or
+import an offline bundle built for the selection. For the ReportLab selection
+provision `ubl-oasis-catalog@1`:
+
+```python
+from pathlib import Path
+
+from pyxsd.catalog import Catalog, ResourceCache, ResourceLimits, VerifiedResourceStore
+from pyxsd.resource_policy import ResourceData
+
+catalog = Catalog.discover()
+store = VerifiedResourceStore(ResourceCache(".cache"), ResourceLimits(source_bytes=70000000))
+record = catalog.get("catalog:pyxsd.official/resource/ubl-oasis-catalog@1")
+assert record.url is not None
+store.put(
+    record,
+    ResourceData(record.url, Path("components/ubl/catalog.xml").read_bytes()),
+    provenance=record.provenance,
+)
+```
+
+For either XHTML/WeasyPrint selection provision the OASIS catalog, XSL
+stylesheet, and CSS:
+
+```python
+from pathlib import Path
+
+from pyxsd.catalog import Catalog, ResourceCache, ResourceLimits, VerifiedResourceStore
+from pyxsd.resource_policy import ResourceData
+
+catalog = Catalog.discover()
+store = VerifiedResourceStore(ResourceCache(".cache"), ResourceLimits(source_bytes=70000000))
+for resource_id, relative in (
+    ("catalog:pyxsd.official/resource/ubl-oasis-catalog@1", "components/ubl/catalog.xml"),
+    (
+        "catalog:pyxsd.official/resource/ubl-invoice-xhtml-xsl@1",
+        "components/xrechnung/invoice-xhtml.xsl",
+    ),
+    (
+        "catalog:pyxsd.official/resource/xrechnung-invoice-css@1",
+        "components/xrechnung/invoice.css",
+    ),
+):
+    record = catalog.get(resource_id)
+    assert record.url is not None
+    store.put(
+        record,
+        ResourceData(record.url, Path(relative).read_bytes()),
+        provenance=record.provenance,
+    )
+```
+
+List and run the direct ReportLab route offline with a concrete transform:
 
 ```sh
 pyxsd pipeline routes invoice.xml \
@@ -225,19 +316,41 @@ pyxsd pipeline run invoice.xml \
   --to catalog:pyxsd.official/format/pdf@1 \
   --format catalog:pyxsd.official/format/ubl-invoice@1 \
   --profile catalog:pyxsd.official/profile/xrechnung-invoice@1 \
-  --formula catalog:pyxsd.official/formula/xrechnung-invoice-pdf@1 \
-  --implementation catalog:pyxsd.official/implementation/xrechnung-reportlab@1 \
-  --route ROUTE_ID \
+  --transform catalog:pyxsd.official/transform/xrechnung-reportlab-pdf@1 \
   --cache-root .cache --offline --max-source-bytes 70000000 \
   --allow-origin https://release-assets.githubusercontent.com \
   --output invoice=invoice.pdf
 ```
 
-Use the route ID returned by `pipeline routes`. For the chained
-implementation, pass the three transforms from its route listing with
-repeated `--transform`; the same `--max-source-bytes` and `--allow-origin`
-apply. Offline commands keep the source budget and origin authorization
-because cached views reauthorize their recorded origins.
+List and run the concrete chained XHTML/WeasyPrint route offline from the
+XHTML/WeasyPrint cache:
+
+```sh
+pyxsd pipeline routes invoice.xml \
+  --to catalog:pyxsd.official/format/pdf@1 \
+  --format catalog:pyxsd.official/format/ubl-invoice@1 \
+  --profile catalog:pyxsd.official/profile/xrechnung-invoice@1 \
+  --formula catalog:pyxsd.official/formula/xrechnung-invoice-pdf@1 \
+  --implementation catalog:pyxsd.official/implementation/xrechnung-xhtml-weasyprint@1 \
+  --cache-root .cache --offline --max-source-bytes 70000000 \
+  --allow-origin https://release-assets.githubusercontent.com
+
+pyxsd pipeline run invoice.xml \
+  --to catalog:pyxsd.official/format/pdf@1 \
+  --format catalog:pyxsd.official/format/ubl-invoice@1 \
+  --profile catalog:pyxsd.official/profile/xrechnung-invoice@1 \
+  --transform catalog:pyxsd.official/transform/ubl-invoice-xhtml@1 \
+  --transform catalog:pyxsd.official/transform/xhtml-resources@1 \
+  --transform catalog:pyxsd.official/transform/xhtml-pdf@1 \
+  --cache-root .cache --offline --max-source-bytes 70000000 \
+  --allow-origin https://release-assets.githubusercontent.com \
+  --output invoice=invoice-xhtml.pdf
+```
+
+Pass a route ID returned by `pipeline routes` to `pipeline run --route` instead
+of repeated `--transform` options when preferred. Offline commands keep the
+source budget and origin authorization because cached views reauthorize their
+recorded origins.
 
 ## HTML recovery
 
@@ -437,12 +550,33 @@ Pass `formula` and `implementation` to `Pipeline.routes` to plan one chain
 and run the route it returns. The built-in XSLT provider ships inside pyxsd
 rather than as an entry point, so it is bound explicitly:
 
+Before the offline example runs, provision the pinned Pandoc validation
+grammar into the same `.cache` directory. Once the external component archive
+is published, this command fills the cache:
+
+```sh
+pyxsd catalog fetch catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2 \
+  --cache-root .cache --allow-network
+```
+
+That archive URL is deliberately unpublished until maintainer publication
+review; the test suite never treats it as live. In a pre-publication checkout,
+place the locally received `pandoc-xml-validation-rnc-2.zip` in the working
+directory. The offline example below provisions its verified bytes through the
+public store API before it unpacks `.available`; the same `.cache` then serves
+the CLI offline example.
+
 ```python
 from base64 import b64decode
 from hashlib import sha256
 from pathlib import Path
 
-from pyxsd.catalog import CatalogResourcePolicy, FetchMode, ResourceCache, VerifiedResourceStore
+from pyxsd.catalog import (
+    CatalogResourcePolicy,
+    FetchMode,
+    ResourceCache,
+    VerifiedResourceStore,
+)
 from pyxsd.pipeline import (
     DocumentProvenance,
     FormatRef,
@@ -453,11 +587,22 @@ from pyxsd.pipeline import (
 )
 from pyxsd.providers import ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
+from pyxsd.resource_policy import ResourceData
 from pyxsd.xdm import XdmDocument
 
 providers = ProviderRegistry(catalog=catalog)
 providers.register(catalog.get("catalog:pyxsd.official/provider/xslt@builtin-1"), XsltProvider)
 store = VerifiedResourceStore(ResourceCache(".cache"))
+grammar = catalog.get("catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2")
+assert grammar.url is not None
+store.put(
+    grammar,
+    ResourceData(
+        grammar.url,
+        Path("pandoc-xml-validation-rnc-2.zip").read_bytes(),
+    ),
+    provenance=grammar.provenance,
+)
 pipeline = Pipeline(
     catalog=catalog,
     providers=providers,
@@ -492,7 +637,7 @@ result = pipeline.run_route(candidate, document)
 Path("ingredient.docx").write_bytes(b64decode(result.final_document.xdm[0].lexical))
 ```
 
-The CLI lists the same chain under the same two IDs:
+The CLI lists the same chain under the same two IDs offline from that cache:
 
 ```sh
 pyxsd pipeline routes tests/fixtures/private-ingredient/ingredient.xml \
@@ -500,15 +645,17 @@ pyxsd pipeline routes tests/fixtures/private-ingredient/ingredient.xml \
   --format catalog:example.ingredients/format/ingredient@1 \
   --formula catalog:example.ingredients/formula/ingredient-docx@1 \
   --implementation catalog:example.ingredients/implementation/ingredient-docx-standard@1 \
-  --catalog tests/fixtures/private-ingredient --installed-catalogs
+  --catalog tests/fixtures/private-ingredient --installed-catalogs \
+  --cache-root .cache --offline
 ```
 
 Pass one returned ID to `pyxsd pipeline run` with the same options and
-`--output ingredient=ingredient.docx`. Without `--installed-catalogs` the
-official records stay out of the catalog and the private formula does not
-resolve. Without Pandoc 3.8 or later the route is listed as blocked with the
-setup declared by `requirement/pandoc-xml@1`, `pyxsd catalog check` shows
-which modes are ready, and nothing is installed or substituted.
+`--route ID --output ingredient=ingredient.docx`. Without
+`--installed-catalogs` the official records stay out of the catalog and the
+private formula does not resolve. Without Pandoc 3.8 or later the route is
+listed as blocked with the setup declared by `requirement/pandoc-xml@1`,
+`pyxsd catalog check` shows which modes are ready, and nothing is installed or
+substituted.
 
 MCP takes the same `formula` and `implementation` IDs on
 `pyxsd_pipeline_routes` and `pyxsd_pipeline_run`, with the manifest and its
@@ -706,11 +853,13 @@ and the actual release-host redirect gate are blocked. Each selected
 implementation with declared content has its own deterministic bundle and
 matching selected lock; the ReportLab invoice bundle excludes XSL, CSS, and
 WeasyPrint-only content, and XHTML/WeasyPrint bundles include those nested
-implementation resources. Rich `release-index.json` entries are keyed by
-selected implementation ID, include `implementation`, and list every default
-and alternative selection for explicit manual installation, along with the
-tested core range `>=1.6.0,<1.7`, manifest/provider compatibility, exact record
-and resource identities, asset names, SHA-256 digests, and NOTICE digests.
+implementation resources. The rich
+`release-index.json` uses schema version 2, is keyed by selected implementation
+ID, includes `implementation`, and lists every default and alternative
+selection for explicit manual installation, along with the tested core range
+`>=1.6.0,<1.7`, manifest/provider compatibility, exact record and resource
+identities, asset names, SHA-256 digests, and NOTICE digests; the standalone
+`release.json` projection remains strict version 1.
 Component notices and upstream license files travel with their offline bundles,
 not the wheel. Released pyxsd `1.5.0` is excluded because it predates the
 required interfaces. See [Releasing](docs/releasing.md) for deterministic
