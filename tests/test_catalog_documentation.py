@@ -14,8 +14,20 @@ from pathlib import Path
 
 import pytest
 
-from pandoc_fixtures import local_component_archive
-from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
+from pandoc_fixtures import (
+    PANDOC_COMPONENT_ID,
+    PANDOC_COMPONENT_URL,
+    local_component_archive,
+)
+from pyxsd.catalog import (
+    Catalog,
+    CatalogResourcePolicy,
+    FetchMode,
+    ResourceCache,
+    VerifiedResourceStore,
+)
+from pyxsd.remote import RemoteResourcePolicy, RemoteResponse
+from pyxsd.resource_policy import ResourcePolicyError
 from pyxsd_catalog.adapters.pandoc import PandocLimits
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -428,29 +440,75 @@ def _private_section() -> str:
     )[0]
 
 
-def _private_example() -> str:
+def _private_python_blocks() -> list[str]:
     section = _private_section()
-    blocks = re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)
-    assert len(blocks) == 2
-    code = "\n".join(blocks)
-    assert "FetchMode.OFFLINE" in code
-    assert "store.put" in code
-    assert code.index("store.put") < code.index("pipeline.routes")
-    return code
+    return re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)
+
+
+def _private_records_example() -> str:
+    return next(
+        block
+        for block in _private_python_blocks()
+        if "resolve_formula" in block and "pipeline.routes" not in block
+    )
+
+
+def _private_local_provisioning() -> str:
+    return next(
+        block
+        for block in _private_python_blocks()
+        if "pandoc-xml-validation-rnc-2.zip" in block and "store.put" in block
+    )
+
+
+def _private_offline_block() -> str:
+    common = next(
+        block
+        for block in _private_python_blocks()
+        if "FetchMode.OFFLINE" in block and "pipeline.routes" in block
+    )
+    assert "pandoc-xml-validation-rnc-2.zip" not in common
+    assert "store.put" not in common
+    assert "https://release-assets.githubusercontent.com" in common
+    return common
+
+
+def _private_common_example() -> str:
+    return _private_records_example() + "\n" + _private_offline_block()
+
+
+def _private_example() -> str:
+    return (
+        _private_records_example()
+        + "\n"
+        + _private_local_provisioning()
+        + "\n"
+        + _private_offline_block()
+    )
 
 
 def test_private_documentation_provisions_grammar_before_offline_routes():
     section = _private_section()
-    before_offline = section.split("```python", 2)[1]
-    assert "deliberately unpublished" in " ".join(before_offline.split())
+    assert "deliberately unpublished" in " ".join(section.split())
     assert "pandoc-xml-validation-rnc@2" in section
     shell_blocks = [
         block.replace("\\\n", " ").split()
         for block in re.findall(r"```sh\n(.*?)```", section, flags=re.DOTALL)
     ]
+    (fetch,) = [command for command in shell_blocks if command[:3] == ["pyxsd", "catalog", "fetch"]]
+    assert fetch[fetch.index("--cache-root") + 1] == ".cache"
+    assert "--allow-network" in fetch
+    assert fetch[fetch.index("--allow-origin") + 1] == (
+        "https://release-assets.githubusercontent.com"
+    )
     (cli,) = [command for command in shell_blocks if command[:3] == ["pyxsd", "pipeline", "routes"]]
     assert cli[cli.index("--cache-root") + 1] == ".cache"
     assert "--offline" in cli
+    assert cli[cli.index("--allow-origin") + 1] == ("https://release-assets.githubusercontent.com")
+    local = _private_local_provisioning()
+    _private_common_example()
+    assert "pandoc-xml-validation-rnc-2.zip" in local
+    assert section.index(local) < section.index(_private_offline_block())
     assert "ROUTE_ID" not in section
 
 
@@ -507,3 +565,121 @@ def test_documented_private_offline_example_runs_from_a_fresh_cache(tmp_path):
     assert (work / "ingredient.docx").read_bytes().startswith(b"PK\x03\x04")
     grammar = Catalog.discover().get("catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2")
     assert VerifiedResourceStore(ResourceCache(work / ".cache")).contains(grammar)
+
+
+REDIRECT_ORIGIN = "https://release-assets.githubusercontent.com"
+REDIRECT_URL = f"{REDIRECT_ORIGIN}/github-production-release-asset/pandoc-xml-validation-rnc-2.zip"
+
+
+class _RedirectTransport:
+    def __init__(self, archive: bytes) -> None:
+        self.archive = archive
+        self.requests: list[str] = []
+
+    def fetch(self, url: str, *, limits):
+        del limits
+        self.requests.append(url)
+        if url == PANDOC_COMPONENT_URL:
+            return RemoteResponse(url, 302, {"Location": REDIRECT_URL}, b"")
+        if url == REDIRECT_URL:
+            return RemoteResponse(url, 200, {}, self.archive)
+        raise AssertionError(f"unexpected URL {url}")
+
+
+def _resolve_public(_host: str, _port: int) -> list[str]:
+    return ["93.184.216.34"]
+
+
+def _installed_executable() -> Path:
+    candidate = Path(sys.executable).with_name("pyxsd")
+    if candidate.is_file():
+        return candidate
+    found = shutil.which("pyxsd")
+    assert found is not None
+    return Path(found)
+
+
+def _run_documented(command: list[str], cwd: Path, env: dict[str, str]):
+    completed = subprocess.run(
+        [str(_installed_executable()), *command[1:]],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    return completed
+
+
+def test_documented_cached_private_workflow_works_after_redirected_fetch_without_zip(tmp_path):
+    _require_real_pandoc()
+    work = tmp_path / "cached-private-example"
+    shutil.copytree(
+        ROOT / "tests" / "fixtures" / "private-ingredient",
+        work / "tests" / "fixtures" / "private-ingredient",
+    )
+    assert not (work / "pandoc-xml-validation-rnc-2.zip").exists()
+
+    catalog = Catalog.discover()
+    record = catalog.get(PANDOC_COMPONENT_ID)
+    store = VerifiedResourceStore(ResourceCache(work / ".cache"))
+    transport = _RedirectTransport(local_component_archive())
+    policy = CatalogResourcePolicy(
+        catalog,
+        RemoteResourcePolicy(
+            transport=transport,
+            resolver=_resolve_public,
+            allowed_origins=(REDIRECT_ORIGIN,),
+        ),
+        store=store,
+        fetch_mode=FetchMode.OFFLINE,
+    )
+    catalog.fetch([str(record.id)], store, policy)
+    assert transport.requests == [PANDOC_COMPONENT_URL, REDIRECT_URL]
+    with pytest.raises(ResourcePolicyError, match="release-assets"):
+        CatalogResourcePolicy(
+            catalog,
+            RemoteResourcePolicy(),
+            store=store,
+            fetch_mode=FetchMode.OFFLINE,
+        ).read(str(record.id), base=None, purpose="schema")
+
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHONHOME", None)
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", _private_common_example()],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert not (work / "pandoc-xml-validation-rnc-2.zip").exists()
+    assert (work / "ingredient.docx").read_bytes().startswith(b"PK\x03\x04")
+
+    section = _private_section()
+    shell_blocks = [
+        block.replace("\\\n", " ").split()
+        for block in re.findall(r"```sh\n(.*?)```", section, flags=re.DOTALL)
+    ]
+    (routes,) = [
+        command for command in shell_blocks if command[:3] == ["pyxsd", "pipeline", "routes"]
+    ]
+    listed = _run_documented(routes, work, env)
+    assert "ingredient-docx-standard@1" in listed.stdout
+    without_origin = routes.copy()
+    origin_index = without_origin.index("--allow-origin")
+    del without_origin[origin_index : origin_index + 2]
+    unauthorized = subprocess.run(
+        [str(_installed_executable()), *without_origin[1:]],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert unauthorized.returncode == 0
+    assert "release-assets" in unauthorized.stdout + unauthorized.stderr

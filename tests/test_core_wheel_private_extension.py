@@ -186,9 +186,12 @@ def test_private_extension_from_wheels(tmp_path):
     assert not tmp_path.resolve().is_relative_to(CATALOG_ROOT)
     shutil.copytree(CATALOG_ROOT / PROJECT, tmp_path / PROJECT)
     readme = (CATALOG_ROOT / "README.md").read_text(encoding="utf-8")
-    example = readme.split("### Local records plus installed records", 1)[1]
-    first, second = example.split("```python\n")[1:3]
-    python_example = first.split("```", 1)[0] + "\n" + second.split("```", 1)[0]
+    example = readme.split("### Local records plus installed records", 1)[1].split(
+        "### Replace one record", 1
+    )[0]
+    blocks = [block.split("```", 1)[0] for block in example.split("```python\n")[1:4]]
+    assert len(blocks) == 3
+    python_example = "\n".join(blocks)
     imports = collect_public_imports(
         python_example + PYTHON_EVIDENCE + SECOND_PROJECT,
         "README example and second project",
@@ -247,6 +250,8 @@ def test_private_extension_from_wheels(tmp_path):
         "--cache-root",
         ".cache",
         "--offline",
+        "--allow-origin",
+        "https://release-assets.githubusercontent.com",
         "--json",
     )
     cli = (python, "-I", "-m", "pyxsd", "pipeline")

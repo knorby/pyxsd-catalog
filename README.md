@@ -548,23 +548,47 @@ assert [str(item.id) for item in resolved.implementations] == [
 
 Pass `formula` and `implementation` to `Pipeline.routes` to plan one chain
 and run the route it returns. The built-in XSLT provider ships inside pyxsd
-rather than as an entry point, so it is bound explicitly:
+rather than as an entry point, so it is bound explicitly.
 
-Before the offline example runs, provision the pinned Pandoc validation
-grammar into the same `.cache` directory. Once the external component archive
-is published, this command fills the cache:
+Provision the pinned Pandoc validation grammar into `.cache`. Once the external
+component archive is published, this command fetches it through the authorized
+GitHub release redirect:
 
 ```sh
 pyxsd catalog fetch catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2 \
-  --cache-root .cache --allow-network
+  --cache-root .cache --allow-network \
+  --allow-origin https://release-assets.githubusercontent.com
 ```
 
 That archive URL is deliberately unpublished until maintainer publication
 review; the test suite never treats it as live. In a pre-publication checkout,
-place the locally received `pandoc-xml-validation-rnc-2.zip` in the working
-directory. The offline example below provisions its verified bytes through the
-public store API before it unpacks `.available`; the same `.cache` then serves
-the CLI offline example.
+provision the verified grammar once from a locally received
+`pandoc-xml-validation-rnc-2.zip` with the public store API. This separate step
+is only for the unpublished archive; the cached offline example below needs
+only `.cache` and no local ZIP:
+
+```python
+from pathlib import Path
+
+from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
+from pyxsd.resource_policy import ResourceData
+
+official = Catalog.discover()
+store = VerifiedResourceStore(ResourceCache(".cache"))
+grammar = official.get("catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2")
+assert grammar.url is not None
+store.put(
+    grammar,
+    ResourceData(
+        grammar.url,
+        Path("pandoc-xml-validation-rnc-2.zip").read_bytes(),
+    ),
+    provenance=grammar.provenance,
+)
+```
+
+With the grammar in the verified cache, the common offline example reads only
+`.cache` and authorizes the cached redirect origin:
 
 ```python
 from base64 import b64decode
@@ -587,27 +611,19 @@ from pyxsd.pipeline import (
 )
 from pyxsd.providers import ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
-from pyxsd.resource_policy import ResourceData
 from pyxsd.xdm import XdmDocument
 
 providers = ProviderRegistry(catalog=catalog)
 providers.register(catalog.get("catalog:pyxsd.official/provider/xslt@builtin-1"), XsltProvider)
 store = VerifiedResourceStore(ResourceCache(".cache"))
-grammar = catalog.get("catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2")
-assert grammar.url is not None
-store.put(
-    grammar,
-    ResourceData(
-        grammar.url,
-        Path("pandoc-xml-validation-rnc-2.zip").read_bytes(),
-    ),
-    provenance=grammar.provenance,
-)
 pipeline = Pipeline(
     catalog=catalog,
     providers=providers,
     resource_policy=CatalogResourcePolicy(
-        catalog, RemoteResourcePolicy(), store=store, fetch_mode=FetchMode.OFFLINE
+        catalog,
+        RemoteResourcePolicy(allowed_origins=("https://release-assets.githubusercontent.com",)),
+        store=store,
+        fetch_mode=FetchMode.OFFLINE,
     ),
 )
 data = Path("tests/fixtures/private-ingredient/ingredient.xml").read_bytes()
@@ -637,7 +653,8 @@ result = pipeline.run_route(candidate, document)
 Path("ingredient.docx").write_bytes(b64decode(result.final_document.xdm[0].lexical))
 ```
 
-The CLI lists the same chain under the same two IDs offline from that cache:
+The CLI lists the same chain under the same two IDs offline from that cache,
+authorizing the cached redirect origin as well:
 
 ```sh
 pyxsd pipeline routes tests/fixtures/private-ingredient/ingredient.xml \
@@ -646,7 +663,8 @@ pyxsd pipeline routes tests/fixtures/private-ingredient/ingredient.xml \
   --formula catalog:example.ingredients/formula/ingredient-docx@1 \
   --implementation catalog:example.ingredients/implementation/ingredient-docx-standard@1 \
   --catalog tests/fixtures/private-ingredient --installed-catalogs \
-  --cache-root .cache --offline
+  --cache-root .cache --offline \
+  --allow-origin https://release-assets.githubusercontent.com
 ```
 
 Pass one returned ID to `pyxsd pipeline run` with the same options and
