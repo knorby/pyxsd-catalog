@@ -91,6 +91,7 @@ _BUNDLE_KEYS = frozenset(
     {
         "kind",
         "formula",
+        "implementation",
         "name",
         "sha256",
         "size",
@@ -200,12 +201,21 @@ def wheel_asset_name(version: str) -> str:
     return f"pyxsd_catalog-{checked}-py3-none-any.whl"
 
 
-def release_asset_name(formula_id: str, version: str) -> str:
-    """Return the deterministic formula bundle filename for one catalog version."""
+def release_asset_name(formula_id: str, version: str, implementation_id: str | None = None) -> str:
+    """Return the deterministic formula bundle filename for one catalog version.
+
+    Omitting ``implementation_id`` preserves the formula-only default filename.
+    Supplying one includes the implementation name and revision in the filename
+    for a selected-implementation bundle.
+    """
 
     checked = _version(version)
     match = _catalog_id(formula_id, "formula", kind="formula")
-    return f"pyxsd_catalog-{match['name']}-{match['revision']}-{checked}.tar.zst"
+    selected = ""
+    if implementation_id is not None:
+        implementation = _catalog_id(implementation_id, "implementation", kind="implementation")
+        selected = f"{implementation['name']}-{implementation['revision']}-"
+    return f"pyxsd_catalog-{match['name']}-{match['revision']}-{selected}{checked}.tar.zst"
 
 
 def _digest(value: object, label: str) -> str:
@@ -359,37 +369,48 @@ def _validate_bundle_member(value: object, member: str, label: str) -> None:
 
 
 def _validate_bundle_asset(
-    formula: str,
+    implementation: str,
     value: object,
     *,
     version: str,
     catalog_records: set[str],
     catalog_resources: set[str],
 ) -> None:
-    match = _catalog_id(formula, "bundle formula", kind="formula")
-    item = _dict(value, f"bundle {formula}")
-    _keys(item, _BUNDLE_KEYS, f"bundle {formula}")
+    _catalog_id(implementation, "bundle implementation", kind="implementation")
+    item = _dict(value, f"bundle {implementation}")
+    _keys(item, _BUNDLE_KEYS, f"bundle {implementation}")
     if item["kind"] != "bundle":
-        _fail(f"bundle {formula} kind must be 'bundle'")
-    if item["formula"] != formula:
-        _fail(f"bundle {formula} formula field {item['formula']!r} does not match its key")
-    if item["name"] != release_asset_name(formula, version):
-        _fail(f"bundle {formula} name is not the deterministic release asset name")
-    _digest(item["sha256"], f"bundle {formula} sha256")
-    _size(item["size"], f"bundle {formula} size")
+        _fail(f"bundle {implementation} kind must be 'bundle'")
+    formula = item["formula"]
+    match = _catalog_id(formula, "bundle formula", kind="formula")
+    if formula not in catalog_records:
+        _fail(f"bundle {implementation} formula {formula!r} is not in catalog_records")
+    if implementation not in catalog_records:
+        _fail(f"bundle {implementation} implementation is not in catalog_records")
+    if item["implementation"] != implementation:
+        _fail(
+            f"bundle {implementation} implementation field "
+            f"{item['implementation']!r} does not match its key"
+        )
+    if item["name"] != release_asset_name(formula, version, implementation):
+        _fail(f"bundle {implementation} name is not the deterministic release asset name")
+    _digest(item["sha256"], f"bundle {implementation} sha256")
+    _size(item["size"], f"bundle {implementation} size")
     if item["namespace"] != match["namespace"]:
-        _fail(f"bundle {formula} namespace does not match its formula ID")
+        _fail(f"bundle {implementation} namespace does not match its formula ID")
     revision = item["manifest_revision"]
     if not isinstance(revision, str) or _TOKEN_PATTERN.fullmatch(revision) is None:
-        _fail(f"bundle {formula} manifest_revision must be a nonblank identity token")
+        _fail(f"bundle {implementation} manifest_revision must be a nonblank identity token")
     records = _id_list(item["records"], "bundle record", sort_label="records")
     for record_id in records:
         if record_id not in catalog_records:
-            _fail(f"bundle {formula} record {record_id} is not in catalog_records")
-    resource_ids = _validate_bundle_resources(item["resources"], formula, catalog_resources)
-    _validate_bundle_licenses(item["licenses"], formula, resource_ids)
-    _validate_bundle_member(item["notice"], "NOTICE", f"bundle {formula} NOTICE")
-    _validate_bundle_member(item["bundle_json"], "bundle.json", f"bundle {formula} bundle.json")
+            _fail(f"bundle {implementation} record {record_id} is not in catalog_records")
+    resource_ids = _validate_bundle_resources(item["resources"], implementation, catalog_resources)
+    _validate_bundle_licenses(item["licenses"], implementation, resource_ids)
+    _validate_bundle_member(item["notice"], "NOTICE", f"bundle {implementation} NOTICE")
+    _validate_bundle_member(
+        item["bundle_json"], "bundle.json", f"bundle {implementation} bundle.json"
+    )
 
 
 def validate_release_index(document: object) -> None:
@@ -458,12 +479,12 @@ def validate_release_index(document: object) -> None:
     _size(wheel["size"], "wheel size")
     bundles = _dict(assets["bundles"], "bundles")
     if list(bundles) != sorted(bundles):
-        _fail("bundles must be sorted by formula ID")
+        _fail("bundles must be sorted by selected implementation ID")
     record_set = set(records)
     resource_set = set(resources)
-    for formula, entry in bundles.items():
+    for implementation, entry in bundles.items():
         _validate_bundle_asset(
-            formula,
+            implementation,
             entry,
             version=version,
             catalog_records=record_set,
@@ -517,12 +538,21 @@ def canonical_json(document: object) -> bytes:
 
 
 def core_release_index(document: object) -> dict[str, Any]:
-    """Project a validated rich release index to pyxsd's strict version-1 form."""
+    """Project a validated rich release index to pyxsd's strict version-1 form.
+
+    Each formula maps to exactly one default selected bundle: the first entry in
+    the sorted selected-implementation keys, which matches the first resolved
+    implementation with declared content. Alternative selections remain only in
+    the rich index for explicit manual installation.
+    """
 
     validate_release_index(document)
     root = document
     assert isinstance(root, dict)
     bundles = root["assets"]["bundles"]
+    defaults: dict[str, dict[str, Any]] = {}
+    for entry in bundles.values():
+        defaults.setdefault(entry["formula"], entry)
     return {
         "version": 1,
         "tag": root["catalog"]["tag"],
@@ -533,7 +563,7 @@ def core_release_index(document: object) -> dict[str, Any]:
                 "sha256": entry["sha256"],
                 "size": entry["size"],
             }
-            for formula, entry in sorted(bundles.items())
+            for formula, entry in sorted(defaults.items())
         },
     }
 
@@ -541,9 +571,10 @@ def core_release_index(document: object) -> dict[str, Any]:
 def verify_release_assets(directory: str | Path, *, core_version: str) -> dict[str, Any]:
     """Verify one release directory, its checksums, wheel, and core compatibility.
 
-    The directory must contain exactly the wheel, formula bundles, strict
-    ``release.json``, rich ``release-index.json``, and ``SHA256SUMS`` named by
-    the index. The wheel must embed the matching strict index and legal files.
+    The directory must contain exactly the wheel, selected-implementation
+    bundles, standalone strict ``release.json``, rich ``release-index.json``,
+    and ``SHA256SUMS`` named by the index. The Python/TOML-only wheel must not
+    embed ``release.json`` and must contain the matching legal files.
     ``core_version`` must satisfy the declared core range.
     """
 
@@ -618,8 +649,12 @@ def verify_release_assets(directory: str | Path, *, core_version: str) -> dict[s
     with zipfile.ZipFile(actual[wheel["name"]]) as archive:
         names = set(archive.namelist())
         release_member = "pyxsd_catalog/manifests/release.json"
-        if release_member not in names or archive.read(release_member) != core_bytes:
-            _fail("wheel is missing the matching manifests/release.json")
+        if release_member in names:
+            _fail("wheel must not embed pyxsd_catalog/manifests/release.json")
+        package_members = sorted(name for name in names if name.startswith("pyxsd_catalog/"))
+        unsupported = [name for name in package_members if not name.endswith((".py", ".toml"))]
+        if unsupported:
+            _fail(f"wheel package member {unsupported[0]} is not Python or TOML")
         prefix = f"pyxsd_catalog-{version}.dist-info/licenses/"
         for entry in typed["legal"]:
             member = prefix + entry["member"]

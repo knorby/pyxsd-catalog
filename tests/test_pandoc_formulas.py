@@ -362,6 +362,7 @@ def test_real_xhtml_docx_formula(catalog, tmp_path):
     (candidate,) = routes.available
     result = pipeline.run_route(candidate, document).final_document
     assert result.format == target
+    assert result.provenance.parents[0].parents == (document.provenance,)
     assert result.provenance.details["pandoc-version"] == probe.observed_version
     assert result.provenance.details["schema"] == f"{NS}/{VALIDATION}"
     assert result.provenance.details["schema-sha256"] == PANDOC_GRAMMAR_SHA256

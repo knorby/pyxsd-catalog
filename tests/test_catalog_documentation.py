@@ -343,3 +343,39 @@ def test_changelog_records_vocabulary_oriented_guidance():
         "acquisition",
     ):
         assert phrase in text, phrase
+
+
+def test_release_docs_describe_selected_bundles_standalone_index_and_component_notices():
+    docs = _guidance_text("docs/releasing.md")
+    readme = _guidance_text("README.md")
+    changelog = _guidance_text("CHANGELOG.md")
+    for text in (docs, readme, changelog):
+        for phrase in (
+            "selected implementation",
+            "default",
+            "alternative",
+            "release.json",
+            "release-index.json",
+            "standalone",
+        ):
+            assert phrase in text, phrase
+    for text in (docs, readme):
+        for phrase in (
+            "python and toml",
+            "does not embed",
+            "component",
+            "notice",
+        ):
+            assert phrase in text, phrase
+    assert "wheel retains the package `notice`, `license`, and `licenses/` files" not in docs
+    for phrase in (
+        "does not embed",
+        "release.json",
+        "default",
+        "manually",
+        "unpublished",
+        "publication gate",
+    ):
+        assert phrase in docs, phrase
+    for phrase in ("xrechnung-reportlab", "xrechnung-xhtml-weasyprint"):
+        assert phrase in docs, phrase

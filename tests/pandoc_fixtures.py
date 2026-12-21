@@ -162,6 +162,7 @@ __all__ = [
     "PANDOC_GRAMMAR_SHA256",
     "PANDOC_GRAMMAR_SIZE",
     "cached_pandoc_grammar",
+    "fake_pandoc",
     "local_component_archive",
     "seed_pandoc_component",
     "stored_pandoc_grammar",

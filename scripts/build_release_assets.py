@@ -2,11 +2,11 @@
 
 Run ``build`` inside an environment that has a candidate pyxsd wheel and the
 built base pyxsd-catalog wheel installed (never an editable checkout). The
-build discovers the installed catalog snapshot, builds every formula bundle
-that carries catalog content, embeds the strict version-1 ``release.json`` in
-the release wheel, and writes the rich ``release-index.json`` and
-``SHA256SUMS`` beside the wheel and bundles. ``verify`` checks the resulting
-directory and its core compatibility separately.
+build discovers the installed catalog snapshot, builds one selected bundle per
+formula implementation with declared catalog content, writes the standalone
+strict version-1 ``release.json`` and rich ``release-index.json``, and writes
+``SHA256SUMS`` beside the Python/TOML-only wheel and bundles. ``verify`` checks
+the resulting directory and its core compatibility separately.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import tarfile
 import tempfile
 import tomllib
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,8 @@ from pyxsd.catalog import (
     CatalogResourcePolicy,
     FetchMode,
     FormulaRecord,
+    ImplementationRecord,
+    ResolvedFormula,
     ResourceCache,
     ResourceFetcher,
     ResourceLimits,
@@ -62,6 +65,14 @@ REMOTE_LIMITS = RemoteLimits(
     read_timeout=120.0,
     request_seconds=300.0,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _SelectedBundle:
+    formula: FormulaRecord
+    implementation: ImplementationRecord
+    resolved: ResolvedFormula
+    resources: tuple[str, ...]
 
 
 def _digest_bytes(data: bytes) -> str:
@@ -110,7 +121,6 @@ def _verify_installed_snapshot(root: Path, version: str) -> None:
         for file in (distribution.files or ())
         if str(file).startswith("pyxsd_catalog/")
     }
-    installed.discard("pyxsd_catalog/manifests/release.json")
     if installed != set(expected):
         missing = sorted(set(expected) - installed)
         extra = sorted(installed - set(expected))
@@ -142,17 +152,21 @@ def _snapshot(catalog: Catalog) -> tuple[list[str], list[str]]:
     return record_ids, resource_ids
 
 
-def _formulas_with_content(catalog: Catalog) -> list[tuple[FormulaRecord, list[str]]]:
-    entries: list[tuple[FormulaRecord, list[str]]] = []
+def _selected_bundles(catalog: Catalog) -> list[_SelectedBundle]:
+    entries: list[_SelectedBundle] = []
     formulas = sorted(
         (record for record in catalog.records.values() if isinstance(record, FormulaRecord)),
         key=lambda record: str(record.id),
     )
     for record in formulas:
-        lock = json.loads(CatalogLock.create(catalog, record).to_json())
-        resources = sorted(lock.get("resources", ()))
-        if resources:
-            entries.append((record, resources))
+        resolved = resolve_formula(catalog, record)
+        for implementation in resolved.implementations:
+            lock = json.loads(
+                CatalogLock.create(catalog, record, implementation=implementation).to_json()
+            )
+            resources = tuple(sorted(lock.get("resources", ())))
+            if resources:
+                entries.append(_SelectedBundle(record, implementation, resolved, resources))
     return entries
 
 
@@ -203,14 +217,20 @@ def _build_bundle_asset(
     catalog: Catalog,
     store: VerifiedResourceStore,
     out_dir: Path,
-    record: FormulaRecord,
+    selection: _SelectedBundle,
     version: str,
 ) -> dict[str, Any]:
-    formula = str(record.id)
-    resolved = resolve_formula(catalog, record)
-    name = release.release_asset_name(formula, version)
+    formula = str(selection.formula.id)
+    implementation = str(selection.implementation.id)
+    name = release.release_asset_name(formula, version, implementation)
     path = out_dir / name
-    index = build_bundle(resolved, store, path, catalog=catalog)
+    index = build_bundle(
+        selection.resolved,
+        store,
+        path,
+        catalog=catalog,
+        implementation=implementation,
+    )
     members = _read_bundle_members(
         path,
         {"bundle.json", "NOTICE", *(item.member for item in index.licenses)},
@@ -242,6 +262,7 @@ def _build_bundle_asset(
     return {
         "kind": "bundle",
         "formula": formula,
+        "implementation": implementation,
         "name": name,
         "sha256": _digest_bytes(raw),
         "size": len(raw),
@@ -270,15 +291,14 @@ def _copy_for_wheel(root: Path, stage: Path) -> None:
     shutil.copytree(
         root / "src",
         stage / "src",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "release.json"),
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
 
 
-def _build_wheel(root: Path, version: str, release_bytes: bytes, out_dir: Path) -> Path:
+def _build_wheel(root: Path, version: str, out_dir: Path) -> Path:
     with tempfile.TemporaryDirectory(prefix="pyxsd-catalog-wheel-stage-") as temporary:
         stage = Path(temporary) / "project"
         _copy_for_wheel(root, stage)
-        (stage / "src" / "pyxsd_catalog" / "manifests" / "release.json").write_bytes(release_bytes)
         env = dict(os.environ)
         env["SOURCE_DATE_EPOCH"] = "0"
         completed = subprocess.run(
@@ -299,27 +319,32 @@ def _build_wheel(root: Path, version: str, release_bytes: bytes, out_dir: Path) 
     return wheel
 
 
-def _verify_wheel_snapshot(wheel: Path, root: Path, release_bytes: bytes) -> None:
+def _verify_wheel_snapshot(wheel: Path, root: Path, version: str) -> None:
     source_root = root / "src"
     package_root = source_root / "pyxsd_catalog"
     expected = {
         path.relative_to(source_root).as_posix(): path.read_bytes()
         for path in package_root.rglob("*")
-        if path.is_file()
-        and "__pycache__" not in path.parts
-        and path.suffix != ".pyc"
-        and path.relative_to(source_root).as_posix() != "pyxsd_catalog/manifests/release.json"
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
     }
     release_member = "pyxsd_catalog/manifests/release.json"
+    legal_prefix = f"pyxsd_catalog-{version}.dist-info/licenses/"
     with zipfile.ZipFile(wheel) as archive:
-        names = {name for name in archive.namelist() if name.startswith("pyxsd_catalog/")}
-        if names != set(expected) | {release_member}:
+        all_names = set(archive.namelist())
+        if release_member in all_names:
+            raise RuntimeError(f"release wheel must not embed {release_member}")
+        names = {name for name in all_names if name.startswith("pyxsd_catalog/")}
+        if names != set(expected):
             raise RuntimeError("release wheel contents do not match the source snapshot")
         for name, data in expected.items():
             if archive.read(name) != data:
                 raise RuntimeError(f"release wheel file {name} does not match source")
-        if archive.read(release_member) != release_bytes:
-            raise RuntimeError("release wheel release.json does not match generated index")
+        for member in sorted(release.LEGAL_MEMBERS):
+            legal = legal_prefix + member
+            if legal not in all_names:
+                raise RuntimeError(f"release wheel is missing legal file {member}")
+            if archive.read(legal) != (root / member).read_bytes():
+                raise RuntimeError(f"release wheel legal file {member} does not match source")
 
 
 def build_release_assets(
@@ -344,17 +369,17 @@ def build_release_assets(
     store = VerifiedResourceStore(ResourceCache(cache_root), STORE_LIMITS)
     catalog = Catalog.discover()
     record_ids, resource_ids = _snapshot(catalog)
-    formulas = _formulas_with_content(catalog)
+    selections = _selected_bundles(catalog)
     if allow_network:
         _fetch_resources(
             catalog,
             store,
-            [resource for _record, resources in formulas for resource in resources],
+            [resource for selection in selections for resource in selection.resources],
         )
     bundles: dict[str, dict[str, Any]] = {}
-    for record, _resources in formulas:
-        asset = _build_bundle_asset(catalog, store, out, record, version)
-        bundles[str(record.id)] = asset
+    for selection in selections:
+        asset = _build_bundle_asset(catalog, store, out, selection, version)
+        bundles[str(selection.implementation.id)] = asset
 
     legal = []
     for member in sorted(release.LEGAL_MEMBERS):
@@ -381,17 +406,9 @@ def build_release_assets(
             "assets": {"wheel": wheel_entry, "bundles": bundles},
         }
 
-    placeholder = {
-        "kind": "wheel",
-        "name": release.wheel_asset_name(version),
-        "sha256": "0" * 64,
-        "size": 0,
-    }
-    provisional = document(placeholder)
-    core_bytes = release.canonical_json(release.core_release_index(provisional))
     with tempfile.TemporaryDirectory(prefix="pyxsd-catalog-wheel-out-") as temporary:
-        built = _build_wheel(root_path, version, core_bytes, Path(temporary))
-        _verify_wheel_snapshot(built, root_path, core_bytes)
+        built = _build_wheel(root_path, version, Path(temporary))
+        _verify_wheel_snapshot(built, root_path, version)
         wheel_bytes = built.read_bytes()
     wheel_name = release.wheel_asset_name(version)
     (out / wheel_name).write_bytes(wheel_bytes)
@@ -404,6 +421,7 @@ def build_release_assets(
         }
     )
     release.validate_release_index(final_document)
+    core_bytes = release.canonical_json(release.core_release_index(final_document))
     (out / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(final_document))
     (out / release.CORE_RELEASE_INDEX_NAME).write_bytes(core_bytes)
     files = sorted(

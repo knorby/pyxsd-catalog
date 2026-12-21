@@ -9,12 +9,60 @@ from pathlib import Path
 
 import pytest
 
+from pandoc_fixtures import PANDOC_COMPONENT_ID, local_component_archive
 from test_core_wheel_xhtml import core_imports
 from test_pandoc_integration import assert_docx
 from test_private_extension import DOCX, FORMULA, INGREDIENT, NESTED_STEPS, STANDARD, STANDARD_STEP
 
 CATALOG_ROOT = Path(__file__).resolve().parents[1]
 PROJECT = Path("tests/fixtures/private-ingredient")
+
+SEED_CACHE_SCRIPT = """
+import sys
+from pathlib import Path
+
+from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
+from pyxsd.resource_policy import ResourceData
+
+cache_root, archive_path, record_id = sys.argv[1:]
+catalog = Catalog.discover()
+record = catalog.get(record_id)
+assert record.path is None and record.url is not None
+store = VerifiedResourceStore(ResourceCache(cache_root))
+store.put(record, ResourceData(record.url, Path(archive_path).read_bytes()),
+          provenance=record.provenance)
+"""
+
+MCP_SERVER_SCRIPT = """
+import os
+from pathlib import Path
+
+from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
+from pyxsd.resource_policy import ResourceData
+from pyxsd.mcp import pipeline_service
+
+original_init = pipeline_service.PipelineService.__init__
+
+def seeded_init(self, *args, **kwargs):
+    original_init(self, *args, **kwargs)
+    catalog = Catalog.discover()
+    record = catalog.get(os.environ["PYXSD_TEST_PANDOC_ID"])
+    store = VerifiedResourceStore(ResourceCache(self.cache_root))
+    store.put(
+        record,
+        ResourceData(
+            record.url,
+            Path(os.environ["PYXSD_TEST_PANDOC_ARCHIVE"]).read_bytes(),
+        ),
+        provenance=record.provenance,
+    )
+
+pipeline_service.PipelineService.__init__ = seeded_init
+
+from pyxsd.mcp.__main__ import main
+
+raise SystemExit(main(["--no-persist", "--execution-backend", "trusted-local"]))
+"""
 
 MCP_SCRIPT = """
 import asyncio
@@ -29,8 +77,12 @@ from mcp.client.stdio import stdio_client
 project, source, target, formula, implementation, *steps = sys.argv[1:]
 server = StdioServerParameters(
     command=sys.executable,
-    args=["-I", "-m", "pyxsd.mcp", "--no-persist", "--execution-backend", "trusted-local"],
-    env={"PATH": os.environ["PATH"]},
+    args=["-I", os.environ["PYXSD_TEST_MCP_SERVER"]],
+    env={
+        "PATH": os.environ["PATH"],
+        "PYXSD_TEST_PANDOC_ID": os.environ["PYXSD_TEST_PANDOC_ID"],
+        "PYXSD_TEST_PANDOC_ARCHIVE": os.environ["PYXSD_TEST_PANDOC_ARCHIVE"],
+    },
 )
 
 async def main():
@@ -165,6 +217,13 @@ def test_private_extension_from_wheels(tmp_path):
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
+    component_archive = tmp_path / "pandoc-component.zip"
+    component_archive.write_bytes(local_component_archive())
+    mcp_server = tmp_path / "mcp_server.py"
+    mcp_server.write_text(MCP_SERVER_SCRIPT, encoding="utf-8")
+    env["PYXSD_TEST_PANDOC_ID"] = PANDOC_COMPONENT_ID
+    env["PYXSD_TEST_PANDOC_ARCHIVE"] = str(component_archive)
+    env["PYXSD_TEST_MCP_SERVER"] = str(mcp_server)
 
     def run(*argv, cwd=tmp_path):
         completed = subprocess.run(
@@ -179,6 +238,15 @@ def test_private_extension_from_wheels(tmp_path):
     run("uv", "--no-config", "pip", "install", "--python", python, f"{core}[mcp]", str(catalog))
     run(python, "-I", "-c", INSTALLED_IMPORT_AUDIT, json.dumps(imports))
     steps = [STANDARD_STEP, *NESTED_STEPS]
+    run(
+        python,
+        "-I",
+        "-c",
+        SEED_CACHE_SCRIPT,
+        str(tmp_path / ".cache"),
+        str(component_archive),
+        PANDOC_COMPONENT_ID,
+    )
     run(python, "-I", "-c", python_example + PYTHON_EVIDENCE, FORMULA, STANDARD, *steps)
 
     common = (
@@ -199,6 +267,15 @@ def test_private_extension_from_wheels(tmp_path):
         "--json",
     )
     cli = (python, "-I", "-m", "pyxsd", "pipeline")
+    run(
+        python,
+        "-I",
+        "-c",
+        SEED_CACHE_SCRIPT,
+        str(tmp_path / "cli-cache"),
+        str(component_archive),
+        PANDOC_COMPONENT_ID,
+    )
     (route,) = json.loads(run(*cli, "routes", *common))["available"]
     assert [step["transform_id"] for step in route["steps"]] == steps
     ran = json.loads(run(*cli, "run", *common, "--route", route["id"], "--output", "docx=cli.docx"))

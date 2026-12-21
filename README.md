@@ -695,15 +695,24 @@ or the executor `PATH`; grant `PYXSD_WEASYPRINT_CLI` or `PATH` to that provider.
 
 ## Release assets
 
-Release assets are built from one installed catalog snapshot: the same-tag
-wheel embeds the strict version-1 `release.json` that `pyxsd catalog install`
-reads, formula bundles carry the content closures of shipped formulas with
-their NOTICE and upstream license files, and `release-index.json` records the
-tested core range `>=1.6.0,<1.7`, manifest/provider compatibility, exact
+Release assets are built from one installed catalog snapshot. The same-tag
+wheel is a Python and TOML-only package that does not embed `release.json`;
+the standalone strict version-1 `release.json` release asset that
+`pyxsd catalog install` reads maps each formula to exactly one default
+selected bundle, the first resolved implementation with declared content.
+Each selected implementation with declared content has its own deterministic
+bundle and matching selected lock; the ReportLab invoice bundle excludes XSL,
+CSS, and WeasyPrint-only content, and XHTML/WeasyPrint bundles include those
+nested implementation resources. Rich `release-index.json` entries are keyed
+by selected implementation ID, include `implementation`, and list every
+default and alternative selection for explicit manual installation, along with
+the tested core range `>=1.6.0,<1.7`, manifest/provider compatibility, exact
 record and resource identities, asset names, SHA-256 digests, and NOTICE
-digests. Released pyxsd `1.5.0` is excluded because it predates the required
-interfaces. See [Releasing](docs/releasing.md) for deterministic build,
-verification, offline import, manual tag/publish commands, and the pending
+digests. Component notices and upstream license files travel with their
+offline bundles, not the wheel. Released pyxsd `1.5.0` is excluded because it
+predates the required interfaces. See [Releasing](docs/releasing.md) for
+deterministic build, verification, offline import, manual tag/publish
+commands, the external Pandoc component publication gate, and the pending
 release-host redirect gate.
 
 ## Compatibility contract

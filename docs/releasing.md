@@ -1,11 +1,12 @@
 # Releasing pyxsd-catalog
 
 A catalog release is assembled from one installed catalog snapshot. The same
-snapshot produces the wheel, the required formula bundles, a SHA-256 manifest,
-a rich catalog-owned release index, and the strict version-1 `release.json`
-that pyxsd's generic `catalog install` reads. Build, verify, tag, and publish
-are separate operations; nothing in this repository tags, uploads, or publishes
-automatically.
+snapshot produces the Python and TOML-only wheel, one selected-implementation
+bundle for every formula implementation with declared content, a SHA-256
+manifest, a rich catalog-owned release index, and the standalone strict
+version-1 `release.json` that pyxsd's generic `catalog install` reads. Build,
+verify, tag, and publish are separate operations; nothing in this repository
+tags, uploads, or publishes automatically.
 
 ## Compatibility
 
@@ -53,31 +54,52 @@ uv pip install --python "$SCRATCH/release-env/bin/python" \
   --allow-network
 ```
 
-`--allow-network` fetches missing pinned upstream resources for formula
-bundles through the explicit resource policy; omit it to build from an already
-verified cache. The build emits:
+`--allow-network` fetches missing pinned upstream resources for the selected
+resource closures through the explicit resource policy; omit it to build from
+an already verified cache. The build emits:
 
-- `pyxsd_catalog-<version>-py3-none-any.whl`, with the strict `release.json`
-  embedded at `pyxsd_catalog/manifests/release.json`;
-- one deterministic `pyxsd_catalog-<formula>-<revision>-<version>.tar.zst`
-  bundle for every shipped formula with declared content (initially the
-  XHTML-to-DOCX Pandoc formula and the XRechnung invoice formula, whose closure
-  includes both old and new XHTML implementations);
-- `release-index.json`, the rich schema-versioned catalog release metadata;
-- `release.json`, the strict version-1 projection consumed by pyxsd; and
-- `SHA256SUMS`, covering the wheel, bundles, and both index files.
+- `pyxsd_catalog-<version>-py3-none-any.whl`, a Python and TOML-only package
+  with its package `LICENSE` and `NOTICE` under `.dist-info/licenses/`. The
+  wheel does not embed `release.json`, has no package `licenses/` directory,
+  and carries no component payloads or third-party component terms;
+- one deterministic selected-implementation bundle for every formula
+  implementation with declared content. The deterministic name includes the
+  formula name and revision and the implementation name and revision:
+  `pyxsd_catalog-<formula>-<revision>-<implementation>-<implementation-revision>-<version>.tar.zst`.
+  Initially this emits the XHTML-to-DOCX Pandoc selection and the
+  XRechnung invoice selections `xrechnung-reportlab@1`,
+  `xrechnung-xhtml-weasyprint@1`, and `xrechnung-xhtml-weasyprint@2`. The
+  ReportLab bundle excludes the XSL stylesheet, CSS, and WeasyPrint-only
+  content; each XHTML/WeasyPrint bundle includes them together with its nested
+  implementation resources. Every selected bundle matches its selected
+  `CatalogLock` closure;
+- `release-index.json`, the rich schema-versioned catalog release metadata
+  whose `assets.bundles` entries are keyed by selected implementation ID and
+  include the `implementation` field. It lists every selected implementation;
+- `release.json`, the standalone strict version-1 projection consumed by
+  pyxsd. It maps each formula to exactly one default selected bundle: the first
+  resolved implementation with declared content. Alternative selected bundles
+  appear only in `release-index.json` for explicit manual installation, and
+  core release discovery is not redesigned; and
+- `SHA256SUMS`, covering the wheel, every selected bundle, and both index
+  files.
 
 Bundle contents carry only formula content: exact record/resource identities,
 NOTICE text, and any upstream license files extracted from verified archives.
-The wheel retains the package `NOTICE`, `LICENSE`, and `licenses/` files.
+Component notices and license files travel with the offline bundles that carry
+them; for example, the Pandoc bundle retains the GPL `COPYING` file and
+modification notice, while the Python wheel retains only its Apache `LICENSE`
+and `NOTICE` legal files under `.dist-info/licenses/`.
 
 Build into a second empty directory to confirm deterministic asset names and
 digests, then compare the directories with `diff -r`.
 
 ## Verify offline
 
-`verify` checks the release directory, every checksum and size, the wheel's
-embedded strict `release.json` and legal files, and the declared core range.
+`verify` checks the release directory, every checksum and size, the rich
+`release-index.json` and its standalone strict `release.json` projection
+against each other, the wheel's Python/TOML-only package contents and legal
+files, and the declared core range. The wheel does not embed `release.json`.
 It records the installed core version's compatibility; a `1.5.0` candidate
 fails this metadata check as described above until core release preparation
 produces a compatible version.
@@ -90,21 +112,44 @@ produces a compatible version.
 
 Verify every bundle imports offline into a fresh verified cache without
 network access. Install the built release wheel and candidate core in a clean
-environment, then import each bundle with explicit byte budgets:
+environment, then import the default and alternative selected bundles with
+explicit byte budgets:
 
 ```sh
 "$SCRATCH/release-env/bin/python" -I -m pyxsd catalog import \
-  "$SCRATCH/release-assets"/pyxsd_catalog-xhtml-docx-1-0.1.0.tar.zst \
+  "$SCRATCH/release-assets"/pyxsd_catalog-xhtml-docx-2-xhtml-docx-pandoc-2-0.1.0.tar.zst \
   --cache-root "$SCRATCH/import-cache" \
   --max-source-bytes 268435456 --max-member-bytes 268435456
 "$SCRATCH/release-env/bin/python" -I -m pyxsd catalog import \
-  "$SCRATCH/release-assets"/pyxsd_catalog-xrechnung-invoice-pdf-1-0.1.0.tar.zst \
+  "$SCRATCH/release-assets"/pyxsd_catalog-xrechnung-invoice-pdf-1-xrechnung-reportlab-1-0.1.0.tar.zst \
+  --cache-root "$SCRATCH/import-cache" \
+  --max-source-bytes 268435456 --max-member-bytes 268435456
+"$SCRATCH/release-env/bin/python" -I -m pyxsd catalog import \
+  "$SCRATCH/release-assets"/pyxsd_catalog-xrechnung-invoice-pdf-1-xrechnung-xhtml-weasyprint-2-0.1.0.tar.zst \
   --cache-root "$SCRATCH/import-cache" \
   --max-source-bytes 268435456 --max-member-bytes 268435456
 ```
 
+The strict `release.json` asset names only the default bundle for each formula.
+To install an alternative selected implementation offline, import its
+deterministic bundle named in `release-index.json` manually; the rich index is
+the catalog of every selection. Package-based release discovery remains
+blocked rather than being worked around with an embedded JSON payload.
+
 Run the installed-wheel suite and patch coverage as described in
 [CONTRIBUTING.md](../CONTRIBUTING.md) before treating a candidate as ready.
+
+## External component publication gate
+
+The Pandoc validation grammar archive URL recorded in the manifest is
+deliberately unpublished until maintainer review authorizes creating the
+external repository and release asset. Tests exercise verified offline
+acquisition through the local archive hook named by
+`PYXSD_PANDOC_COMPONENT_ARCHIVE` or fake transports; they never claim that the
+live URL is available. The Python wheel and source distribution remain
+Apache-2.0 only, while the Pandoc offline bundle carries the component's GPL
+notice and license text. Actual HTTPS availability of that component archive
+is a post-review publication gate, like the release-host redirect gate below.
 
 ## Manual release workflow
 
@@ -123,8 +168,10 @@ separate explicit maintainer authorization:
 # Build and verify the exact assets first; keep the digests in the record.
 git tag -s v<version> -m "pyxsd-catalog <version>"
 # Create a draft GitHub release for the exact tag and upload the verified
-# wheel, bundles, release.json, release-index.json, and SHA256SUMS manually.
-# Publish distributions to the package index only after reviewing those files.
+# wheel, selected bundles, release.json, release-index.json, and SHA256SUMS
+# manually. The standalone release.json is a release asset, not embedded in
+# the wheel. Publish distributions to the package index only after reviewing
+# those files.
 ```
 
 ## Actual release-host redirect gate
