@@ -709,6 +709,35 @@ def test_build_is_deterministic_and_matches_metadata(builder, release_assets, as
     assert release.CHECKSUMS_NAME in first_files
 
 
+def test_build_sorts_selected_bundle_entries_globally(
+    builder, release_assets, assets, tmp_path, monkeypatch
+):
+    selected = builder._selected_bundles
+
+    def out_of_order(catalog):
+        by_id = {str(item.implementation.id): item for item in selected(catalog)}
+        return [
+            by_id[IMPLEMENTATION_INVOICE_REPORTLAB],
+            by_id[IMPLEMENTATION_PANDOC],
+            by_id[IMPLEMENTATION_INVOICE_XHTML_V1],
+            by_id[IMPLEMENTATION_INVOICE_XHTML_V2],
+        ]
+
+    monkeypatch.setattr(builder, "_selected_bundles", out_of_order)
+    directory = tmp_path / "reordered"
+    document = builder.build_release_assets(
+        directory,
+        cache_root=assets.root,
+        root=ROOT,
+        allow_network=False,
+    )
+    assert list(document["assets"]["bundles"]) == sorted(document["assets"]["bundles"])
+    assert document == release_assets.document
+    assert (directory / release.CORE_RELEASE_INDEX_NAME).read_bytes() == (
+        release_assets.directory / release.CORE_RELEASE_INDEX_NAME
+    ).read_bytes()
+
+
 def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets, assets):
     document = release_assets.document
     directory = release_assets.directory

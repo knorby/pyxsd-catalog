@@ -4,9 +4,11 @@ A catalog release is assembled from one installed catalog snapshot. The same
 snapshot produces the Python and TOML-only wheel, one selected-implementation
 bundle for every formula implementation with declared content, a SHA-256
 manifest, a rich catalog-owned release index, and the standalone strict
-version-1 `release.json` that pyxsd's generic `catalog install` reads. Build,
-verify, tag, and publish are separate operations; nothing in this repository
-tags, uploads, or publishes automatically.
+version-1 `release.json` projection. `pyxsd catalog import <selected bundle>`
+is the supported install path today; package-based `pyxsd catalog install`
+discovery is blocked because the wheel embeds no release index. Build, verify,
+tag, and publish are separate operations; nothing in this repository tags,
+uploads, or publishes automatically.
 
 ## Compatibility
 
@@ -76,11 +78,12 @@ an already verified cache. The build emits:
 - `release-index.json`, the rich schema-versioned catalog release metadata
   whose `assets.bundles` entries are keyed by selected implementation ID and
   include the `implementation` field. It lists every selected implementation;
-- `release.json`, the standalone strict version-1 projection consumed by
-  pyxsd. It maps each formula to exactly one default selected bundle: the first
-  resolved implementation with declared content. Alternative selected bundles
-  appear only in `release-index.json` for explicit manual installation, and
-  core release discovery is not redesigned; and
+- `release.json`, the standalone strict version-1 projection for release
+  records. It maps each formula to exactly one default selected bundle: the
+  first resolved implementation with declared content. Alternative selected
+  bundles appear only in `release-index.json` for explicit manual installation.
+  Package-based `catalog install` discovery is blocked, and core release
+  discovery is not redesigned; and
 - `SHA256SUMS`, covering the wheel, every selected bundle, and both index
   files.
 
@@ -131,6 +134,7 @@ explicit byte budgets:
 ```
 
 The strict `release.json` asset names only the default bundle for each formula.
+`pyxsd catalog import <selected bundle>` is the supported install path today.
 To install an alternative selected implementation offline, import its
 deterministic bundle named in `release-index.json` manually; the rich index is
 the catalog of every selection. Package-based release discovery remains
@@ -176,15 +180,22 @@ git tag -s v<version> -m "pyxsd-catalog <version>"
 
 ## Actual release-host redirect gate
 
+Both package-based release discovery and the actual release-host redirect gate
+are blocked for this wheel. Core reads only a package-embedded release index;
+this Python/TOML-only wheel intentionally has none, so `pyxsd catalog install`
+stops with "has no release index to install from" before any download.
+`pyxsd catalog import <selected bundle>` is the supported install path today.
+
 Before claiming that `pyxsd catalog install --allow-network` works against the
 proposed GitHub release URL, a maintainer-authorized dry run must create the
 draft release/upload and run `catalog install --allow-network` against the
-exact `<origin>/<tag>/<asset>` URL from `release-index.json`. Record the
-redirect chain and final origin. GitHub release downloads redirect to another
-host; pyxsd's same-origin final-URL policy must accept the resulting origin or
-the installation must fail closed. If the redirect violates the policy, stop,
-choose compatible hosting, or review a separate core policy change rather than
-weakening the check or claiming one-command installation.
+exact `<origin>/<tag>/<asset>` URL from `release-index.json` using a
+core/package combination that provides a supported package-embedded index.
+Record the redirect chain and final origin. GitHub release downloads redirect
+to another host; pyxsd's same-origin final-URL policy must accept the resulting
+origin or the installation must fail closed. If the redirect violates the
+policy, stop, choose compatible hosting, or review a separate core policy
+change rather than weakening the check or claiming one-command installation.
 
 This gate is not authorized by asset dry-run validation. The current rehearsal
 does not create a draft release or upload assets; it remains pending explicit

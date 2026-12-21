@@ -380,6 +380,8 @@ def build_release_assets(
     for selection in selections:
         asset = _build_bundle_asset(catalog, store, out, selection, version)
         bundles[str(selection.implementation.id)] = asset
+    # Rich-index keys are globally sorted by implementation ID, not by formula.
+    bundles = dict(sorted(bundles.items()))
 
     legal = []
     for member in sorted(release.LEGAL_MEMBERS):

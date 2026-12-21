@@ -379,3 +379,18 @@ def test_release_docs_describe_selected_bundles_standalone_index_and_component_n
         assert phrase in docs, phrase
     for phrase in ("xrechnung-reportlab", "xrechnung-xhtml-weasyprint"):
         assert phrase in docs, phrase
+
+
+def test_release_docs_do_not_claim_package_install_reads_the_standalone_index():
+    readme = _guidance_text("README.md")
+    docs = _guidance_text("docs/releasing.md")
+    for text in (readme, docs):
+        assert "pyxsd catalog import <selected bundle>" in text
+        assert "package-based `pyxsd catalog install` discovery is blocked" in text
+        assert (
+            "both package-based release discovery and the actual release-host "
+            "redirect gate are blocked"
+        ) in text
+    assert "`pyxsd catalog install` reads" not in readme
+    assert "generic `catalog install` reads" not in docs
+    assert "has no release index to install from" in docs
