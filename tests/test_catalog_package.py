@@ -71,6 +71,7 @@ MANIFESTS = {
     "pandoc",
     "profiles",
     "providers",
+    "svg",
     "transforms",
     "ubl",
     "xhtml-publication",
@@ -159,6 +160,8 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/runners/_protocol.py",
     "pyxsd_catalog/runners/reportlab.py",
     "pyxsd_catalog/runners/weasyprint.py",
+    "pyxsd_catalog/svg/__init__.py",
+    "pyxsd_catalog/svg/schemas.py",
     "pyxsd_catalog/ubl/__init__.py",
     "pyxsd_catalog/ubl/invoice.py",
     "pyxsd_catalog/ubl/projections.py",
@@ -679,8 +682,10 @@ def test_discover_loads_official_records_and_sentinel():
     assert f"{NS}/schema/opendrive-1.4@1" in record_ids
     assert f"{NS}/schema/opendrive-1.5@1" in record_ids
     assert f"{NS}/schema/opendrive-1.7@1" in record_ids
+    assert f"{NS}/schema/svg-tiny-1.2@1" in record_ids
     assert f"{NS}/format/citygml@1" in record_ids
     assert f"{NS}/format/opendrive@1" in record_ids
+    assert f"{NS}/format/svg@1" in record_ids
     assert f"{NS}/format/musicxml@1" in record_ids
     assert f"{NS}/format/mxl@1" in record_ids
     assert f"{NS}/resource/citygml-oasis-catalog@1" in record_ids
@@ -851,6 +856,8 @@ def test_family_modules_import_without_optional_renderers():
         import pyxsd_catalog.pandoc
         import pyxsd_catalog.pandoc.ast
         import pyxsd_catalog.pandoc.conversion
+        import pyxsd_catalog.svg
+        import pyxsd_catalog.svg.schemas
         import pyxsd_catalog.ubl
         import pyxsd_catalog.ubl.invoice
         import pyxsd_catalog.ubl.projections

@@ -44,6 +44,11 @@ distribution. Preserve their upstream notices and terms:
   Community Final Specification Agreement (FSA).
 * opendrive.toml: ASAM e.V. schema copyright, with MPL-2.0 terms on the
   qc-opendrive mirror; sample road files are MIT (CARLA) or MPL-2.0 (esmini).
+* svg.toml: the dated W3C SVG Tiny 1.2 Recommendation archive carries W3C
+  document copyright and use rules (Copyright (c) 2008 W3C, MIT, ERCIM, Keio).
+  It is fetched from the pinned W3C URL and is not bundled; redistributing
+  the archive in packs requires separate clearance after reviewing the
+  entire archive's notices and status documents.
 * pandoc-xml.toml: the upstream Pandoc 3.8 grammar keeps its upstream
   copyright and license; the validation derivative is published in the
   dedicated component archive with its modification notice and license text.

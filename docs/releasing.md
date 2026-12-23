@@ -96,6 +96,13 @@ them; for example, the Pandoc bundle retains the GPL `COPYING` file and
 modification notice, while the Python wheel retains only its Apache `LICENSE`
 and `NOTICE` legal files under `.dist-info/licenses/`.
 
+The SVG Tiny 1.2 record closure pins the dated W3C Recommendation archive
+(`REC-SVGTiny12-20081222.zip`) under the W3C document use rules. It is
+fetched from `www.w3.org` through the verified store when a selected closure
+needs it, and it is not redistributed in the wheel, sdist, or offline packs:
+pack redistribution of that archive requires separate clearance after a
+review of the entire archive's notices and status documents.
+
 Build into a second empty directory to confirm deterministic asset names and
 digests, then compare the directories with `diff -r`.
 
