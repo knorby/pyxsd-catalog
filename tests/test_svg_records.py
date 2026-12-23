@@ -38,7 +38,12 @@ def test_svg_manifest_publishes_the_dated_archive_resource(catalog):
     assert record.archive_entry == ENTRY
     assert record.entry_sha256 == ENTRY_SHA256
     assert record.media_type == "application/zip"
-    assert "W3C" in record.license
+    assert record.license.startswith("W3C document use rules (Copyright (c) 2008 W3C")
+    # The license string records the whole-archive audit, not just the notice
+    # document: the stylesheet's software-rules notice and the metadata
+    # example's CC BY-SA self-declaration are enumerated with it.
+    assert "copyright-software notice in style/W3C-WD.css" in record.license
+    assert "CC BY-SA 3.0 self-declaration in examples/metadata-license.svg" in record.license
     assert record.role
 
     manifest = ManifestReader.read(

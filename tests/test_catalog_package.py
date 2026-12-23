@@ -213,6 +213,13 @@ def test_project_metadata_and_ruff():
     assert "BSD" not in notice and "GPL" not in notice
     for family in ("citygml", "musicxml", "ubl", "xrechnung"):
         assert f"components/{family}/" in notice
+    # The completed SVG whole-archive audit records the document terms, the
+    # stylesheet's software-rules notice, and the CC BY-SA example disposition.
+    assert "copyright-documents" in notice
+    assert "copyright-software" in notice
+    assert "ipr-notice#Legal_Disclaimer" in notice
+    assert "ipr-notice#W3C_Trademarks" in notice
+    assert "by-sa/3.0" in notice
     assert {
         item.removeprefix("Programming Language :: Python :: ")
         for item in project["classifiers"]

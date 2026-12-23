@@ -44,11 +44,26 @@ distribution. Preserve their upstream notices and terms:
   Community Final Specification Agreement (FSA).
 * opendrive.toml: ASAM e.V. schema copyright, with MPL-2.0 terms on the
   qc-opendrive mirror; sample road files are MIT (CARLA) or MPL-2.0 (esmini).
-* svg.toml: the dated W3C SVG Tiny 1.2 Recommendation archive carries W3C
-  document copyright and use rules (Copyright (c) 2008 W3C, MIT, ERCIM, Keio).
-  It is fetched from the pinned W3C URL and is not bundled; redistributing
-  the archive in packs requires separate clearance after reviewing the
-  entire archive's notices and status documents.
+* svg.toml: the whole dated W3C SVG Tiny 1.2 Recommendation archive has been
+  reviewed (all 824 members; the 40 RELAX NG grammar modules carry no license
+  headers). The dated notice and status document (Overview.html,
+  https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/Overview.html) is
+  Copyright (c) 2008 W3C (MIT, ERCIM, Keio) under the W3C document use rules
+  (http://www.w3.org/Consortium/Legal/copyright-documents), together with W3C
+  liability (http://www.w3.org/Consortium/Legal/ipr-notice#Legal_Disclaimer)
+  and trademark (http://www.w3.org/Consortium/Legal/ipr-notice#W3C_Trademarks)
+  rules. The style/W3C-WD.css stylesheet carries a W3C copyright-software
+  notice (http://www.w3.org/Consortium/Legal/copyright-software); the test
+  examples paint-opacity-201-t.svg and struct-image-201-t.svg carry inline W3C
+  copyright comments citing http://www.w3.org/Consortium/Legal/; and
+  examples/metadata-license.svg is the specification's own metadata-element
+  example whose embedded Creative Commons declaration
+  (http://creativecommons.org/licenses/by-sa/3.0/, rdf:about the file itself)
+  is recorded at face value as a CC BY-SA 3.0 self-declaration for that one
+  example file. The archive is fetched from the pinned W3C URL and is not
+  bundled; redistributing the archive in packs requires separate clearance and
+  would have to carry all of these notices, including the attribution and
+  share-alike terms for the CC BY-SA example file.
 * pandoc-xml.toml: the upstream Pandoc 3.8 grammar keeps its upstream
   copyright and license; the validation derivative is published in the
   dedicated component archive with its modification notice and license text.

@@ -97,11 +97,17 @@ modification notice, while the Python wheel retains only its Apache `LICENSE`
 and `NOTICE` legal files under `.dist-info/licenses/`.
 
 The SVG Tiny 1.2 record closure pins the dated W3C Recommendation archive
-(`REC-SVGTiny12-20081222.zip`) under the W3C document use rules. It is
-fetched from `www.w3.org` through the verified store when a selected closure
-needs it, and it is not redistributed in the wheel, sdist, or offline packs:
-pack redistribution of that archive requires separate clearance after a
-review of the entire archive's notices and status documents.
+(`REC-SVGTiny12-20081222.zip`). The whole archive has been reviewed and its
+terms are recorded in `NOTICE`: W3C document use rules with liability and
+trademark notices on the dated Overview document, a W3C copyright-software
+notice in the bundled stylesheet, W3C copyright comments in two test-example
+SVG files, and one example file (`examples/metadata-license.svg`) that
+declares CC BY-SA 3.0 for itself. The archive is fetched from `www.w3.org`
+through the verified store when a selected closure needs it and is never
+redistributed in the wheel, sdist, or offline packs; pack redistribution of
+that archive remains prohibited without separate clearance and would have to
+carry the recorded notices, including the attribution and share-alike terms
+for the CC BY-SA example file.
 
 Build into a second empty directory to confirm deterministic asset names and
 digests, then compare the directories with `diff -r`.
