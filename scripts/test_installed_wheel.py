@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -17,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASED_CORE = "pyxsd>=1.6,<2"
 RELEASE_DOWNLOADER = "pip==26.1.2"
 PANDOC_VERSION = "3.14"
+RESVG_VERSION = "0.51.0"
+RESVG_BINARY_SHA256 = {
+    "darwin-arm64": "83b83a7cceeb6266d4915d9af3062c228bdd4a0234715ac7cd06bd702c9cf9d6",
+    "darwin-x86_64": "a77189b151dfbe9ad7f6df94592828661482b97445b3e84b2222b8091177640e",
+    "linux-x86_64": "fa6d8b1fb091c23cb1528fb42a2f747a0d406887dca199d1d31e216aed0550ce",
+}
 PRODUCTION = "src/pyxsd_catalog/"
 RENDERERS = ("html5lib", "reportlab", "weasyprint")
 
@@ -178,6 +185,28 @@ def require_pandoc(env):
     print(version, flush=True)
 
 
+def require_resvg(env):
+    candidate = shutil.which("resvg", path=env.get("PATH")) or env.get("PYXSD_RESVG_CLI")
+    if not candidate or not os.path.isfile(candidate):
+        raise ValueError(f"resvg {RESVG_VERSION} is required on PATH or via PYXSD_RESVG_CLI")
+    resolved = os.path.abspath(candidate)
+    key = f"{sys.platform}-{platform.machine()}"
+    with open(resolved, "rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    expected = RESVG_BINARY_SHA256.get(key)
+    if expected is not None and digest != expected:
+        raise ValueError(
+            f"resvg binary SHA-256 mismatch for {key}: expected {expected}, got {digest}"
+        )
+    version = subprocess.check_output(
+        [resolved, "--version"], text=True, env=env, timeout=15
+    ).strip()
+    if version != RESVG_VERSION:
+        raise ValueError(f"resvg {RESVG_VERSION} is required (found {version!r})")
+    print(f"resvg {version} ({resolved}, SHA-256 {digest})", flush=True)
+    return resolved
+
+
 def export_constraints(work, env):
     path = work / "catalog-constraints.txt"
     subprocess.run(
@@ -252,6 +281,8 @@ def run_gates(args, work):
     if mode == "suite":
         require_pandoc(env)
         env["PYXSD_REQUIRE_PANDOC"] = "1"
+        env["PYXSD_RESVG_CLI"] = require_resvg(env)
+        env["PYXSD_REQUIRE_RESVG"] = "1"
         packages = [
             f"{core}[mcp,bundles]",
             f"{catalog}[html5lib,reportlab,weasyprint,xrechnung]",
@@ -285,7 +316,7 @@ for name in ("pyxsd", "pyxsd_catalog", "html5lib", "reportlab", "weasyprint"):
     else:
         assert spec is None, (name, spec)
 if "weasyprint" not in sys.argv[1:]:
-    assert not any(which(name) for name in ("pandoc", "weasyprint"))
+    assert not any(which(name) for name in ("pandoc", "weasyprint", "resvg"))
 """,
         *{
             "core-only": ("pyxsd",),

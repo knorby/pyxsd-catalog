@@ -20,3 +20,54 @@ actions = [
   { id = "svg-valid", kind = "gate", require = ["svg-rng"] },
 ]
 bindings = ["svg"]
+
+[formats.png]
+revision = "1"
+description = "Binary PNG raster image rendered from a validated static SVG drawing."
+representation = "binary"
+media_type = "image/png"
+extensions = ["png"]
+
+[providers.resvg]
+revision = "adapter-1"
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "resvg"
+capabilities = ["render.svg.png"]
+
+[requirements.resvg-cli]
+revision = "1"
+description = "Pinned resvg CLI executable (tested release 0.51.0) with host confinement."
+layer = "non-python"
+kind = "executable"
+requires = { executable = "resvg", version = "==0.51.0" }
+setup = { summary = "Install the pinned resvg 0.51.0 release binary (verified by SHA-256 in integration provisioning) and ensure OS confinement (darwin sandbox-exec or linux bubblewrap) is available; resvg is never installed at runtime.", package = "resvg", channels = { manual = "https://github.com/linebender/resvg/releases/tag/v0.51.0" } }
+
+[transforms.svg-png-resvg]
+revision = "1"
+description = "Render a validated static SVG drawing to binary PNG through confined resvg."
+input = "format/svg@1"
+output = "format/png@1"
+provider = "provider/resvg@adapter-1"
+capability = "render.svg.png"
+required_bindings = ["svg"]
+
+[formulas.svg-png]
+revision = "1"
+description = "Validate a self-contained static SVG Tiny 1.2 drawing and render it to PNG with resvg."
+input = "format/svg@1"
+output = "format/png@1"
+profile = "profile/svg-tiny-1.2@1"
+required_bindings = ["svg"]
+requirements = ["requirement/svg-tiny-1.2@1"]
+guarantees = ["valid-svg"]
+
+[implementations.svg-png-resvg]
+revision = "1"
+description = "Confined resvg CLI implementation of the SVG to PNG formula."
+formula = "formula/svg-png@1"
+steps = ["transform/svg-png-resvg@1"]
+guarantees = ["valid-svg"]
+modes = [
+  { transport = "cli", requirements = ["requirement/resvg-cli@1"] },
+]

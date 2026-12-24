@@ -152,6 +152,13 @@ def _snapshot(catalog: Catalog) -> tuple[list[str], list[str]]:
     return record_ids, resource_ids
 
 
+# NOTICE: the dated W3C SVG Tiny 1.2 archive is fetched from its pinned W3C URL and
+# is not bundled or redistributed in packs without separate clearance. Formulas
+# whose lock closure names it (via SVG profile or data requirement) still lock the
+# resource pin for verified fetch, but never receive a release content bundle.
+_NON_BUNDLE_RESOURCE_IDS = frozenset({"catalog:pyxsd.official/resource/svg-tiny-1.2@2008-12-22"})
+
+
 def _selected_bundles(catalog: Catalog) -> list[_SelectedBundle]:
     entries: list[_SelectedBundle] = []
     formulas = sorted(
@@ -173,8 +180,9 @@ def _selected_bundles(catalog: Catalog) -> list[_SelectedBundle]:
                 ).to_json()
             )
             resources = tuple(sorted(lock.get("resources", ())))
-            if resources:
-                entries.append(_SelectedBundle(record, implementation, resolved, resources))
+            if not resources or _NON_BUNDLE_RESOURCE_IDS.intersection(resources):
+                continue
+            entries.append(_SelectedBundle(record, implementation, resolved, resources))
     return entries
 
 

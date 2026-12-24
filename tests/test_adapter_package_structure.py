@@ -13,6 +13,7 @@ ADAPTERS = ROOT / "src" / "pyxsd_catalog" / "adapters"
 PACKAGES = {
     "html5lib": ("adapter",),
     "pandoc": ("adapter", "conversion"),
+    "resvg": ("adapter", "cli"),
     "weasyprint": ("adapter", "fetch", "runner"),
     "xhtml": ("adapter", "composition"),
     "xrechnung_reportlab": ("adapter", "binding", "runner"),
@@ -20,6 +21,7 @@ PACKAGES = {
 ENTRY_POINTS = {
     "html5lib": "pyxsd_catalog.adapters.html5lib:provider",
     "pandoc": "pyxsd_catalog.adapters.pandoc:provider",
+    "resvg": "pyxsd_catalog.adapters.resvg:provider",
     "xhtml-resources": "pyxsd_catalog.adapters.xhtml:provider",
     "weasyprint": "pyxsd_catalog.adapters.weasyprint:provider",
     "xrechnung-reportlab": "pyxsd_catalog.adapters.xrechnung_reportlab:provider",
@@ -101,6 +103,18 @@ def test_weasyprint_package_reexports_transports_fetcher_and_runner_interface():
     assert public_runner.PolicyUrlFetcher is fetch.PolicyUrlFetcher
     assert public_runner._load_renderer is adapter._load_renderer
     assert public_runner._StopRendering is adapter._StopRendering
+
+
+def test_resvg_package_reexports_provider_transform_limits_and_png_format():
+    package = _module("pyxsd_catalog.adapters.resvg")
+    adapter = _module("pyxsd_catalog.adapters.resvg.adapter")
+    cli = _module("pyxsd_catalog.adapters.resvg.cli")
+    assert package.provider is adapter.provider
+    assert package.ResvgProvider is adapter.ResvgProvider
+    assert package.ResvgTransform is adapter.ResvgTransform
+    assert package.ResvgLimits is adapter.ResvgLimits
+    assert package.PNG_FORMAT is adapter.PNG_FORMAT
+    assert cli.RESVG_VERSION == "0.51.0"
 
 
 def test_xhtml_package_reexports_provider_transforms_and_composition_types():

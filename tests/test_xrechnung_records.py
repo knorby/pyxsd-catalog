@@ -319,6 +319,7 @@ EXPECTED_RECORDS = {
     cid("format", "pandoc-ast", "2"),
     cid("format", "docx"),
     cid("format", "pdf"),
+    cid("format", "png"),
     cid("schema", "ubl-invoice-2.3"),
     cid("schema", "bpmn-2.0"),
     cid("schema", "citygml-2.0"),
@@ -337,6 +338,7 @@ EXPECTED_RECORDS = {
     cid("provider", "xhtml-resources", "formula-1"),
     cid("provider", "weasyprint", "adapter-1"),
     cid("provider", "xrechnung-reportlab", "adapter-1"),
+    cid("provider", "resvg", "adapter-1"),
     cid("transform", "xrechnung-reportlab-pdf"),
     cid("transform", "xrechnung-reportlab-pdf", "2"),
     cid("resource", "svg-tiny-1.2", "2008-12-22"),
@@ -350,6 +352,7 @@ EXPECTED_RECORDS = {
     cid("transform", "xhtml-pdf", "2"),
     cid("transform", "xhtml-to-pandoc-ast", "2"),
     cid("transform", "pandoc-ast-to-docx", "2"),
+    cid("transform", "svg-png-resvg"),
     cid("requirement", "ubl-invoice-xsd"),
     cid("requirement", "en16931-validation"),
     cid("requirement", "xrechnung-validation"),
@@ -362,8 +365,10 @@ EXPECTED_RECORDS = {
     cid("requirement", "reportlab-runner"),
     cid("requirement", "weasyprint-runner"),
     cid("requirement", "weasyprint-cli"),
+    cid("requirement", "resvg-cli"),
     cid("formula", "xhtml-pdf"),
     cid("formula", "xhtml-docx", "2"),
+    cid("formula", "svg-png"),
     cid("formula", "xrechnung-invoice-pdf"),
     cid("implementation", "xhtml-pdf-weasyprint", "adapter-1"),
     cid("implementation", "xhtml-docx-pandoc", "2"),
@@ -371,6 +376,7 @@ EXPECTED_RECORDS = {
     cid("implementation", "xrechnung-reportlab", "2"),
     cid("implementation", "xrechnung-xhtml-weasyprint"),
     cid("implementation", "xrechnung-xhtml-weasyprint", "2"),
+    cid("implementation", "svg-png-resvg"),
 }
 
 XRECHNUNG_FORMULA = cid("formula", "xrechnung-invoice-pdf")

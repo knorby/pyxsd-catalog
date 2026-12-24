@@ -50,6 +50,7 @@ EXTRAS = {
 PROVIDER_ENTRY_POINTS = {
     "html5lib": "pyxsd_catalog.adapters.html5lib:provider",
     "pandoc": "pyxsd_catalog.adapters.pandoc:provider",
+    "resvg": "pyxsd_catalog.adapters.resvg:provider",
     "xhtml-resources": "pyxsd_catalog.adapters.xhtml:provider",
     "weasyprint": "pyxsd_catalog.adapters.weasyprint:provider",
     "xrechnung-reportlab": "pyxsd_catalog.adapters.xrechnung_reportlab:provider",
@@ -139,6 +140,9 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/adapters/pandoc/__init__.py",
     "pyxsd_catalog/adapters/pandoc/adapter.py",
     "pyxsd_catalog/adapters/pandoc/conversion.py",
+    "pyxsd_catalog/adapters/resvg/__init__.py",
+    "pyxsd_catalog/adapters/resvg/adapter.py",
+    "pyxsd_catalog/adapters/resvg/cli.py",
     "pyxsd_catalog/adapters/weasyprint/__init__.py",
     "pyxsd_catalog/adapters/weasyprint/adapter.py",
     "pyxsd_catalog/adapters/weasyprint/fetch.py",

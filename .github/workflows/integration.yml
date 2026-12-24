@@ -85,6 +85,45 @@ jobs:
           esac
           chmod +x "$bin/pandoc"
           echo "$bin" >> "$GITHUB_PATH"
+      - name: Install digest-pinned resvg
+        shell: bash
+        run: |
+          resvg_tag=v0.51.0
+          case "$RUNNER_OS:$RUNNER_ARCH" in
+            Linux:X64)
+              asset=resvg-linux-x86_64.tar.gz
+              digest=e2a3e1fd663fe4d1bb9569b8080dd86115194a47cdf3462c98bdcb2f1c453bb8
+              binary_digest=fa6d8b1fb091c23cb1528fb42a2f747a0d406887dca199d1d31e216aed0550ce
+              check=(sha256sum --check)
+              ;;
+            macOS:ARM64)
+              asset=resvg-macos-aarch64.zip
+              digest=6720c6c1cea5ea65297571a49f765183c3074977a9e84554cdc036296c5c7b57
+              binary_digest=83b83a7cceeb6266d4915d9af3062c228bdd4a0234715ac7cd06bd702c9cf9d6
+              check=(shasum -a 256 -c)
+              ;;
+            macOS:X64)
+              asset=resvg-macos-x86_64.zip
+              digest=7456793302f49bafba1f7438c4e6d23e86c9596d1d3fa017c9b0e6afc4c25b1b
+              binary_digest=a77189b151dfbe9ad7f6df94592828661482b97445b3e84b2222b8091177640e
+              check=(shasum -a 256 -c)
+              ;;
+            *) echo "No pinned resvg for $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          archive="$RUNNER_TEMP/$asset"
+          bin="$RUNNER_TEMP/resvg-bin"
+          mkdir -p "$bin"
+          curl --fail --silent --show-error --location \
+            "https://github.com/linebender/resvg/releases/download/$resvg_tag/$asset" \
+            --output "$archive"
+          echo "$digest  $archive" | "${check[@]}" -
+          case "$asset" in
+            *.zip) unzip -p "$archive" resvg > "$bin/resvg" ;;
+            *) tar -xOf "$archive" resvg > "$bin/resvg" ;;
+          esac
+          chmod +x "$bin/resvg"
+          echo "$binary_digest  $bin/resvg" | "${check[@]}" -
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Build catalog wheel and sdist
         run: uv build
       - name: Catalog and cross-distribution suites with bubblewrap
