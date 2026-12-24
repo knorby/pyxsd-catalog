@@ -1,0 +1,22 @@
+catalog_version = 2
+namespace = "pyxsd.official"
+manifest_revision = "2026-12-24"
+
+[requirements."svg-tiny-1.2"]
+revision = "1"
+description = "Pinned W3C SVG Tiny 1.2 Recommendation archive closure for offline RELAX NG validation."
+layer = "data"
+kind = "resource"
+requires = { resource = "resource/svg-tiny-1.2@2008-12-22" }
+setup = { summary = "Fetch and verify the dated W3C SVG Tiny 1.2 archive into the catalog store (or import an offline bundle) before running offline." }
+
+[profiles."svg-tiny-1.2"]
+revision = "1"
+description = "Validate a captured SVG drawing against SVG Tiny 1.2, bind the checked SVG document as svg, and gate on svg-rng."
+source_format = "format/svg@1"
+actions = [
+  { id = "svg-rng", kind = "validate", schema = "schema/svg-tiny-1.2@1" },
+  { id = "svg", kind = "bind", from = "svg-rng", name = "svg" },
+  { id = "svg-valid", kind = "gate", require = ["svg-rng"] },
+]
+bindings = ["svg"]

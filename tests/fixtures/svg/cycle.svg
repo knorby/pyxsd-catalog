@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="80" viewBox="0 0 120 80">
+  <g id="a">
+    <rect x="4" y="4" width="12" height="12" fill="#ff0000"/>
+    <use xlink:href="#b"/>
+  </g>
+  <g id="b">
+    <circle cx="40" cy="40" r="6" fill="#0000ff"/>
+    <use xlink:href="#a"/>
+  </g>
+</svg>
