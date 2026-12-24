@@ -317,6 +317,7 @@ def _compile_relaxng(
     source_bytes: int,
     extensions: Extensions | None = None,
     extension_policy: ExtensionPolicy | Literal["off"] | None = None,
+    syntax: Literal["auto", "xml", "compact"] = "auto",
 ) -> RelaxNGSchema:
     catalog = Catalog.discover()
     store = _store(root, source_bytes=source_bytes)
@@ -330,6 +331,7 @@ def _compile_relaxng(
         )
     return RelaxNGSchema.compile(
         schema_id,
+        syntax=syntax,
         resource_policy=policy,
         extensions=extensions,
         extension_policy=extension_policy,
@@ -347,6 +349,7 @@ def _cached_relaxng_compile(
     source_bytes: int,
     extensions: Extensions | None,
     extension_policy: ExtensionPolicy | Literal["off"] | None,
+    syntax: Literal["auto", "xml", "compact"],
 ) -> RelaxNGSchema:
     return _compile_relaxng(
         schema_id,
@@ -358,6 +361,7 @@ def _cached_relaxng_compile(
         source_bytes=source_bytes,
         extensions=extensions,
         extension_policy=extension_policy,
+        syntax=syntax,
     )
 
 
@@ -374,17 +378,20 @@ def compile_relaxng_resource(
     extensions: Extensions | None = None,
     extension_policy: ExtensionPolicy | Literal["off"] | None = None,
     cache_selection: bool = False,
+    syntax: Literal["auto", "xml", "compact"] = "auto",
 ) -> RelaxNGSchema:
     """Compile the RELAX NG archive-entry schema *schema_id* with process caching.
 
     ``allow_network=True`` fetches the complete declared *closure* first. The
     compile itself always uses an offline policy, so only the explicit fetch
     step may reach the network. *archive* names the verified archive resource
-    whose members answer the grammar's relative includes.
+    whose members answer the grammar's relative includes. *syntax* selects the
+    root grammar frontend (``"auto"`` by name, ``"xml"`` or ``"compact"``) and
+    applies to the root and every included module per RELAX NG compilation.
 
     *extensions* and *extension_policy* are passed to
     :meth:`~pyxsd.relaxng.RelaxNGSchema.compile`. Process cache keys include the
-    resolved cache root, acquisition mode, *extensions* identity and
+    resolved cache root, acquisition mode, *syntax*, *extensions* identity and
     *extension_policy*, and are used when ``fresh=False`` and either
     *extensions* is ``None`` or *cache_selection* is true. Private builders
     (``cache_selection=False`` with non-``None`` *extensions*) and ``fresh=True``
@@ -410,6 +417,7 @@ def compile_relaxng_resource(
             source_bytes=source_bytes,
             extensions=extensions,
             extension_policy=extension_policy,
+            syntax=syntax,
         )
     return _cached_relaxng_compile(
         schema_id,
@@ -421,4 +429,5 @@ def compile_relaxng_resource(
         source_bytes,
         extensions,
         extension_policy,
+        syntax,
     )

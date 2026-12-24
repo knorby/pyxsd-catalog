@@ -11,22 +11,24 @@ from __future__ import annotations
 
 import re
 from _thread import LockType
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from io import BytesIO
 from threading import Lock
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from pyxsd import PyXSDError
+from pyxsd import PyXSDError, operation
 from pyxsd.relaxng import compile as compile_relaxng
 from pyxsd.xdm import NodeKind, XdmDocument, element_from_xdm
 
 if TYPE_CHECKING:
-    from pyxsd.locations import IssueLocation
+    from pyxsd.locations import IssueLocation, PathStep
     from pyxsd.relaxng import RelaxNGSchema
     from pyxsd.schemaless import NativeJsonValue
 
 __all__ = [
     "PandocAstError",
+    "PandocMixin",
     "PandocXmlValidator",
     "validate_ast_version",
 ]
@@ -69,13 +71,108 @@ def validate_ast_version(ast: NativeJsonValue, expected: str | None = None) -> s
     return version
 
 
+def _xml_location_text(
+    source: object,
+    path: Iterable[PathStep],
+    *,
+    attribute: str | None = None,
+    byte_start: int | None = None,
+) -> str:
+    label = "".join(f"/{step.name}[{step.index}]" for step in path)
+    if attribute is not None:
+        label = f"{label}/@{attribute}"
+    where = f"{source}{label}"
+    return f"{where} (byte {byte_start})" if byte_start is not None else where
+
+
 def _xml_location(tree: XdmDocument, location: IssueLocation) -> str:
     index = tree.source_index
-    path = "".join(f"/{step.name}[{step.index}]" for step in location.path)
-    if location.attribute is not None:
-        path += f"/@{location.attribute}"
     span = index.span(location.path)
-    return f"{index.source}{path}" if span is None else f"{index.source}{path} (byte {span.start})"
+    return _xml_location_text(
+        index.source,
+        location.path,
+        attribute=location.attribute,
+        byte_start=None if span is None else span.start,
+    )
+
+
+def _lexical_xml_location(location: IssueLocation | None, *, attribute: str | None = None) -> str:
+    if location is None:
+        return _xml_location_text("", (), attribute=attribute, byte_start=None)
+    byte_start = location.span.start if location.span is not None else None
+    source = location.source if location.source is not None else ""
+    return _xml_location_text(source, location.path, attribute=attribute, byte_start=byte_start)
+
+
+def _xml_root_name(name: str, where: str) -> None:
+    if name != "Pandoc":
+        raise PandocAstError(f"{where}: XML AST requires an unnamespaced Pandoc root.")
+
+
+def _xml_root(tree: XdmDocument) -> tuple[Any, IssueLocation]:
+    roots = tuple(node for node in tree.children if node.kind is NodeKind.ELEMENT)
+    if len(roots) != 1 or any(
+        node.kind is NodeKind.TEXT and node.string_value.strip(" \t\r\n") for node in tree.children
+    ):
+        raise PandocAstError(
+            f"{tree.source_index.source}: Pandoc XML AST requires one XML root and no outside text."
+        )
+    (root,) = roots
+    location = root.source_location()
+    assert location is not None
+    _xml_root_name(root.name, _xml_location(tree, location))
+    return root, location
+
+
+def _xml_api_version(
+    api_version: str | None, *, where: str, expected: str | None = None
+) -> tuple[str, str]:
+    if api_version is None:
+        raise PandocAstError(f"{where}: Pandoc XML AST is missing its required api-version.")
+    version = api_version.replace(",", ".")
+    if not re.fullmatch(_XML_API_VERSION, api_version):
+        raise PandocAstError(f"{where}: Pandoc XML AST has an invalid api-version.")
+    if expected is not None and version != expected:
+        raise PandocAstError(
+            f"{where}: Pandoc AST API version {version} does not match {expected}."
+        )
+    return api_version, version
+
+
+class PandocMixin:
+    """Published ``api_version`` operation on bound ``Pandoc`` XML AST roots.
+
+    Layout-neutral (``__slots__ = ()``); reads only the lexical ``api-version``
+    attribute and never invokes a Pandoc executable or reparses the grammar.
+    """
+
+    __slots__ = ()
+
+    @operation
+    def api_version(self, expected: str | None = None) -> str:
+        """Return this ``Pandoc`` root's dotted ``api-version`` value.
+
+        Uses the exact version lexical parsing and error rules of
+        :meth:`PandocXmlValidator.validate` over the bound element's lexical
+        ``api-version`` attribute. The comma-separated attribute value itself
+        is never modified, and no Pandoc executable is required.
+
+        :param expected: Optional dotted API version required by the caller.
+        :returns: The dotted API version (``"1,23"`` becomes ``"1.23"``).
+        :raises PandocAstError: The root, attribute or version is missing,
+            malformed or differs from *expected*.
+        :example: api_version()
+        """
+        location = self.source_location
+        name = "Pandoc" if location is None or not location.path else location.path[-1].name
+        _xml_root_name(name, _lexical_xml_location(location))
+        raw = self.attribute_lexical("api-version")
+        _raw, version = _xml_api_version(
+            raw,
+            where=_lexical_xml_location(location, attribute="api-version"),
+            expected=expected,
+        )
+        return version
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,21 +225,7 @@ class PandocXmlValidator:
         :returns: The raw comma-separated attribute value and dotted version.
         :raises PandocAstError: The root, grammar, schema, or API version fails.
         """
-        roots = tuple(node for node in tree.children if node.kind is NodeKind.ELEMENT)
-        if len(roots) != 1 or any(
-            node.kind is NodeKind.TEXT and node.string_value.strip(" \t\r\n")
-            for node in tree.children
-        ):
-            raise PandocAstError(
-                f"{tree.source_index.source}: Pandoc XML AST requires one XML root and no outside text."
-            )
-        (root,) = roots
-        location = root.source_location()
-        assert location is not None
-        if root.name != "Pandoc":
-            raise PandocAstError(
-                f"{_xml_location(tree, location)}: XML AST requires an unnamespaced Pandoc root."
-            )
+        root, location = _xml_root(tree)
         try:
             element = element_from_xdm(root)
             with self._lock:
@@ -158,19 +241,9 @@ class PandocXmlValidator:
             raise PandocAstError(
                 f"{where}: Pandoc XML AST violates schema {schema_label}: {issue.format()}"
             )
-        location = replace(location, attribute="api-version")
-        api_version = element.attrib.get("api-version")
-        if api_version is None:
-            raise PandocAstError(
-                f"{_xml_location(tree, location)}: Pandoc XML AST is missing its required api-version."
-            )
-        version = api_version.replace(",", ".")
-        if not re.fullmatch(_XML_API_VERSION, api_version):
-            raise PandocAstError(
-                f"{_xml_location(tree, location)}: Pandoc XML AST has an invalid api-version."
-            )
-        if expected is not None and version != expected:
-            raise PandocAstError(
-                f"{_xml_location(tree, location)}: Pandoc AST API version {version} does not match {expected}."
-            )
-        return api_version, version
+        attribute_location = replace(location, attribute="api-version")
+        return _xml_api_version(
+            element.attrib.get("api-version"),
+            where=_xml_location(tree, attribute_location),
+            expected=expected,
+        )

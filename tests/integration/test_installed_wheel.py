@@ -55,8 +55,8 @@ assert all(find_spec(name) is None for name in optional)
 catalog = Catalog.discover()
 names = [
     "bpmn", "citygml", "core", "formats", "formulas", "html5lib", "musicxml", "opendrive",
-    "pandoc-xml", "pandoc", "profiles", "providers", "transforms", "ubl", "xhtml-publication",
-    "xrechnung",
+    "pandoc-extensions", "pandoc-xml", "pandoc", "profiles", "providers", "svg",
+    "transforms", "ubl-extensions", "ubl-methods", "ubl", "xhtml-publication", "xrechnung",
 ]
 assert catalog.sources == tuple(f"installed:pyxsd-catalog:official:{name}.toml" for name in names)
 assert not catalog.aliases

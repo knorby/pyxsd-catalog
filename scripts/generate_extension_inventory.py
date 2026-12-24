@@ -5,7 +5,9 @@ Run with the isolated catalog test interpreter that has the rebuilt
 rewrites only the text between the selected family's delimited markers in
 place. With ``--check``, performs no writes and exits nonzero when the
 generated section has drifted. ``--family`` defaults to ``svg`` for backward
-compatibility; pass ``--family ubl`` for the UBL collection in ``ubl-extensions.toml``.
+compatibility; pass ``--family ubl`` for the UBL collection in
+``ubl-extensions.toml`` or ``--family pandoc`` for the Pandoc XML AST collection
+in ``pandoc-extensions.toml``.
 """
 
 from __future__ import annotations
@@ -19,10 +21,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "svg.toml"
 UBL_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "ubl-extensions.toml"
+PANDOC_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "pandoc-extensions.toml"
 BEGIN_MARKER = "# BEGIN GENERATED SVG EXTENSION INVENTORY"
 END_MARKER = "# END GENERATED SVG EXTENSION INVENTORY"
 UBL_BEGIN_MARKER = "# BEGIN GENERATED UBL EXTENSION INVENTORY"
 UBL_END_MARKER = "# END GENERATED UBL EXTENSION INVENTORY"
+PANDOC_BEGIN_MARKER = "# BEGIN GENERATED PANDOC EXTENSION INVENTORY"
+PANDOC_END_MARKER = "# END GENERATED PANDOC EXTENSION INVENTORY"
 INVENTORY_HEADER = '[extensions."pyxsd.bindings.v1".collections.inventory]'
 
 _FAMILIES = {
@@ -40,13 +45,20 @@ _FAMILIES = {
         UBL_BEGIN_MARKER,
         UBL_END_MARKER,
     ),
+    "pandoc": (
+        "pyxsd_catalog.pandoc.extensions",
+        "pandoc_extensions",
+        PANDOC_MANIFEST,
+        PANDOC_BEGIN_MARKER,
+        PANDOC_END_MARKER,
+    ),
 }
 
 
 def render_generated_section(family: str = "svg") -> str:
     """Return the canonical delimited inventory TOML section (no outer newlines).
 
-    :param family: ``"svg"`` or ``"ubl"``.
+    :param family: ``"svg"``, ``"ubl"`` or ``"pandoc"``.
     :raises KeyError: Unknown family name.
     """
     module_name, factory_name, _manifest, begin, end = _FAMILIES[family]

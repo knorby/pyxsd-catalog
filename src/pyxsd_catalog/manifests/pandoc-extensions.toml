@@ -1,0 +1,29 @@
+catalog_version = 2
+namespace = "pyxsd.official"
+manifest_revision = "2026-12-24"
+
+[schemas.pandoc-xml]
+revision = "1"
+language = "rnc"
+resource = "resource/pandoc-xml-validation-rnc@2"
+suggested_for = ["format/pandoc-ast@2"]
+
+[[extensions."pyxsd.bindings.v1".collections]]
+name = "pandoc"
+revision = "1"
+target = "schema/pandoc-xml@1"
+binding = "rng"
+supplier = "pyxsd-catalog"
+implementation_revision = "1"
+entry_point = "pandoc"
+
+# BEGIN GENERATED PANDOC EXTENSION INVENTORY
+[extensions."pyxsd.bindings.v1".collections.inventory]
+members = [{declaration = "pyxsd_catalog.pandoc.ast.PandocMixin.api_version", kind = "method", name = "api_version", registration = 0}]
+operations = [{declaration = "pyxsd_catalog.pandoc.ast.PandocMixin.api_version", documentation = "Return this ``Pandoc`` root's dotted ``api-version`` value.\n\nUses the exact version lexical parsing and error rules of\n:meth:`PandocXmlValidator.validate` over the bound element's lexical\n``api-version`` attribute. The comma-separated attribute value itself\nis never modified, and no Pandoc executable is required.\n\n:param expected: Optional dotted API version required by the caller.\n:returns: The dotted API version (``\"1,23\"`` becomes ``\"1.23\"``).\n:raises PandocAstError: The root, attribute or version is missing,\n    malformed or differs from *expected*.", examples = ["api_version()"], name = "api_version", parameters = [{contract = {kind = "str", nullable = true}, default = {type = "null"}, name = "expected"}], registration = 0, result = {kind = "str"}}]
+selectors = [{arguments = ["Pandoc", {type = "null"}], kind = "for_element"}]
+# END GENERATED PANDOC EXTENSION INVENTORY
+
+[[extensions."pyxsd.bindings.v1".defaults]]
+target = "schema/pandoc-xml@1"
+keys = ["pyxsd.official:pandoc@1"]
