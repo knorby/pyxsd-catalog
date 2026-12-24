@@ -78,6 +78,7 @@ MANIFESTS = {
     "svg",
     "transforms",
     "ubl",
+    "ubl-extensions",
     "ubl-methods",
     "xhtml-publication",
     "xrechnung",

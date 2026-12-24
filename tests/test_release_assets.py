@@ -51,6 +51,7 @@ FORMULA_PANDOC = "catalog:pyxsd.official/formula/xhtml-docx@2"
 IMPLEMENTATION_PANDOC = "catalog:pyxsd.official/implementation/xhtml-docx-pandoc@2"
 FORMULA_INVOICE = "catalog:pyxsd.official/formula/xrechnung-invoice-pdf@1"
 IMPLEMENTATION_INVOICE_REPORTLAB = "catalog:pyxsd.official/implementation/xrechnung-reportlab@1"
+IMPLEMENTATION_INVOICE_REPORTLAB_V2 = "catalog:pyxsd.official/implementation/xrechnung-reportlab@2"
 IMPLEMENTATION_INVOICE_XHTML_V1 = (
     "catalog:pyxsd.official/implementation/xrechnung-xhtml-weasyprint@1"
 )
@@ -701,6 +702,7 @@ def test_build_is_deterministic_and_matches_metadata(
     assert set(bundles) == {
         IMPLEMENTATION_PANDOC,
         IMPLEMENTATION_INVOICE_REPORTLAB,
+        IMPLEMENTATION_INVOICE_REPORTLAB_V2,
         IMPLEMENTATION_INVOICE_XHTML_V1,
         IMPLEMENTATION_INVOICE_XHTML_V2,
     }
@@ -719,6 +721,7 @@ def test_build_sorts_selected_bundle_entries_globally(
     def out_of_order(catalog):
         by_id = {str(item.implementation.id): item for item in selected(catalog)}
         return [
+            by_id[IMPLEMENTATION_INVOICE_REPORTLAB_V2],
             by_id[IMPLEMENTATION_INVOICE_REPORTLAB],
             by_id[IMPLEMENTATION_PANDOC],
             by_id[IMPLEMENTATION_INVOICE_XHTML_V1],
@@ -792,6 +795,7 @@ def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets)
     assert set(bundles) == {
         IMPLEMENTATION_PANDOC,
         IMPLEMENTATION_INVOICE_REPORTLAB,
+        IMPLEMENTATION_INVOICE_REPORTLAB_V2,
         IMPLEMENTATION_INVOICE_XHTML_V1,
         IMPLEMENTATION_INVOICE_XHTML_V2,
     }
@@ -865,6 +869,7 @@ def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets)
 
     invoice_entries = {
         IMPLEMENTATION_INVOICE_REPORTLAB: INVOICE_SHARED_RESOURCES,
+        IMPLEMENTATION_INVOICE_REPORTLAB_V2: INVOICE_SHARED_RESOURCES,
         IMPLEMENTATION_INVOICE_XHTML_V1: INVOICE_RESOURCES,
         IMPLEMENTATION_INVOICE_XHTML_V2: INVOICE_RESOURCES,
     }
@@ -913,7 +918,12 @@ def test_release_metadata_matches_one_installed_catalog_snapshot(release_assets)
     for implementation_id in invoice_entries:
         entry = bundles[implementation_id]
         lock_document = json.loads(
-            CatalogLock.create(catalog, resolved, implementation=implementation_id).to_json()
+            CatalogLock.create(
+                catalog,
+                resolved,
+                implementation=implementation_id,
+                extension_policy="off",
+            ).to_json()
         )
         assert lock_document["implementation"] == implementation_id
         assert sorted(lock_document["resources"]) == [
@@ -1004,6 +1014,7 @@ def test_selected_implementation_bundles_match_locks_and_exclude_alternatives(
 
     expected_by_implementation = {
         reportlab_id: INVOICE_SHARED_RESOURCES,
+        IMPLEMENTATION_INVOICE_REPORTLAB_V2: INVOICE_SHARED_RESOURCES,
         IMPLEMENTATION_INVOICE_XHTML_V1: INVOICE_RESOURCES,
         IMPLEMENTATION_INVOICE_XHTML_V2: INVOICE_RESOURCES,
     }
@@ -1015,7 +1026,9 @@ def test_selected_implementation_bundles_match_locks_and_exclude_alternatives(
             ResourceCache(tmp_path / f"fresh-{index}"),
             SMALL_LIMITS,
         )
-        lock = CatalogLock.create(catalog, invoice, implementation=implementation_id)
+        lock = CatalogLock.create(
+            catalog, invoice, implementation=implementation_id, extension_policy="off"
+        )
         report = import_bundle(directory / entry["name"], catalog=catalog, store=store, lock=lock)
         assert report.formula == FORMULA_INVOICE
         assert set(report.resources) == expected_resources

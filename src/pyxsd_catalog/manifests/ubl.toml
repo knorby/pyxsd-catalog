@@ -1,6 +1,6 @@
 catalog_version = 2
 namespace = "pyxsd.official"
-manifest_revision = "2026-12-23"
+manifest_revision = "2026-12-13"
 
 [resources."ubl-invoice-2.3-xsd"]
 revision = "2021-06-15"
@@ -38,23 +38,3 @@ revision = "1"
 language = "xsd"
 resource = "resource/ubl-invoice-2.3-xsd@2021-06-15"
 namespaces = ["urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"]
-
-[[extensions."pyxsd.bindings.v1".collections]]
-name = "ubl"
-revision = "1"
-target = "schema/ubl-invoice-2.3@1"
-binding = "xsd"
-supplier = "pyxsd-catalog"
-implementation_revision = "1"
-entry_point = "ubl"
-
-# BEGIN GENERATED UBL EXTENSION INVENTORY
-[extensions."pyxsd.bindings.v1".collections.inventory]
-members = [{declaration = "pyxsd_catalog.ubl.invoice.InvoiceMixin.invoice_lines", kind = "method", name = "invoice_lines", registration = 0}, {declaration = "pyxsd_catalog.ubl.invoice.InvoiceMixin.invoice_parties", kind = "method", name = "invoice_parties", registration = 0}, {declaration = "pyxsd_catalog.ubl.invoice.InvoiceMixin.monetary_total", kind = "method", name = "monetary_total", registration = 0}, {declaration = "pyxsd_catalog.ubl.invoice.InvoiceMixin.tax_subtotals", kind = "method", name = "tax_subtotals", registration = 0}]
-operations = [{declaration = "pyxsd_catalog.ubl.invoice.InvoiceMixin.invoice_lines", documentation = "Return every raw ``InvoiceLine`` subtree in document order.\n\n:returns: List of complete ``InvoiceLine`` export mappings.", examples = ["invoice_lines()"], name = "invoice_lines", registration = 0, result = {kind = "lexical"}}, {declaration = "pyxsd_catalog.ubl.invoice.InvoiceMixin.invoice_parties", documentation = "Return raw supplier and customer accounting subtrees.\n\n:returns: Mapping with ``\"supplier\"`` and ``\"customer\"`` export mappings.", examples = ["invoice_parties()"], name = "invoice_parties", registration = 0, result = {kind = "lexical"}}, {declaration = "pyxsd_catalog.ubl.invoice.InvoiceMixin.monetary_total", documentation = "Return the raw ``LegalMonetaryTotal`` subtree with exact lexical amounts.\n\n:returns: Export mapping of ``LegalMonetaryTotal``, or ``{}`` when absent.", examples = ["monetary_total()"], name = "monetary_total", registration = 0, result = {kind = "lexical"}}, {declaration = "pyxsd_catalog.ubl.invoice.InvoiceMixin.tax_subtotals", documentation = "Return every raw ``TaxSubtotal`` subtree in document order.\n\n:returns: List of complete ``TaxSubtotal`` export mappings.", examples = ["tax_subtotals()"], name = "tax_subtotals", registration = 0, result = {kind = "lexical"}}]
-selectors = [{arguments = ["{urn:oasis:names:specification:ubl:schema:xsd:Invoice-2}InvoiceType"], kind = "for_type"}]
-# END GENERATED UBL EXTENSION INVENTORY
-
-[[extensions."pyxsd.bindings.v1".defaults]]
-target = "schema/ubl-invoice-2.3@1"
-keys = ["pyxsd.official:ubl@1"]

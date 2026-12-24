@@ -5,7 +5,7 @@ Run with the isolated catalog test interpreter that has the rebuilt
 rewrites only the text between the selected family's delimited markers in
 place. With ``--check``, performs no writes and exits nonzero when the
 generated section has drifted. ``--family`` defaults to ``svg`` for backward
-compatibility; pass ``--family ubl`` for the UBL collection in ``ubl.toml``.
+compatibility; pass ``--family ubl`` for the UBL collection in ``ubl-extensions.toml``.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "svg.toml"
-UBL_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "ubl.toml"
+UBL_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "ubl-extensions.toml"
 BEGIN_MARKER = "# BEGIN GENERATED SVG EXTENSION INVENTORY"
 END_MARKER = "# END GENERATED SVG EXTENSION INVENTORY"
 UBL_BEGIN_MARKER = "# BEGIN GENERATED UBL EXTENSION INVENTORY"

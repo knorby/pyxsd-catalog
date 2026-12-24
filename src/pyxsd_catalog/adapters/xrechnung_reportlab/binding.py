@@ -116,6 +116,12 @@ def _selected_bound_document(input: TransformInput, adapter_id: str) -> Document
             adapter_id=adapter_id,
             reason="view",
         )
+    if binding.value is not document.root:
+        raise AdapterExecutionError(
+            "ReportLab binding root differs from the bound_document root",
+            adapter_id=adapter_id,
+            reason="view",
+        )
     if binding.validity is Validity.INVALID or not document.is_valid:
         raise AdapterExecutionError(
             "ReportLab selected rendering cannot use an invalid invoice document",

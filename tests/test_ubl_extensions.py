@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import subprocess
@@ -27,7 +28,9 @@ COLLECTION_KEY = "pyxsd.official:ubl@1"
 ENTRY_VALUE = "pyxsd_catalog.ubl.extensions:ubl_extensions"
 
 ROOT = Path(__file__).resolve().parents[1]
-UBL_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "ubl.toml"
+UBL_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "ubl-extensions.toml"
+UBL_SCHEMA_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "ubl.toml"
+PRE_T20_UBL_TOML_SHA256 = "ead51b645ccc2011bac416cbd81a2353e156cd168c6d987ea9b0ea28414f4d1c"
 METHODS_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "ubl-methods.toml"
 SCRIPT_PATH = ROOT / "scripts" / "generate_extension_inventory.py"
 BEGIN = "# BEGIN GENERATED UBL EXTENSION INVENTORY"
@@ -160,12 +163,22 @@ def test_ubl_manifest_inventory_defaults_and_entry_point():
 
     # Optional namespace does not reject older readers that lack the namespace.
     manifest = ManifestReader.read(
-        UBL_MANIFEST.read_bytes(), source_id="ubl.toml", supported_extensions=()
+        UBL_MANIFEST.read_bytes(), source_id="ubl-extensions.toml", supported_extensions=()
     )
     assert manifest.required_extensions == ()
+    assert manifest.records == {}
 
-    full = ManifestReader.read(UBL_MANIFEST.read_bytes(), source_id="ubl.toml")
+    full = ManifestReader.read(UBL_MANIFEST.read_bytes(), source_id="ubl-extensions.toml")
     assert full.extension_bindings is not None
+
+    # Schema/resource manifest ubl.toml is byte-identical to pre-T20 and carries no extensions.
+    schema_bytes = UBL_SCHEMA_MANIFEST.read_bytes()
+    assert hashlib.sha256(schema_bytes).hexdigest() == PRE_T20_UBL_TOML_SHA256
+    schema_manifest = ManifestReader.read(schema_bytes, source_id="ubl.toml")
+    assert schema_manifest.manifest_revision == "2026-12-13"
+    assert "pyxsd.bindings.v1" not in schema_manifest.extension_data
+    assert schema_manifest.extension_bindings is None
+    assert schema_manifest.records != {}
 
     # Required workflow manifest rejects older readers cleanly.
     with pytest.raises(CatalogCompatibilityError):

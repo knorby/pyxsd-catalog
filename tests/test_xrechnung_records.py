@@ -48,11 +48,33 @@ MANIFEST_FILES = (
     "providers.toml",
     "svg.toml",
     "transforms.toml",
+    "ubl-extensions.toml",
     "ubl-methods.toml",
     "ubl.toml",
     "xhtml-publication.toml",
     "xrechnung.toml",
 )
+EXPECTED_MANIFEST_REVISIONS = {
+    "bpmn.toml": "2026-12-13",
+    "citygml.toml": "2026-12-13",
+    "core.toml": "2026-12-06",
+    "formats.toml": "2026-12-13",
+    "formulas.toml": "2026-12-13",
+    "html5lib.toml": "2026-12-13",
+    "musicxml.toml": "2026-12-13",
+    "opendrive.toml": "2026-12-13",
+    "pandoc-xml.toml": "2026-12-13",
+    "pandoc.toml": "2026-12-13",
+    "profiles.toml": "2026-12-13",
+    "providers.toml": "2026-12-13",
+    "svg.toml": "2026-12-22",
+    "transforms.toml": "2026-12-13",
+    "ubl-extensions.toml": "2026-12-24",
+    "ubl-methods.toml": "2026-12-23",
+    "ubl.toml": "2026-12-13",
+    "xhtml-publication.toml": "2026-12-13",
+    "xrechnung.toml": "2026-12-13",
+}
 CSS_ACCENT = "#b00020"
 ADAPTER_MODULES = (
     "pyxsd_catalog.adapters",
@@ -368,11 +390,13 @@ def test_official_manifests_parse_and_carry_every_expected_record(catalog):
             (MANIFESTS / name).read_bytes(), source_id=f"official:{name}"
         )
         assert manifest.namespace == NAMESPACE
+        assert manifest.manifest_revision == EXPECTED_MANIFEST_REVISIONS[name]
         if name == "core.toml":
-            assert manifest.manifest_revision == "2026-12-06"
             assert manifest.records == {}
+        elif name == "ubl-extensions.toml":
+            assert manifest.records == {}
+            assert manifest.required_extensions == ()
         else:
-            assert manifest.manifest_revision in {"2026-12-13", "2026-12-22", "2026-12-23"}
             assert manifest.records != {}
     for identity, expected in UPSTREAM_RESOURCES.items():
         record = get(catalog, identity)
@@ -975,4 +999,4 @@ def test_core_manifest_stays_the_empty_v1_contract_and_new_manifests_are_v2():
             document = tomllib.load(stream)
         assert document["catalog_version"] == 2
         assert document["namespace"] == NAMESPACE
-        assert document["manifest_revision"] in {"2026-12-13", "2026-12-22", "2026-12-23"}
+        assert document["manifest_revision"] == EXPECTED_MANIFEST_REVISIONS[name]

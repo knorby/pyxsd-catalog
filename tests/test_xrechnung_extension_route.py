@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import sys
+from importlib.metadata import entry_points
+from importlib.resources import files as package_files
 from io import BytesIO
 from types import SimpleNamespace
 from unittest import mock
@@ -43,7 +46,16 @@ except ImportError:  # pragma: no cover - alternate checkout layout
     )
 
 from pyxsd import Extensions, Schema, operation
-from pyxsd.catalog import Catalog, CatalogLock, ExtensionGrant
+from pyxsd.catalog import (
+    Catalog,
+    CatalogLock,
+    CatalogLockError,
+    CatalogResourcePolicy,
+    ExtensionGrant,
+    FetchMode,
+    ManifestOffer,
+    PackageCatalogSource,
+)
 from pyxsd.operations import LexicalValue
 from pyxsd.pipeline import (
     AdapterContext,
@@ -63,6 +75,7 @@ from pyxsd.pipeline.providers import ProviderExecutionContext
 from pyxsd.pipeline.routes import RoutePlanningError
 from pyxsd.pipeline.xslt import XsltProvider
 from pyxsd.providers import ProviderRegistry
+from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.validation import ValidationReport
 from pyxsd.xdm.nodes import XdmDocument
 from pyxsd_catalog import ubl
@@ -277,6 +290,184 @@ def test_v2_records_preserve_old_ids_guarantees_and_locks(granted_catalog):
     assert f"{NS}/resource/xrechnung-invoice-css@1" not in v2_resources
 
 
+_PRE_T20_UBL_TOML = """catalog_version = 2
+namespace = "pyxsd.official"
+manifest_revision = "2026-12-13"
+
+[resources."ubl-invoice-2.3-xsd"]
+revision = "2021-06-15"
+description = "OASIS UBL 2.3 Invoice schema closure."
+url = "https://docs.oasis-open.org/ubl/os-UBL-2.3/UBL-2.3.zip"
+sha256 = "623bef8310db4d979ff28000a96bcc56dbcdda4f6206cf094c0aa79b75817970"
+archive_entry = "xsd/maindoc/UBL-Invoice-2.3.xsd"
+entry_sha256 = "17be67538966292a3e8e7bd6404c9017b38919184cb7d4c8dc12f0937358e1a4"
+media_type = "application/zip"
+license = "OASIS copyright notice; unmodified redistribution permitted with the notice retained"
+role = "UBL 2.3 Invoice schema closure"
+
+[resources.ubl-invoice-xhtml-xsl]
+revision = "1"
+description = "Authored UBL invoice to XHTML stylesheet."
+url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/98afd6ee12ccef42e876458d0ec609eacf8bcae5/components/xrechnung/invoice-xhtml.xsl"
+sha256 = "c5546bea0c4135cf210d8aac7507666bbe57acfa6487364d0f7e145dca2efb6b"
+byte_size = 11563
+media_type = "application/xslt+xml"
+license = "Apache-2.0"
+role = "XHTML presentation stylesheet"
+
+[resources.ubl-oasis-catalog]
+revision = "1"
+description = "OASIS catalog mapping the standard UBL Invoice schema URL to the pinned resource."
+url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/98afd6ee12ccef42e876458d0ec609eacf8bcae5/components/ubl/catalog.xml"
+sha256 = "bb65097d633c44f4a39b603de638c7e657b68fe2793f94b33ea69b81b13bdca8"
+byte_size = 814
+media_type = "application/xml"
+license = "Apache-2.0"
+role = "OASIS XML catalog"
+
+[schemas."ubl-invoice-2.3"]
+revision = "1"
+language = "xsd"
+resource = "resource/ubl-invoice-2.3-xsd@2021-06-15"
+namespaces = ["urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"]
+"""
+
+
+class _PreT20Source:
+    overrides = ()
+
+    def __init__(self, offers):
+        self._offers = tuple(offers)
+
+    def manifests(self):
+        return iter(self._offers)
+
+
+def _pre_t20_catalog() -> Catalog:
+    points = [
+        point
+        for point in entry_points(group="pyxsd.catalog")
+        if point.name == "official"
+        and point.dist is not None
+        and point.dist.name == "pyxsd-catalog"
+    ]
+    (point,) = points
+    base_source = PackageCatalogSource(
+        "pyxsd_catalog.manifests",
+        distribution=point.dist.name,
+        distribution_version=point.dist.version,
+        entry_point=point.name,
+    )
+    pre_ubl_bytes = _PRE_T20_UBL_TOML.encode("utf-8")
+    offers = []
+    for item in base_source.manifests():
+        if item.manifest_path in ("ubl-methods.toml", "ubl-extensions.toml"):
+            continue
+        with item.opener() as stream:
+            data = stream.read()
+        if item.manifest_path == "ubl.toml":
+            data = pre_ubl_bytes
+        offers.append(
+            ManifestOffer(
+                data,
+                item.source_id,
+                base_directory=item.base_directory,
+                package=item.package,
+                distribution=item.distribution,
+                distribution_version=item.distribution_version,
+                entry_point=item.entry_point,
+                manifest_path=item.manifest_path,
+            )
+        )
+    return Catalog.load([_PreT20Source(offers)])
+
+
+def test_v1_lock_is_byte_identical_to_pre_t20_lock_and_verifies(granted_catalog):
+    pre_ubl_bytes = _PRE_T20_UBL_TOML.encode("utf-8")
+    assert hashlib.sha256(pre_ubl_bytes).hexdigest() == (
+        "ead51b645ccc2011bac416cbd81a2353e156cd168c6d987ea9b0ea28414f4d1c"
+    )
+    shipped_ubl = package_files("pyxsd_catalog.manifests").joinpath("ubl.toml").read_bytes()
+    assert shipped_ubl == pre_ubl_bytes
+
+    pre_catalog = _pre_t20_catalog()
+    assert pre_catalog.get(f"{NS}/resource/ubl-invoice-2.3-xsd@2021-06-15") is not None
+    pre_lock = CatalogLock.create(pre_catalog, FORMULA, implementation=DIRECT_IMPLEMENTATION)
+    head_plain = Catalog.discover()
+    head_lock = CatalogLock.create(head_plain, FORMULA, implementation=DIRECT_IMPLEMENTATION)
+    head_granted_lock = CatalogLock.create(
+        granted_catalog, FORMULA, implementation=DIRECT_IMPLEMENTATION
+    )
+
+    assert pre_lock.version == head_lock.version == head_granted_lock.version == 2
+    assert pre_lock.to_json() == head_lock.to_json() == head_granted_lock.to_json()
+    assert hashlib.sha256(pre_lock.to_json().encode("utf-8")).hexdigest() == (
+        "2c5947fbd9d907ec2ee505254d9546205aa62860f53f8bd9ced5ae0031a76c6f"
+    )
+    assert CatalogLock.from_json(pre_lock.to_json()).to_json() == pre_lock.to_json()
+    for old_text in (pre_lock.to_json(), CatalogLock.from_json(pre_lock.to_json()).to_json()):
+        restored = CatalogLock.from_json(old_text)
+        assert restored.verify(head_plain) == ()
+        assert restored.verify(granted_catalog) == ()
+
+
+def test_v2_v3_lock_round_trips_and_enforces_grants_and_policy(granted_catalog, assets):
+    v1_lock = CatalogLock.create(granted_catalog, FORMULA, implementation=DIRECT_IMPLEMENTATION)
+    v2_lock = CatalogLock.create(granted_catalog, FORMULA, implementation=IMPL_V2)
+
+    # Neither lock needed resource views: the archive without entry_sha256 has member_sha256 null.
+    assert v1_lock.version == 2 and v2_lock.version == 3
+    v1_doc = json.loads(v1_lock.to_json())
+    assert v1_doc["lock_version"] == 2
+    v2_doc = json.loads(v2_lock.to_json())
+    validation_entry = v2_doc["resources"][f"{NS}/resource/xrechnung-ubl-validation@2.6.0"]
+    assert validation_entry["archive_entry"] == "schematron/ubl/XRechnung-UBL-validation.sch"
+    assert validation_entry["member_sha256"] is None
+
+    assert CatalogLock.from_json(v1_lock.to_json()).to_json() == v1_lock.to_json()
+    assert v1_lock.verify(Catalog.discover()) == ()
+
+    rt = CatalogLock.from_json(v2_lock.to_json())
+    assert rt.to_json() == v2_lock.to_json()
+    assert v2_lock.to_json() != v1_lock.to_json()
+    assert COLLECTION_KEY in v2_lock.to_json()
+    assert v2_lock.verify(granted_catalog) == ()
+    assert rt.verify(granted_catalog) == ()
+
+    ungranted = Catalog.discover()
+    ungranted_policy = CatalogResourcePolicy(
+        ungranted,
+        RemoteResourcePolicy(),
+        store=assets.store,
+        fetch_mode=FetchMode.OFFLINE,
+    )
+    for candidate in (v2_lock, rt):
+        with pytest.raises(CatalogLockError):
+            candidate.verify(ungranted)
+        with pytest.raises(CatalogLockError):
+            candidate.verify(ungranted, extension_policy="off")
+        with pytest.raises(CatalogLockError):
+            candidate.verify(granted_catalog, extension_policy="off")
+        with pytest.raises(CatalogLockError):
+            candidate.resolve(ungranted)
+        with pytest.raises(CatalogLockError):
+            candidate.resolve(ungranted, policy=ungranted_policy)
+
+    granted_policy = CatalogResourcePolicy(
+        granted_catalog,
+        RemoteResourcePolicy(),
+        store=assets.store,
+        fetch_mode=FetchMode.OFFLINE,
+    )
+    for candidate in (v2_lock, rt):
+        resolved = candidate.resolve(granted_catalog, policy=granted_policy)
+        assert resolved.implementation == granted_catalog.get(IMPL_V2)
+        assert resolved.resources
+        assert all(view.source_digest for view in resolved.resources)
+        changes = candidate.verify(granted_catalog, resources=resolved.resources)
+        assert all(not change.pointer.endswith("/member_sha256") for change in changes)
+
+
 def test_ungranted_v2_is_blocked_while_v1_remains_available(granted_catalog, assets):
     plain_catalog = Catalog.discover()
     pipeline = make_pipeline(plain_catalog, assets.store)
@@ -405,6 +596,23 @@ def test_invoice_selection_reaches_projection(v2_inprocess, v2_runner, assets):
     assert [line["id"] for line in facts["lines"]] == expected_ids
     assert facts["supplier"]["name"] == "[Seller trading name]"
     assert facts["customer"]["name"] == "[Buyer name]"
+
+    # Exact ("336.9", "336.90") pair through both selected methods and selected projection.
+    old_tag = b'<cbc:TaxInclusiveAmount currencyID="EUR">336.9</cbc:TaxInclusiveAmount>'
+    new_tag = b'<cbc:TaxInclusiveAmount currencyID="EUR">336.90</cbc:TaxInclusiveAmount>'
+    assert assets.sample_xml.count(old_tag) == 1
+    variant_xml = assets.sample_xml.replace(old_tag, new_tag)
+    variant_doc = ubl.compile_schema(fresh=True).parse(BytesIO(variant_xml))
+    assert variant_doc.report.error_count == 0
+    variant_total = variant_doc.root.monetary_total()
+    variant_payable = variant_total[f"{{{CBC}}}PayableAmount"]
+    variant_inclusive = variant_total[f"{{{CBC}}}TaxInclusiveAmount"]
+    assert (variant_payable["$"], variant_inclusive["$"]) == ("336.9", "336.90")
+    variant_facts = selected_invoice_facts(variant_doc)
+    assert (variant_facts["totals"]["payable"], variant_facts["totals"]["tax_inclusive"]) == (
+        "336.9",
+        "336.90",
+    )
 
     # Both real pipeline routes carry the same lexical and line order evidence.
     for route_run in (v2_inprocess, v2_runner):
@@ -575,6 +783,11 @@ def _view_for(document, schema, xml: bytes, *, checked=None) -> BindingView:
     )
 
 
+def _binding_with_value(binding: BindingView, value: object) -> BindingView:
+    object.__setattr__(binding, "value", value)
+    return binding
+
+
 def test_v2_rejects_missing_or_foreign_evidence(assets):
     schema = ubl.compile_schema(extensions=ubl.ubl_extensions(), fresh=True)
     document = schema.parse(BytesIO(assets.sample_xml))
@@ -606,6 +819,16 @@ def test_v2_rejects_missing_or_foreign_evidence(assets):
         "no-validated-view": {
             "ubl": BindingView(
                 "ubl", document.root, Validity.VALID, "ubl-xsd", bound_document=document
+            )
+        },
+        "binding-root-mismatch": {
+            "ubl": _binding_with_value(
+                _binding_for_document(document, schema, assets.sample_xml), other_document.root
+            )
+        },
+        "binding-value-document-mismatch": {
+            "ubl": _binding_with_value(
+                _binding_for_document(document, schema, assets.sample_xml), document
             )
         },
         "checked-mismatch": {

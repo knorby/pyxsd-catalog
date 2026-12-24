@@ -161,8 +161,16 @@ def _selected_bundles(catalog: Catalog) -> list[_SelectedBundle]:
     for record in formulas:
         resolved = resolve_formula(catalog, record)
         for implementation in resolved.implementations:
+            # Content bundles package declarative resources independent of host
+            # extension grants or supplier code; extension_policy="off" also
+            # leaves unextended implementations' lock/bundle bytes unchanged.
             lock = json.loads(
-                CatalogLock.create(catalog, record, implementation=implementation).to_json()
+                CatalogLock.create(
+                    catalog,
+                    record,
+                    implementation=implementation,
+                    extension_policy="off",
+                ).to_json()
             )
             resources = tuple(sorted(lock.get("resources", ())))
             if resources:
@@ -230,6 +238,7 @@ def _build_bundle_asset(
         path,
         catalog=catalog,
         implementation=implementation,
+        extension_policy="off",
     )
     members = _read_bundle_members(
         path,
