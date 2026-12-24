@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from pyxsd import ExtensionPolicy, Extensions, HttpClientTransport, Schema, ValidationError
+from pyxsd.catalog import Catalog, ExtensionGrant
 from pyxsd.locations import PathStep
 from pyxsd.schemaless import parse_xml
 from pyxsd.validation import IssueSeverity
@@ -426,3 +427,110 @@ def test_negative_dimensions_rule_and_policy(svg_cache: Path):
     with pytest.raises(ValidationError) as caught:
         xdoc.validation.require_valid()
     assert caught.value.report is xdoc.report
+
+
+def test_negative_dimensions_on_circle_and_ellipse_receivers(svg_cache: Path):
+    # Grammar-valid negative circle/ellipse radii in one mixed drawing with positive shapes.
+    xml = _wrap(
+        '<circle id="bad-c" cx="10" cy="10" r="-2"/>'
+        '<ellipse id="bad-e1" cx="20" cy="10" rx="-3" ry="4"/>'
+        '<ellipse id="bad-e2" cx="30" cy="10" rx="3" ry="-4"/>'
+        '<circle id="ok-c" cx="40" cy="10" r="2"/>'
+        '<ellipse id="ok-e" cx="50" cy="10" rx="3" ry="4"/>'
+    )
+    for mode in ("report", "enforce"):
+        schema = _compile_for_mode(svg_cache, mode)
+        doc = schema.parse(StringIO(xml))
+        assert doc.is_valid and doc.report.error_count == 0
+        result = doc.validation
+        assert result.base_valid is True
+        assert result.rules_valid is False
+        assert result.violation_count == 3
+        assert result.effective_valid is (mode == "report")
+        assert result.complete and result.status == "complete"
+
+        negative_issues = [
+            issue for issue in _rule_issues(doc) if issue.code == "negative-dimensions"
+        ]
+        assert len(negative_issues) == 3
+        assert all(issue.details["rule"] == "negative-dimensions" for issue in negative_issues)
+        assert all(issue.location.attribute is None for issue in negative_issues)
+        # Document order of shape occurrences and exact per-shape lexical observations.
+        assert [issue.location.path[-1].name for issue in negative_issues] == [
+            f"{{{SVG_NS}}}circle",
+            f"{{{SVG_NS}}}ellipse",
+            f"{{{SVG_NS}}}ellipse",
+        ]
+        assert [issue.location.path[-1].index for issue in negative_issues] == [1, 1, 2]
+        assert [issue.details["observed"] for issue in negative_issues] == [
+            {"r": "-2"},
+            {"rx": "-3"},
+            {"ry": "-4"},
+        ]
+        # Positive circle (index 2) and positive ellipse (index 3) are untouched.
+        paths = [issue.location.path for issue in negative_issues]
+        assert all(not (p[-1].name == f"{{{SVG_NS}}}circle" and p[-1].index == 2) for p in paths)
+        assert all(not (p[-1].name == f"{{{SVG_NS}}}ellipse" and p[-1].index == 3) for p in paths)
+
+        # Bare rule ID mandatory include works through builder policy without ambiguity.
+        bare_policy_schema = svg.compile_schema(
+            cache_root=svg_cache,
+            extension_policy=ExtensionPolicy(
+                operations="auto", extension_validation=mode, rule_ids=("negative-dimensions",)
+            ),
+        )
+        bare_doc = bare_policy_schema.parse(StringIO(xml))
+        assert bare_doc.validation.violation_count == 3
+        assert bare_doc.validation.required_incomplete is False
+        assert bare_doc.validation.rules_valid is False
+        assert bare_doc.validation.effective_valid is (mode == "report")
+
+        # Via catalog activation with host grant and bare collection rule identity.
+        cat0 = Catalog.discover()
+        grant = ExtensionGrant(
+            cat0,
+            "pyxsd.official:svg@1",
+            entry_point_value="pyxsd_catalog.svg.extensions:svg_extensions",
+        )
+        cat = Catalog.discover(extension_grants=(grant,))
+        builder = cat.extensions_for(
+            "catalog:pyxsd.official/schema/svg-tiny-1.2@1",
+            extension_policy=ExtensionPolicy(
+                operations="auto", extension_validation=mode, rule_ids=("negative-dimensions",)
+            ),
+        )
+        assert builder.describe().operations  # describe available on returned builder
+        # Selection policy is carried on the builder and resolves without ambiguity.
+        cat_schema = svg.compile_schema(cache_root=svg_cache, extensions=builder)
+        cat_doc = cat_schema.parse(StringIO(xml))
+        assert cat_doc.validation.policy.rule_ids == ("pyxsd.official:svg@1#negative-dimensions",)
+        assert cat_doc.validation.violation_count == 3
+        assert cat_doc.validation.rules_valid is False
+        assert cat_doc.validation.required_incomplete is False
+
+        # Positive-only document has no negative findings and rules pass.
+        clean_doc = schema.parse(
+            StringIO(_wrap('<circle r="2"/><ellipse rx="3" ry="4"/><rect width="2" height="2"/>'))
+        )
+        assert _rule_issues(clean_doc) == []
+        assert clean_doc.validation.rules_valid is True
+        assert clean_doc.validation.effective_valid is True
+
+    # Lexical XML without a schema reports negative circle/ellipse radii too.
+    for mode, expected_eff in (("report", None), ("enforce", False)):
+        ldoc = parse_xml(
+            b'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+            b'<circle r="-2"/><ellipse rx="-3" ry="4"/><ellipse rx="3" ry="-4"/></svg>',
+            extensions=svg.svg_extensions(),
+            extension_policy=ExtensionPolicy(extension_validation=mode),
+        )
+        issues = _rule_issues(ldoc)
+        assert [i.code for i in issues] == ["negative-dimensions"] * 3
+        assert [i.details["observed"] for i in issues] == [
+            {"r": "-2"},
+            {"rx": "-3"},
+            {"ry": "-4"},
+        ]
+        assert ldoc.validation.base_valid is None
+        assert ldoc.validation.rules_valid is False
+        assert ldoc.validation.effective_valid is expected_eff

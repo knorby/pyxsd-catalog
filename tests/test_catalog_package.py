@@ -362,7 +362,16 @@ def test_sdist_contents(distributions):
         assert not any(name.startswith("licenses/") for name in files)
         assert not any(name.endswith("licenses/GPL-2.0.txt") for name in files)
         assert not any(name.endswith(".rnc") for name in files)
-        assert {"README.md", "pyproject.toml", "tests/test_catalog_package.py"} <= files.keys()
+        assert {
+            "README.md",
+            "pyproject.toml",
+            "tests/test_catalog_package.py",
+            "scripts/generate_extension_inventory.py",
+        } <= files.keys()
+        assert (
+            archive.extractfile(files["scripts/generate_extension_inventory.py"]).read()
+            == (ROOT / "scripts/generate_extension_inventory.py").read_bytes()
+        )
         assert archive.extractfile(files["README.md"]).read().startswith(b"# pyxsd-catalog\n")
         for name in LICENSES | {f"src/{name}" for name in PACKAGE_CONTENT}:
             assert archive.extractfile(files[name]).read() == (ROOT / name).read_bytes()

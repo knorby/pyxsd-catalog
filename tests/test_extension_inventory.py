@@ -236,9 +236,10 @@ assert selection.collections and selection.claims[0].effective
 
 loaded_svg = sorted(name for name in sys.modules if name.startswith("pyxsd_catalog.svg"))
 assert loaded_svg == [], loaded_svg
+assert len(methods.rules) == 4
 print(json.dumps({
     "ops": len(methods.operations),
-    "rules": sorted(rule.local_id for rule in methods.rules),
+    "rules": sorted({rule.local_id for rule in methods.rules}),
     "loaded_svg": loaded_svg,
     "selection_collections": list(selection.policy.collections),
 }))

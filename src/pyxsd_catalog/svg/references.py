@@ -137,6 +137,9 @@ def analyze_use_references(document: Any) -> ReferenceAnalysis:
     id_paths: dict[str, list[tuple[PathStep, ...]]] = {}
     uses: list[tuple[tuple[PathStep, ...], tuple[str, ...], str | None, int]] = []
 
+    # LexicalElement documents ``_name_`` as its expanded Clark name store and
+    # exposes no public live expanded-name property (recorded source_location is
+    # stale after renames); tracked as a core accessor follow-up.
     counter = 0
     stack: list[tuple[Any, tuple[PathStep, ...], tuple[str, ...]]] = [
         (root, (PathStep(root._name_, 1),), ())

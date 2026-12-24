@@ -342,9 +342,18 @@ def test_geometry_from_actual_grammar(svg_cache: Path):
     overflow_doc = _parse_shapes(
         schema,
         '<rect width="1e308" height="1e308"/><rect x="1e308" width="1e308" height="1"/>'
-        '<circle cx="1e308" r="1e308"/><circle r="1e200"/><ellipse rx="1e200" ry="1e200"/>',
+        '<circle cx="1e308" r="1e308"/><circle r="1e200"/><ellipse rx="1e200" ry="1e200"/>'
+        '<circle cx="0" cy="0" r="1e308"/><ellipse cx="0" cy="0" rx="1e308" ry="1e308"/>',
     )
-    huge_area, huge_x, huge_cx, huge_cr, huge_er = overflow_doc.root.children
+    (
+        huge_area,
+        huge_x,
+        huge_cx,
+        huge_cr,
+        huge_er,
+        diam_circle,
+        diam_ellipse,
+    ) = overflow_doc.root.children
     with pytest.raises(ValueError):
         huge_area.area()
     with pytest.raises(ValueError):
@@ -359,6 +368,27 @@ def test_geometry_from_actual_grammar(svg_cache: Path):
         huge_cr.area()
     with pytest.raises(ValueError):
         huge_er.area()
+    # 2*r (or 2*rx / 2*ry) overflow even when cx-r and cx+r stay finite.
+    with pytest.raises(ValueError):
+        svg.circle_local_bounds(diam_circle)
+    with pytest.raises(ValueError):
+        diam_circle.local_bounds()
+    with pytest.raises(ValueError):
+        svg.circle_area(diam_circle)
+    with pytest.raises(ValueError):
+        diam_circle.area()
+    with pytest.raises(ValueError):
+        diam_circle.contains_point(0.0, 0.0)
+    with pytest.raises(ValueError):
+        svg.ellipse_local_bounds(diam_ellipse)
+    with pytest.raises(ValueError):
+        diam_ellipse.local_bounds()
+    with pytest.raises(ValueError):
+        svg.ellipse_area(diam_ellipse)
+    with pytest.raises(ValueError):
+        diam_ellipse.area()
+    with pytest.raises(ValueError):
+        diam_ellipse.contains_point(0.0, 0.0)
 
     # Ellipse contains_point with huge query coordinate stays well-defined and finite.
     assert ellipse.contains_point(1e308, 40) is False

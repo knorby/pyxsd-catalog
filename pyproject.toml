@@ -51,6 +51,7 @@ packages = ["src/pyxsd_catalog"]
 
 [tool.hatch.build.targets.sdist]
 include = [
+    "/scripts/generate_extension_inventory.py",
     "/src",
     "/tests",
     "/docs/architecture.md",

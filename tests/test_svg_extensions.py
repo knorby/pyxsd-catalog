@@ -100,13 +100,19 @@ def test_svg_extensions_returns_fresh_layout_neutral_builder():
 
     described = first.describe()
     assert {rule.local_id for rule in described.rules} == {"negative-dimensions", "circular-use"}
-    assert len(described.rules) == 2
-    rule_local = next(r for r in described.rules if r.local_id == "negative-dimensions")
+    assert len(described.rules) == 4
+    local_rules = [r for r in described.rules if r.local_id == "negative-dimensions"]
+    assert len(local_rules) == 3
+    assert all(r.requires == "lexical" and r.selector is not None for r in local_rules)
+    assert len({r.selector for r in local_rules}) == 3
+    assert {r.selector.arguments[0] for r in local_rules if r.selector is not None} == {
+        f"{{{SVG_NS}}}rect",
+        f"{{{SVG_NS}}}circle",
+        f"{{{SVG_NS}}}ellipse",
+    }
     rule_cycle = next(r for r in described.rules if r.local_id == "circular-use")
-    assert rule_local.requires == "lexical"
     assert rule_cycle.requires == "typed"
     assert rule_cycle.selector is None
-    assert rule_local.selector is not None
     assert {spec.name for spec in described.operations} == {
         "area",
         "contains_point",

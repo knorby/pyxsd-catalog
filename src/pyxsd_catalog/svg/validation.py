@@ -62,8 +62,10 @@ def negative_dimensions_rule(receiver: Any) -> list[ValidationIssue]:
     (``r``) and ``ellipse`` (``rx``, ``ry``) by local element name. Values with a
     negative leading numeric prefix are reported even with a trailing unit.
     """
-    node = receiver.node if isinstance(receiver, XmlView) else receiver
-    local = node._name_.rsplit("}", 1)[-1]
+    is_view = isinstance(receiver, XmlView)
+    node = receiver.node if is_view else receiver
+    expanded = receiver.name if is_view else node._name_
+    local = expanded.rsplit("}", 1)[-1]
     observed: dict[str, str] = {}
     for attribute in _SHAPE_DIMENSION_ATTRS.get(local, ()):
         raw = lexical_attribute(node, attribute)

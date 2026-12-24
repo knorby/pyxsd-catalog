@@ -165,7 +165,7 @@ def _circle_params(circle: Any) -> tuple[float, float, float]:
     cx = _attr_length(circle, "cx")
     cy = _attr_length(circle, "cy")
     radius = _attr_length(circle, "r", non_negative=True)
-    _finite_result((cx - radius, cy - radius, cx + radius, cy + radius))
+    _finite_result((cx - radius, cy - radius, cx + radius, cy + radius, 2.0 * radius))
     return cx, cy, radius
 
 
@@ -209,7 +209,7 @@ def _ellipse_params(ellipse: Any) -> tuple[float, float, float, float]:
     cy = _attr_length(ellipse, "cy")
     rx = _attr_length(ellipse, "rx", non_negative=True)
     ry = _attr_length(ellipse, "ry", non_negative=True)
-    _finite_result((cx - rx, cy - ry, cx + rx, cy + ry))
+    _finite_result((cx - rx, cy - ry, cx + rx, cy + ry, 2.0 * rx, 2.0 * ry))
     return cx, cy, rx, ry
 
 
@@ -313,6 +313,8 @@ class CircleMixin:
         """
         return circle_contains_point(self, x, y)
 
+    _negative_dimensions = negative_dimensions_rule
+
 
 class EllipseMixin:
     """Layout-neutral geometry methods for SVG ``ellipse`` receivers."""
@@ -344,3 +346,5 @@ class EllipseMixin:
         :example: contains_point(x=70, y=40)
         """
         return ellipse_contains_point(self, x, y)
+
+    _negative_dimensions = negative_dimensions_rule
