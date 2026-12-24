@@ -40,7 +40,7 @@ from pyxsd_catalog.ubl.invoice import (
     _tax_subtotals_from_root,
 )
 
-__all__ = ["invoice_facts"]
+__all__ = ["invoice_facts", "selected_invoice_facts"]
 
 
 def _first(value: object) -> object:
@@ -166,19 +166,15 @@ def _lines(lines: Iterable[Mapping[str, object]]) -> list[dict[str, object]]:
     return entries
 
 
-def invoice_facts(document: Document) -> dict[str, object]:
-    """Return the invoice's business facts as JSON-safe primitives.
-
-    This explicit summary projection is the payload shared by the ReportLab
-    renderer and runner. Its choices are documented at module level: first
-    party name with legal-name fallback, display address lines, first item
-    description with item-name fallback, flattened report fields, and exact
-    lexical monetary and quantity strings (``"336.9"``, not ``336.90`` and
-    not a float); formatting happens at render time. Missing optional elements
-    are ``None``.
-    """
-    root = document.to_dict(typed=False)
-    parties = _parties_from_root(root)
+def _facts_from_parts(
+    root: Mapping[str, object],
+    *,
+    parties: Mapping[str, Mapping[str, object]],
+    total: Mapping[str, object],
+    subtotals: Iterable[Mapping[str, object]],
+    lines: Iterable[Mapping[str, object]],
+) -> dict[str, object]:
+    """Assemble the summary facts from header export fields and four subtrees."""
     return {
         "id": _text(root.get(_key(CBC, "ID"))),
         "issue_date": _text(root.get(_key(CBC, "IssueDate"))),
@@ -189,8 +185,54 @@ def invoice_facts(document: Document) -> dict[str, object]:
         "notes": _strings(root.get(_key(CBC, "Note"))),
         "supplier": _party(parties["supplier"]),
         "customer": _party(parties["customer"]),
-        "totals": _totals(_monetary_total_from_root(root)),
+        "totals": _totals(total),
         "allowances": _allowances(root),
-        "tax_subtotals": _tax_subtotals(_tax_subtotals_from_root(root)),
-        "lines": _lines(_lines_from_root(root)),
+        "tax_subtotals": _tax_subtotals(subtotals),
+        "lines": _lines(lines),
     }
+
+
+def invoice_facts(document: Document) -> dict[str, object]:
+    """Return the invoice's business facts as JSON-safe primitives.
+
+    This explicit summary projection is the payload shared by the ReportLab
+    renderer and runner. Its choices are documented at module level: first
+    party name with legal-name fallback, display address lines, first item
+    description with item-name fallback, flattened report fields, and exact
+    lexical monetary and quantity strings (``"336.9"``, not ``336.90`` and
+    not a float); formatting happens at render time. Missing optional elements
+    are ``None``. The subtrees are read through the standalone canonical
+    functions' root logic, not through bound mixin methods.
+    """
+    root = document.to_dict(typed=False)
+    return _facts_from_parts(
+        root,
+        parties=_parties_from_root(root),
+        total=_monetary_total_from_root(root),
+        subtotals=_tax_subtotals_from_root(root),
+        lines=_lines_from_root(root),
+    )
+
+
+def selected_invoice_facts(document: Document) -> dict[str, object]:
+    """Return ``invoice_facts`` data produced through the root's selected methods.
+
+    The four subtrees come from calling ``invoice_parties``, ``monetary_total``,
+    ``tax_subtotals`` and ``invoice_lines`` on ``document.root`` (so a selected
+    override wins), while document header fields and allowances come from one
+    untyped export of *document*. Presentation choices stay identical to
+    :func:`invoice_facts`. Callers must supply a bound document carrying the
+    selected UBL invoice methods on its root.
+
+    :param document: Bound UBL invoice document with selected methods bound.
+    :returns: JSON-safe summary facts mapping with exact lexical values.
+    """
+    root_node = document.root
+    root = document.to_dict(typed=False)
+    return _facts_from_parts(
+        root,
+        parties=root_node.invoice_parties(),
+        total=root_node.monetary_total(),
+        subtotals=root_node.tax_subtotals(),
+        lines=root_node.invoice_lines(),
+    )

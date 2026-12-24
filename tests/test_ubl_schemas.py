@@ -214,12 +214,20 @@ def test_schema_operations_expose_exact_signatures_and_reject_variants():
     assert fetch_signature.parameters["refresh"].default is False
 
     compile_signature = inspect.signature(ubl.compile_schema)
-    assert list(compile_signature.parameters) == ["cache_root", "allow_network", "fresh"]
+    assert list(compile_signature.parameters) == [
+        "cache_root",
+        "allow_network",
+        "fresh",
+        "extension_policy",
+        "extensions",
+    ]
     for parameter in compile_signature.parameters.values():
         assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
     assert compile_signature.parameters["cache_root"].default is None
     assert compile_signature.parameters["allow_network"].default is False
     assert compile_signature.parameters["fresh"].default is False
+    assert compile_signature.parameters["extension_policy"].default is None
+    assert compile_signature.parameters["extensions"].default is None
 
     assert not hasattr(ubl_schemas, "ENTRIES")
     assert not hasattr(ubl_schemas, "materialize")

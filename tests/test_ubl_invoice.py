@@ -151,7 +151,11 @@ def test_ubl_package_exposes_canonical_operations():
         "invoice_parties",
         "monetary_total",
         "tax_subtotals",
+        "ubl_extensions",
     }
+    from pyxsd_catalog.ubl import extensions as ubl_extensions_module
+
+    assert ubl.ubl_extensions is ubl_extensions_module.ubl_extensions
     assert ubl.invoice_parties is invoice.invoice_parties
     assert ubl.monetary_total is invoice.monetary_total
     assert ubl.tax_subtotals is invoice.tax_subtotals

@@ -28,7 +28,10 @@ from pyxsd.pipeline.errors import (
 from pyxsd.pipeline.values import FormatRef
 from pyxsd.providers import ProviderProbe
 from pyxsd.xdm import as_xdm
-from pyxsd_catalog.adapters.xrechnung_reportlab.binding import _bound_document
+from pyxsd_catalog.adapters.xrechnung_reportlab.binding import (
+    _bound_document,
+    _selected_bound_document,
+)
 from pyxsd_catalog.adapters.xrechnung_reportlab.runner import (
     _ADAPTER_ID,
     _CAPABILITY,
@@ -39,8 +42,10 @@ from pyxsd_catalog.adapters.xrechnung_reportlab.runner import (
     _runner_python,
     _runner_remediation,
 )
+from pyxsd_catalog.ubl.projections import selected_invoice_facts
 from pyxsd_catalog.xrechnung.reportlab import (
     _load_reportlab,
+    _render_facts_pdf_bytes,
     _render_pdf_bytes,
     _Renderer,
     render_facts_pdf_bytes,
@@ -75,18 +80,31 @@ def _remediation() -> Remediation:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ReportLabTransform:
-    """Derive a binary PDF document from the bound ``ubl`` invoice."""
+    """Derive a binary PDF document from the bound ``ubl`` invoice.
+
+    With ``selected_methods=False`` (the ``@1`` contract) the document is
+    reconstructed or read from ``value`` and projected directly. With
+    ``selected_methods=True`` (``@2``) only the retained ``bound_document``
+    and its selected methods are used, without reparsing.
+    """
 
     renderer: _Renderer
     output_format: FormatRef = _PDF_FORMAT
+    selected_methods: bool = False
     adapter_id: ClassVar[str] = _ADAPTER_ID
     config_digest: ClassVar[None] = None
 
     def transform(self, input: TransformInput, context: AdapterContext) -> PipelineDocument:
         """Return a fresh PDF document or raise an operational adapter error."""
-        document = _bound_document(input, self.adapter_id)
+        if self.selected_methods:
+            document = _selected_bound_document(input, self.adapter_id)
+        else:
+            document = _bound_document(input, self.adapter_id)
         try:
-            pdf = _render_pdf_bytes(document, self.renderer)
+            if self.selected_methods:
+                pdf = _render_facts_pdf_bytes(selected_invoice_facts(document), self.renderer)
+            else:
+                pdf = _render_pdf_bytes(document, self.renderer)
         except Exception as exc:
             raise AdapterExecutionError(
                 f"ReportLab could not render PDF: {exc}",
@@ -178,6 +196,7 @@ class ReportLabProvider:
             is configured for the runner transport.
         :raises AdapterExecutionError: The target is not a binary PDF.
         """
+        selected_methods = record.revision == "2"
         if context.transport == "runner":
             target = context.output_format or _PDF_FORMAT
             if target.media_type != "application/pdf" or target.representation != "binary":
@@ -197,7 +216,10 @@ class ReportLabProvider:
                     remediation=remediation,
                 )
             return ReportLabRunnerTransform(
-                python=python, budgets=context.budgets, output_format=target
+                python=python,
+                budgets=context.budgets,
+                output_format=target,
+                selected_methods=selected_methods,
             )
         if context.transport is not None and context.transport != "in-process":
             remediation = _remediation()
@@ -226,7 +248,9 @@ class ReportLabProvider:
                 adapter_id=_ADAPTER_ID,
                 reason="shape",
             )
-        return ReportLabTransform(renderer=renderer, output_format=target)
+        return ReportLabTransform(
+            renderer=renderer, output_format=target, selected_methods=selected_methods
+        )
 
 
 provider = ReportLabProvider

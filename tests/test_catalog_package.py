@@ -57,7 +57,10 @@ PROVIDER_ENTRY_POINTS = {
 ENTRY_POINTS = {
     "pyxsd.catalog": {"official": "pyxsd_catalog.manifests"},
     "pyxsd.providers": PROVIDER_ENTRY_POINTS,
-    "pyxsd.bindings": {"svg": "pyxsd_catalog.svg.extensions:svg_extensions"},
+    "pyxsd.bindings": {
+        "svg": "pyxsd_catalog.svg.extensions:svg_extensions",
+        "ubl": "pyxsd_catalog.ubl.extensions:ubl_extensions",
+    },
 }
 MANIFESTS = {
     "bpmn",
@@ -75,6 +78,7 @@ MANIFESTS = {
     "svg",
     "transforms",
     "ubl",
+    "ubl-methods",
     "xhtml-publication",
     "xrechnung",
 }
@@ -168,6 +172,7 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/svg/schemas.py",
     "pyxsd_catalog/svg/validation.py",
     "pyxsd_catalog/ubl/__init__.py",
+    "pyxsd_catalog/ubl/extensions.py",
     "pyxsd_catalog/ubl/invoice.py",
     "pyxsd_catalog/ubl/projections.py",
     "pyxsd_catalog/ubl/schemas.py",

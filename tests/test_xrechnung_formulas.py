@@ -731,7 +731,11 @@ def test_repeat_verified_offline_run(catalog, assets, chained_run):
 def test_release_bundle_and_local_import(catalog, assets, tmp_path):
     resolved = resolve_formula(catalog, FORMULA)
     destination = tmp_path / "xrechnung-invoice-pdf.bundle.tar.zst"
-    index = build_bundle(resolved, assets.store, destination, catalog=catalog)
+    # Content bundle/lock closure ignores extension activation; @2's required
+    # collection needs a host grant only when extension layers are enabled.
+    index = build_bundle(
+        resolved, assets.store, destination, catalog=catalog, extension_policy="off"
+    )
     bundled_ids = {item.resource_id for item in index.resources}
     # The bundle carries the full declared closure: the three upstream
     # validation archives plus the externally pinned XSLT/CSS/catalog
@@ -750,7 +754,7 @@ def test_release_bundle_and_local_import(catalog, assets, tmp_path):
         ResourceCache(tmp_path / "fresh-cache"),
         ResourceLimits(source_bytes=256 * 1024 * 1024, member_bytes=256 * 1024 * 1024),
     )
-    lock = CatalogLock.create(catalog, FORMULA)
+    lock = CatalogLock.create(catalog, FORMULA, extension_policy="off")
     report = import_bundle(destination, catalog=catalog, store=fresh, lock=lock)
     assert set(report.resources) == bundled_ids
     assert set(report.imported) == bundled_ids

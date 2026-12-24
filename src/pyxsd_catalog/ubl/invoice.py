@@ -17,9 +17,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from pyxsd import Document
+from pyxsd import Document, LexicalValue, operation
+from pyxsd.dict_export import bound_to_dict
 
-__all__ = ["invoice_lines", "invoice_parties", "monetary_total", "tax_subtotals"]
+__all__ = [
+    "InvoiceMixin",
+    "invoice_lines",
+    "invoice_parties",
+    "monetary_total",
+    "tax_subtotals",
+]
 
 CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
 CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
@@ -116,3 +123,51 @@ def invoice_lines(document: Document) -> tuple[Mapping[str, object], ...]:
     tuple.
     """
     return _lines_from_root(_export(document))
+
+
+class InvoiceMixin:
+    """Published canonical invoice operations on bound UBL ``InvoiceType`` roots.
+
+    Each decorated method delegates to the same root-level logic as the
+    standalone functions over the public untyped bound export and returns a
+    T03-checked :data:`~pyxsd.LexicalValue` value (plain string-keyed dicts,
+    lists and strings). Layout-neutral (``__slots__ = ()``).
+    """
+
+    __slots__ = ()
+
+    @operation
+    def invoice_parties(self) -> LexicalValue:
+        """Return raw supplier and customer accounting subtrees.
+
+        :returns: Mapping with ``"supplier"`` and ``"customer"`` export mappings.
+        :example: invoice_parties()
+        """
+        return _parties_from_root(bound_to_dict(self, typed=False))
+
+    @operation
+    def monetary_total(self) -> LexicalValue:
+        """Return the raw ``LegalMonetaryTotal`` subtree with exact lexical amounts.
+
+        :returns: Export mapping of ``LegalMonetaryTotal``, or ``{}`` when absent.
+        :example: monetary_total()
+        """
+        return _monetary_total_from_root(bound_to_dict(self, typed=False))
+
+    @operation
+    def tax_subtotals(self) -> LexicalValue:
+        """Return every raw ``TaxSubtotal`` subtree in document order.
+
+        :returns: List of complete ``TaxSubtotal`` export mappings.
+        :example: tax_subtotals()
+        """
+        return list(_tax_subtotals_from_root(bound_to_dict(self, typed=False)))
+
+    @operation
+    def invoice_lines(self) -> LexicalValue:
+        """Return every raw ``InvoiceLine`` subtree in document order.
+
+        :returns: List of complete ``InvoiceLine`` export mappings.
+        :example: invoice_lines()
+        """
+        return list(_lines_from_root(bound_to_dict(self, typed=False)))

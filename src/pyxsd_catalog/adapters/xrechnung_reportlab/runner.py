@@ -29,7 +29,10 @@ from pyxsd.providers.local import (
     run_local,
 )
 from pyxsd.xdm import as_xdm
-from pyxsd_catalog.adapters.xrechnung_reportlab.binding import _bound_document
+from pyxsd_catalog.adapters.xrechnung_reportlab.binding import (
+    _bound_document,
+    _selected_bound_document,
+)
 from pyxsd_catalog.runners._protocol import (
     MAX_REPLY_BYTES,
     ProtocolError,
@@ -37,6 +40,7 @@ from pyxsd_catalog.runners._protocol import (
     write_reply,
 )
 from pyxsd_catalog.ubl.projections import invoice_facts as _invoice_facts
+from pyxsd_catalog.ubl.projections import selected_invoice_facts as _selected_invoice_facts
 
 if TYPE_CHECKING:
     from pyxsd.pipeline.adapters import AdapterContext, TransformInput
@@ -264,11 +268,17 @@ def _convert_with_runner(
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ReportLabRunnerTransform:
-    """Derive a binary PDF by delegating facts to a prepared runner."""
+    """Derive a binary PDF by delegating facts to a prepared runner.
+
+    With ``selected_methods=True`` (``@2``), facts come from the retained
+    ``bound_document``'s selected methods without reparsing; only the plain
+    JSON-safe ``facts`` mapping crosses the runner boundary in either mode.
+    """
 
     python: str
     budgets: Mapping[str, object] = field(default_factory=dict)
     output_format: FormatRef = _PDF_FORMAT
+    selected_methods: bool = False
     adapter_id: ClassVar[str] = _ADAPTER_ID
     config_digest: ClassVar[None] = None
 
@@ -277,10 +287,17 @@ class ReportLabRunnerTransform:
 
     def transform(self, input: TransformInput, context: AdapterContext) -> PipelineDocument:
         """Send the bound invoice's facts to the runner; no fallback occurs."""
-        document = _bound_document(input, self.adapter_id)
+        if self.selected_methods:
+            document = _selected_bound_document(input, self.adapter_id)
+        else:
+            document = _bound_document(input, self.adapter_id)
         budgets: dict[str, object] = {**self.budgets, **context.budgets}
         try:
-            facts = _invoice_facts(document)
+            facts = (
+                _selected_invoice_facts(document)
+                if self.selected_methods
+                else _invoice_facts(document)
+            )
             pdf = _convert_with_runner(
                 self.python,
                 {"protocol": 1, "capability": _CAPABILITY, "input": {"facts": facts}},

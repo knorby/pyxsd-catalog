@@ -123,6 +123,8 @@ def _compile(
     origins: tuple[str, ...],
     source_bytes: int,
     location_resolver: ResolverFactory | None,
+    extensions: Extensions | None = None,
+    extension_policy: ExtensionPolicy | Literal["off"] | None = None,
 ) -> Schema:
     catalog = Catalog.discover()
     store = _store(root, source_bytes=source_bytes)
@@ -139,7 +141,13 @@ def _compile(
             source_bytes=source_bytes,
             location_resolver=resolver,
         )
-    return Schema.compile(schema_id, mode=mode, resource_policy=policy)
+    return Schema.compile(
+        schema_id,
+        mode=mode,
+        resource_policy=policy,
+        extensions=extensions,
+        extension_policy=extension_policy,
+    )
 
 
 @cache
@@ -153,6 +161,8 @@ def _cached_compile(
     origins: tuple[str, ...],
     source_bytes: int,
     location_resolver: ResolverFactory | None,
+    extensions: Extensions | None = None,
+    extension_policy: ExtensionPolicy | Literal["off"] | None = None,
 ) -> Schema:
     return _compile(
         schema_id,
@@ -164,6 +174,8 @@ def _cached_compile(
         origins=origins,
         source_bytes=source_bytes,
         location_resolver=location_resolver,
+        extensions=extensions,
+        extension_policy=extension_policy,
     )
 
 
@@ -179,21 +191,28 @@ def compile_resource(
     source_bytes: int,
     variant: str | None = None,
     location_resolver: ResolverFactory | None = None,
+    extensions: Extensions | None = None,
+    extension_policy: ExtensionPolicy | Literal["off"] | None = None,
+    cache_selection: bool = False,
 ) -> Schema:
     """Compile *schema_id* from verified catalog resources, with process caching.
 
     ``allow_network=True`` fetches the complete declared *closure* first. The
     compile itself always uses an offline policy, so only the explicit fetch
     step may reach the network. Process cache keys include the family
-    *variant*, resolved cache root, and acquisition mode; ``fresh=True``
-    bypasses the process cache and recompiles from the verified store.
+    *variant*, resolved cache root, acquisition mode, *extensions* identity and
+    *extension_policy*. ``fresh=True`` or a caller-supplied *extensions* with
+    ``cache_selection=False`` bypasses shared process caching and compiles a
+    fresh ``Schema`` from the verified store.
 
-    The returned ``Schema`` may be shared through the process cache. A
-    ``Schema`` must not be parsed concurrently or reentrantly; concurrent
-    callers request ``fresh=True`` or compile separate ``Schema`` instances.
+    *extensions* and *extension_policy* are passed to
+    :meth:`~pyxsd.Schema.compile`. The returned ``Schema`` may be shared through
+    the process cache. A ``Schema`` must not be parsed concurrently or
+    reentrantly; concurrent callers request ``fresh=True`` or compile separate
+    ``Schema`` instances.
     """
     root = resolve_root(cache_root)
-    if fresh:
+    if fresh or (extensions is not None and not cache_selection):
         return _compile(
             schema_id,
             variant=variant,
@@ -204,6 +223,8 @@ def compile_resource(
             origins=origins,
             source_bytes=source_bytes,
             location_resolver=location_resolver,
+            extensions=extensions,
+            extension_policy=extension_policy,
         )
     return _cached_compile(
         schema_id,
@@ -215,6 +236,8 @@ def compile_resource(
         origins,
         source_bytes,
         location_resolver,
+        extensions,
+        extension_policy,
     )
 
 

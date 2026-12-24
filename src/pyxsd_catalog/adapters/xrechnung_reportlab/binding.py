@@ -10,12 +10,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pyxsd import Document
+from pyxsd.pipeline import Validity
 from pyxsd.pipeline.errors import AdapterExecutionError
+from pyxsd_catalog.ubl.invoice import InvoiceMixin
 
 if TYPE_CHECKING:
     from pyxsd.pipeline.adapters import BindingView, TransformInput
 
-__all__ = ["_bind_document", "_bound_document"]
+__all__ = ["_bind_document", "_bound_document", "_selected_bound_document"]
 
 
 def _bind_document(binding: BindingView | None, adapter_id: str) -> Document:
@@ -72,3 +74,61 @@ def _bound_document(input: TransformInput, adapter_id: str) -> Document:
     binding = input.bindings.get("ubl")
     value = binding.value if binding is not None else None
     return value if isinstance(value, Document) else _bind_document(binding, adapter_id)
+
+
+def _selected_bound_document(input: TransformInput, adapter_id: str) -> Document:
+    """Return the checked ``bound_document`` carrying the selected UBL methods.
+
+    The ``@2`` transform never serializes or reparses the validated tree. It
+    requires the T14 ``bound_document`` retained on the ``ubl`` ``BindingView``
+    to be a valid ``Document`` from the same schema pool and
+    ``checked_document`` of its validated view, and to carry ``InvoiceMixin``
+    (or a subclass) in the owning schema's extension snapshot. Missing,
+    unextended, foreign or invalid evidence raises
+    :class:`~pyxsd.pipeline.errors.AdapterExecutionError` before rendering.
+
+    :param input: Transform input carrying the ``ubl`` binding view.
+    :param adapter_id: Adapter identifier for diagnostic errors.
+    :raises AdapterExecutionError: Evidence is missing, foreign or invalid.
+    """
+    binding = input.bindings.get("ubl")
+    if binding is None:
+        raise AdapterExecutionError(
+            "ReportLab selected rendering requires the 'ubl' binding",
+            adapter_id=adapter_id,
+            reason="view",
+        )
+    document = binding.bound_document
+    if not isinstance(document, Document):
+        raise AdapterExecutionError(
+            "ReportLab selected rendering requires the checked bound_document evidence",
+            adapter_id=adapter_id,
+            reason="view",
+        )
+    view = binding.validated_view
+    if (
+        view is None
+        or view.checked_document is not document
+        or document.schema is not view.schema_pool
+    ):
+        raise AdapterExecutionError(
+            "ReportLab bound_document evidence is foreign to the ubl binding view",
+            adapter_id=adapter_id,
+            reason="view",
+        )
+    if binding.validity is Validity.INVALID or not document.is_valid:
+        raise AdapterExecutionError(
+            "ReportLab selected rendering cannot use an invalid invoice document",
+            adapter_id=adapter_id,
+            reason="conversion",
+        )
+    snapshot = getattr(document.schema, "extension_snapshot", None)
+    if snapshot is None or not any(
+        issubclass(reg.mixin, InvoiceMixin) for reg in snapshot.registrations
+    ):
+        raise AdapterExecutionError(
+            "ReportLab bound_document evidence lacks the selected UBL invoice methods",
+            adapter_id=adapter_id,
+            reason="view",
+        )
+    return document

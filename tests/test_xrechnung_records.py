@@ -11,7 +11,9 @@ from importlib.resources import files
 
 from conftest import COMPONENT_FILES, COMPONENT_ROOT, component_url, seed_components
 from pyxsd.catalog import (
+    Catalog,
     CatalogLock,
+    ExtensionGrant,
     FormatRecord,
     FormulaRecord,
     ImplementationRecord,
@@ -44,7 +46,9 @@ MANIFEST_FILES = (
     "pandoc.toml",
     "profiles.toml",
     "providers.toml",
+    "svg.toml",
     "transforms.toml",
+    "ubl-methods.toml",
     "ubl.toml",
     "xhtml-publication.toml",
     "xrechnung.toml",
@@ -307,6 +311,10 @@ EXPECTED_RECORDS = {
     cid("provider", "weasyprint", "adapter-1"),
     cid("provider", "xrechnung-reportlab", "adapter-1"),
     cid("transform", "xrechnung-reportlab-pdf"),
+    cid("transform", "xrechnung-reportlab-pdf", "2"),
+    cid("resource", "svg-tiny-1.2", "2008-12-22"),
+    cid("schema", "svg-tiny-1.2"),
+    cid("format", "svg"),
     cid("transform", "ubl-invoice-xhtml"),
     cid("transform", "xhtml-resources"),
     cid("transform", "xhtml-resources", "2"),
@@ -331,6 +339,7 @@ EXPECTED_RECORDS = {
     cid("implementation", "xhtml-pdf-weasyprint", "adapter-1"),
     cid("implementation", "xhtml-docx-pandoc", "2"),
     cid("implementation", "xrechnung-reportlab"),
+    cid("implementation", "xrechnung-reportlab", "2"),
     cid("implementation", "xrechnung-xhtml-weasyprint"),
     cid("implementation", "xrechnung-xhtml-weasyprint", "2"),
 }
@@ -363,7 +372,7 @@ def test_official_manifests_parse_and_carry_every_expected_record(catalog):
             assert manifest.manifest_revision == "2026-12-06"
             assert manifest.records == {}
         else:
-            assert manifest.manifest_revision == "2026-12-13"
+            assert manifest.manifest_revision in {"2026-12-13", "2026-12-22", "2026-12-23"}
             assert manifest.records != {}
     for identity, expected in UPSTREAM_RESOURCES.items():
         record = get(catalog, identity)
@@ -691,8 +700,10 @@ def test_both_formulas_resolve_with_direct_chained_and_nested_implementations(ca
     assert {name: str(record.id) for name, record in resolved.resources.items()} == {
         "ubl-catalog": cid("resource", "ubl-oasis-catalog"),
     }
+    direct_v2_id = cid("implementation", "xrechnung-reportlab", "2")
     assert [str(item.id) for item in resolved.implementations] == [
         DIRECT_IMPLEMENTATION,
+        direct_v2_id,
         CHAINED_IMPLEMENTATION,
         CHAINED_IMPLEMENTATION_V2,
     ]
@@ -706,8 +717,14 @@ def test_both_formulas_resolve_with_direct_chained_and_nested_implementations(ca
         cid("requirement", "weasyprint-runner"),
         cid("requirement", "xrechnung-validation"),
     ]
-    direct, chained, chained_v2 = resolved.implementations
+    direct, direct_v2, chained, chained_v2 = resolved.implementations
     assert isinstance(direct, ImplementationRecord)
+    assert isinstance(direct_v2, ImplementationRecord)
+    assert [ref_id(step) for step in direct_v2.steps] == [
+        cid("transform", "xrechnung-reportlab-pdf", "2")
+    ]
+    assert direct_v2.guarantees == direct.guarantees
+    assert direct_v2.modes == direct.modes
     assert isinstance(chained, ImplementationRecord)
     assert [ref_id(step) for step in direct.steps] == [cid("transform", "xrechnung-reportlab-pdf")]
     assert direct.guarantees == ("valid-invoice", "preserves-lexical-values")
@@ -773,35 +790,44 @@ def lock_document(catalog, formula, implementation=None):
 
 
 def test_catalog_lock_covers_both_formulas_and_every_implementation(catalog):
-    selections = (
-        (XRECHNUNG_FORMULA, None),
-        (XRECHNUNG_FORMULA, DIRECT_IMPLEMENTATION),
-        (XRECHNUNG_FORMULA, CHAINED_IMPLEMENTATION),
-        (XRECHNUNG_FORMULA, CHAINED_IMPLEMENTATION_V2),
-        (XHTML_PDF_FORMULA, None),
-        (XHTML_PDF_FORMULA, NESTED_IMPLEMENTATION),
+    direct_v2 = cid("implementation", "xrechnung-reportlab", "2")
+    grant = ExtensionGrant(
+        catalog,
+        "pyxsd.official:ubl@1",
+        entry_point_value="pyxsd_catalog.ubl.extensions:ubl_extensions",
     )
-    for formula, implementation in selections:
-        lock, document = lock_document(catalog, formula, implementation)
-        assert document["lock_version"] == 2
+    granted = Catalog.discover(extension_grants=(grant,))
+    selections = (
+        (XRECHNUNG_FORMULA, None, 3),
+        (XRECHNUNG_FORMULA, DIRECT_IMPLEMENTATION, 2),
+        (XRECHNUNG_FORMULA, direct_v2, 3),
+        (XRECHNUNG_FORMULA, CHAINED_IMPLEMENTATION, 2),
+        (XRECHNUNG_FORMULA, CHAINED_IMPLEMENTATION_V2, 2),
+        (XHTML_PDF_FORMULA, None, 2),
+        (XHTML_PDF_FORMULA, NESTED_IMPLEMENTATION, 2),
+    )
+    for formula, implementation, expected_version in selections:
+        lock, document = lock_document(granted, formula, implementation)
+        assert document["lock_version"] == expected_version
         assert document["formula"] == formula
         assert document["implementation"] == implementation
         assert document["manifests"]
-        assert lock.verify(catalog) == ()
+        assert lock.verify(granted) == ()
     for implementation in (
         None,
         DIRECT_IMPLEMENTATION,
+        direct_v2,
         CHAINED_IMPLEMENTATION,
         CHAINED_IMPLEMENTATION_V2,
     ):
-        _, document = lock_document(catalog, XRECHNUNG_FORMULA, implementation)
+        _, document = lock_document(granted, XRECHNUNG_FORMULA, implementation)
         assert set(document["resources"]) >= {
             cid("resource", "ubl-oasis-catalog"),
             cid("resource", "ubl-invoice-2.3-xsd", "2021-06-15"),
             cid("resource", "en16931-ubl-validation", "validation-1.3.16"),
             cid("resource", "xrechnung-ubl-validation", "2.6.0"),
         }
-        if implementation == DIRECT_IMPLEMENTATION:
+        if implementation in (DIRECT_IMPLEMENTATION, direct_v2):
             assert cid("resource", "ubl-invoice-xhtml-xsl") not in document["resources"]
             assert cid("resource", "xrechnung-invoice-css") not in document["resources"]
         else:
@@ -809,6 +835,8 @@ def test_catalog_lock_covers_both_formulas_and_every_implementation(catalog):
         assert cid("profile", "xrechnung-invoice") in document["records"]
     _, direct = lock_document(catalog, XRECHNUNG_FORMULA, DIRECT_IMPLEMENTATION)
     assert direct["steps"] == {DIRECT_IMPLEMENTATION: [cid("transform", "xrechnung-reportlab-pdf")]}
+    _, direct_v2_doc = lock_document(granted, XRECHNUNG_FORMULA, direct_v2)
+    assert direct_v2_doc["steps"] == {direct_v2: [cid("transform", "xrechnung-reportlab-pdf", "2")]}
     _, chained = lock_document(catalog, XRECHNUNG_FORMULA, CHAINED_IMPLEMENTATION)
     assert chained["steps"] == {
         CHAINED_IMPLEMENTATION: [
@@ -947,4 +975,4 @@ def test_core_manifest_stays_the_empty_v1_contract_and_new_manifests_are_v2():
             document = tomllib.load(stream)
         assert document["catalog_version"] == 2
         assert document["namespace"] == NAMESPACE
-        assert document["manifest_revision"] == "2026-12-13"
+        assert document["manifest_revision"] in {"2026-12-13", "2026-12-22", "2026-12-23"}
