@@ -22,10 +22,17 @@ import os
 from collections.abc import Callable
 from functools import cache
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 from urllib.parse import urljoin
 
-from pyxsd import BindingPolicy, RemoteLimits, RemoteResourcePolicy, Schema
+from pyxsd import (
+    BindingPolicy,
+    ExtensionPolicy,
+    Extensions,
+    RemoteLimits,
+    RemoteResourcePolicy,
+    Schema,
+)
 from pyxsd.catalog import (
     Catalog,
     CatalogDefinitionError,
@@ -285,6 +292,8 @@ def _compile_relaxng(
     allow_network: bool,
     origins: tuple[str, ...],
     source_bytes: int,
+    extensions: Extensions | None = None,
+    extension_policy: ExtensionPolicy | Literal["off"] | None = None,
 ) -> RelaxNGSchema:
     catalog = Catalog.discover()
     store = _store(root, source_bytes=source_bytes)
@@ -296,7 +305,12 @@ def _compile_relaxng(
         policy = _archive_member_policy(
             catalog, store, origins=origins, source_bytes=source_bytes, archive=archive
         )
-    return RelaxNGSchema.compile(schema_id, resource_policy=policy)
+    return RelaxNGSchema.compile(
+        schema_id,
+        resource_policy=policy,
+        extensions=extensions,
+        extension_policy=extension_policy,
+    )
 
 
 @cache
@@ -308,6 +322,8 @@ def _cached_relaxng_compile(
     allow_network: bool,
     origins: tuple[str, ...],
     source_bytes: int,
+    extensions: Extensions | None,
+    extension_policy: ExtensionPolicy | Literal["off"] | None,
 ) -> RelaxNGSchema:
     return _compile_relaxng(
         schema_id,
@@ -317,6 +333,8 @@ def _cached_relaxng_compile(
         allow_network=allow_network,
         origins=origins,
         source_bytes=source_bytes,
+        extensions=extensions,
+        extension_policy=extension_policy,
     )
 
 
@@ -330,15 +348,24 @@ def compile_relaxng_resource(
     fresh: bool = False,
     origins: tuple[str, ...],
     source_bytes: int,
+    extensions: Extensions | None = None,
+    extension_policy: ExtensionPolicy | Literal["off"] | None = None,
+    cache_selection: bool = False,
 ) -> RelaxNGSchema:
     """Compile the RELAX NG archive-entry schema *schema_id* with process caching.
 
     ``allow_network=True`` fetches the complete declared *closure* first. The
     compile itself always uses an offline policy, so only the explicit fetch
     step may reach the network. *archive* names the verified archive resource
-    whose members answer the grammar's relative includes. Process cache keys
-    include the resolved cache root and acquisition mode; ``fresh=True``
-    bypasses the process cache and recompiles from the verified store.
+    whose members answer the grammar's relative includes.
+
+    *extensions* and *extension_policy* are passed to
+    :meth:`~pyxsd.relaxng.RelaxNGSchema.compile`. Process cache keys include the
+    resolved cache root, acquisition mode, *extensions* identity and
+    *extension_policy*, and are used when ``fresh=False`` and either
+    *extensions* is ``None`` or *cache_selection* is true. Private builders
+    (``cache_selection=False`` with non-``None`` *extensions*) and ``fresh=True``
+    bypass shared process caching and compile fresh schema instances.
 
     The returned ``RelaxNGSchema`` may be shared through the process cache.
     One schema must not parse concurrently or reentrantly; concurrent callers
@@ -349,7 +376,7 @@ def compile_relaxng_resource(
     :raises ResourceVerificationError: Retrieved bytes fail a pin or limit.
     """
     root = resolve_root(cache_root)
-    if fresh:
+    if fresh or (extensions is not None and not cache_selection):
         return _compile_relaxng(
             schema_id,
             closure=closure,
@@ -358,6 +385,8 @@ def compile_relaxng_resource(
             allow_network=allow_network,
             origins=origins,
             source_bytes=source_bytes,
+            extensions=extensions,
+            extension_policy=extension_policy,
         )
     return _cached_relaxng_compile(
         schema_id,
@@ -367,4 +396,6 @@ def compile_relaxng_resource(
         allow_network,
         origins,
         source_bytes,
+        extensions,
+        extension_policy,
     )

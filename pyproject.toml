@@ -43,6 +43,9 @@ xhtml-resources = "pyxsd_catalog.adapters.xhtml:provider"
 weasyprint = "pyxsd_catalog.adapters.weasyprint:provider"
 xrechnung-reportlab = "pyxsd_catalog.adapters.xrechnung_reportlab:provider"
 
+[project.entry-points."pyxsd.bindings"]
+svg = "pyxsd_catalog.svg.extensions:svg_extensions"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyxsd_catalog"]
 

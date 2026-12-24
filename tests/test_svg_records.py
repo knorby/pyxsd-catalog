@@ -51,7 +51,10 @@ def test_svg_manifest_publishes_the_dated_archive_resource(catalog):
     )
     assert manifest.namespace == NAMESPACE
     assert manifest.manifest_revision == "2026-12-22"
-    assert manifest.extension_data == {}
+    assert set(manifest.extension_data) == {"pyxsd.bindings.v1"}
+    assert manifest.extension_bindings is not None
+    (draft,) = manifest.extension_bindings.collections
+    assert (draft.name, draft.revision, draft.binding) == ("svg", "1", "rng")
     assert manifest.aliases == {}
 
     # The upstream archive is not committed anywhere in the package; the

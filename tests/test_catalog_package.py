@@ -57,6 +57,7 @@ PROVIDER_ENTRY_POINTS = {
 ENTRY_POINTS = {
     "pyxsd.catalog": {"official": "pyxsd_catalog.manifests"},
     "pyxsd.providers": PROVIDER_ENTRY_POINTS,
+    "pyxsd.bindings": {"svg": "pyxsd_catalog.svg.extensions:svg_extensions"},
 }
 MANIFESTS = {
     "bpmn",
@@ -161,7 +162,11 @@ PACKAGE_CONTENT = {
     "pyxsd_catalog/runners/reportlab.py",
     "pyxsd_catalog/runners/weasyprint.py",
     "pyxsd_catalog/svg/__init__.py",
+    "pyxsd_catalog/svg/extensions.py",
+    "pyxsd_catalog/svg/geometry.py",
+    "pyxsd_catalog/svg/references.py",
     "pyxsd_catalog/svg/schemas.py",
+    "pyxsd_catalog/svg/validation.py",
     "pyxsd_catalog/ubl/__init__.py",
     "pyxsd_catalog/ubl/invoice.py",
     "pyxsd_catalog/ubl/projections.py",
