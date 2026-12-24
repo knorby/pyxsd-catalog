@@ -13,6 +13,7 @@ import tempfile
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -435,6 +436,39 @@ def test_svg_png_locks_svg_resource_without_bundling_it_in_release_packs(catalog
     }
     for item in bundles:
         assert f"{NS}/resource/svg-tiny-1.2@2008-12-22" not in item.resources
+
+    # Exercise the empty-resource branch (`not resources` True) explicitly too:
+    # _selected_bundles must skip implementations whose lock carries no resources.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("t23_build_release_assets", script)
+    assert spec is not None and spec.loader is not None
+    builder_mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = builder_mod
+    try:
+        spec.loader.exec_module(builder_mod)
+    finally:
+        sys.modules.pop(spec.name, None)
+    original_create = builder_mod.CatalogLock.create
+
+    def empty_lock(c, formula, implementation=None, **kwargs):
+        return SimpleNamespace(to_json=lambda: '{"resources": {}}')
+
+    builder_mod.CatalogLock = SimpleNamespace(create=empty_lock)
+    assert builder_mod._selected_bundles(Catalog.discover()) == []
+
+    def normal_lock(c, formula, implementation=None, **kwargs):
+        doc = json.loads(
+            original_create(c, formula, implementation=implementation, **kwargs).to_json()
+        )
+        doc["resources"] = {str(rid): {} for rid in doc.get("resources", {})}
+        if not doc["resources"]:
+            doc["resources"] = {f"{NS}/resource/ubl-oasis-catalog@1": {}}
+        return SimpleNamespace(to_json=lambda: json.dumps(doc))
+
+    builder_mod.CatalogLock = SimpleNamespace(create=normal_lock)
+    non_svg_bundles = builder_mod._selected_bundles(Catalog.discover())
+    assert non_svg_bundles  # non-empty resources outside the excluded set are appended
 
 
 def test_svg_png_formula_routes_metadata_need_no_process(catalog, svg_cache, monkeypatch):

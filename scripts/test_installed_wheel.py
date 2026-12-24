@@ -186,15 +186,17 @@ def require_pandoc(env):
 
 
 def require_resvg(env):
-    candidate = shutil.which("resvg", path=env.get("PATH")) or env.get("PYXSD_RESVG_CLI")
+    candidate = env.get("PYXSD_RESVG_CLI") or shutil.which("resvg", path=env.get("PATH"))
     if not candidate or not os.path.isfile(candidate):
         raise ValueError(f"resvg {RESVG_VERSION} is required on PATH or via PYXSD_RESVG_CLI")
     resolved = os.path.abspath(candidate)
     key = f"{sys.platform}-{platform.machine()}"
+    if key not in RESVG_BINARY_SHA256:
+        raise ValueError(f"unsupported resvg platform for digest-pinned provisioning: {key}")
     with open(resolved, "rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    expected = RESVG_BINARY_SHA256.get(key)
-    if expected is not None and digest != expected:
+    expected = RESVG_BINARY_SHA256[key]
+    if digest != expected:
         raise ValueError(
             f"resvg binary SHA-256 mismatch for {key}: expected {expected}, got {digest}"
         )
@@ -205,6 +207,13 @@ def require_resvg(env):
         raise ValueError(f"resvg {RESVG_VERSION} is required (found {version!r})")
     print(f"resvg {version} ({resolved}, SHA-256 {digest})", flush=True)
     return resolved
+
+
+def configure_suite_env(env):
+    """Configure verified Pandoc and resvg executables for the suite environment."""
+    require_pandoc(env)
+    env["PYXSD_REQUIRE_PANDOC"] = "1"
+    env["PYXSD_RESVG_CLI"] = require_resvg(env)
 
 
 def export_constraints(work, env):
@@ -279,10 +288,7 @@ def run_gates(args, work):
     if mode == "clean-worker":
         packages[0] = f"{core}[mcp]"
     if mode == "suite":
-        require_pandoc(env)
-        env["PYXSD_REQUIRE_PANDOC"] = "1"
-        env["PYXSD_RESVG_CLI"] = require_resvg(env)
-        env["PYXSD_REQUIRE_RESVG"] = "1"
+        configure_suite_env(env)
         packages = [
             f"{core}[mcp,bundles]",
             f"{catalog}[html5lib,reportlab,weasyprint,xrechnung]",

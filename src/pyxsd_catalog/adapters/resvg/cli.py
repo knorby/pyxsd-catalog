@@ -61,6 +61,7 @@ _COLOR_DEPTHS: dict[int, tuple[int, ...]] = {
     4: (8, 16),
     6: (8, 16),
 }
+_KNOWN_CRITICAL = frozenset((b"IHDR", b"PLTE", b"IDAT", b"IEND"))
 
 
 def _platform_name() -> str:
@@ -437,9 +438,11 @@ def validate_png(data: bytes, *, width: int, height: int) -> None:
 
     Checks chunk bounds and CRC32 checksums, requires IHDR as the single first
     13-byte chunk with positive dimensions equal to the selected viewport and
-    valid depth/color/compression/filter/interlace fields, requires at least
-    one IDAT chunk and ends on a terminal zero-length IEND chunk with no
-    trailing bytes. This checks container integrity, not visible content.
+    valid depth/color/compression/filter/interlace fields, requires consecutive
+    IDAT chunks (at least one) and ends on a terminal zero-length IEND chunk
+    with no trailing bytes. Unknown critical chunks and nonzero chunk-type
+    reserved bits (lowercase third letter) are rejected. This checks container
+    integrity, not visible content.
 
     :param data: Candidate PNG bytes from renderer stdout.
     :param width: Selected target pixel width the IHDR must match.
@@ -451,6 +454,7 @@ def validate_png(data: bytes, *, width: int, height: int) -> None:
     pos = len(_PNG_SIG)
     total = len(data)
     saw_idat = False
+    idat_ended = False
     saw_iend = False
     while pos < total:
         if pos + 12 > total:
@@ -466,6 +470,15 @@ def validate_png(data: bytes, *, width: int, height: int) -> None:
             raise ValueError("PNG chunk CRC checksum mismatch")
         if _CHUNK_TYPE_RE.fullmatch(ctype) is None:
             raise ValueError("PNG chunk type must be four ASCII letters")
+        # PNG naming (bit 5 = 0x20): bit set means lowercase ASCII letter. The
+        # reserved third letter must be uppercase (bit 5 clear); a clear first
+        # bit means a critical chunk, which must be a known critical type.
+        if ctype[2] & 0x20:
+            raise ValueError(
+                "PNG chunk type reserved bit is nonzero (third letter must be uppercase)"
+            )
+        if not (ctype[0] & 0x20) and ctype not in _KNOWN_CRITICAL:
+            raise ValueError(f"unknown critical PNG chunk type {ctype!r}")
         if pos == len(_PNG_SIG):
             if ctype != b"IHDR" or length != 13:
                 raise ValueError("PNG first chunk must be a 13-byte IHDR")
@@ -491,6 +504,8 @@ def validate_png(data: bytes, *, width: int, height: int) -> None:
         elif ctype == b"IHDR":
             raise ValueError("duplicate PNG IHDR chunk")
         elif ctype == b"IDAT":
+            if idat_ended:
+                raise ValueError("PNG IDAT chunks must be consecutive")
             saw_idat = True
         elif ctype == b"IEND":
             if length != 0:
@@ -501,6 +516,8 @@ def validate_png(data: bytes, *, width: int, height: int) -> None:
                 raise ValueError("PNG contains no IDAT image data")
             saw_iend = True
             break
+        if ctype != b"IDAT":
+            idat_ended = saw_idat
         pos = end
     if not saw_iend:
         raise ValueError("PNG is missing its IEND chunk (truncated or incomplete)")

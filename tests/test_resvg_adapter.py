@@ -14,6 +14,7 @@ import tempfile
 import textwrap
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1082,29 +1083,160 @@ def test_process_spawn_error_cause(bare_schema, tmp_path, monkeypatch):
     assert isinstance(caught.value.__cause__, ProcessSpawnError)
 
 
-def test_harness_require_resvg_verifies_digest_and_version(tmp_path, monkeypatch):
-    import runpy
+def _load_script_module(name: str, script_name: str):
+    import importlib.util
 
-    harness = Path(__file__).resolve().parents[1] / "scripts" / "test_installed_wheel.py"
-    require_resvg = runpy.run_path(str(harness))["require_resvg"]
+    script = Path(__file__).resolve().parents[1] / "scripts" / script_name
+    spec = importlib.util.spec_from_file_location(name, script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(name, None)
+    return module
+
+
+def test_harness_require_resvg_precedence_and_digest_fail_closed(tmp_path, monkeypatch):
+    mod = _load_script_module("t23_harness_resvg", "test_installed_wheel.py")
     real_resvg = _tested_resvg()
     resvg_dir = str(Path(real_resvg).parent)
-    env = {**os.environ, "PATH": resvg_dir}
-    resolved = require_resvg(env)
-    assert Path(resolved).name == "resvg"
 
+    # Explicit PYXSD_RESVG_CLI wins over PATH (matching adapter precedence).
+    env_override = {"PYXSD_RESVG_CLI": real_resvg, "PATH": str(tmp_path / "empty-bin")}
+    assert mod.require_resvg(env_override) == os.path.abspath(real_resvg)
+    # PATH lookup is used when PYXSD_RESVG_CLI is absent.
+    assert mod.require_resvg({"PATH": resvg_dir}) == os.path.abspath(real_resvg)
+
+    # Missing / directory candidate fails cleanly.
     with pytest.raises(ValueError, match="is required on PATH"):
-        require_resvg({"PATH": str(tmp_path / "empty-bin")})
+        mod.require_resvg({"PYXSD_RESVG_CLI": "", "PATH": str(tmp_path / "empty-bin")})
+    with pytest.raises(ValueError, match="is required on PATH"):
+        mod.require_resvg({"PYXSD_RESVG_CLI": str(tmp_path)})
 
-    if sys.platform == "darwin":
-        # Real file is arm64; checking against darwin-x86_64 pin must mismatch.
-        monkeypatch.setattr("platform.machine", lambda: "x86_64")
-        with pytest.raises(ValueError, match="SHA-256 mismatch"):
-            require_resvg(env)
-        monkeypatch.setattr("platform.machine", lambda: "arm64")
-    monkeypatch.setattr("subprocess.check_output", lambda *a, **k: "0.50.0")
-    with pytest.raises(ValueError, match=r"resvg 0\.51\.0 is required"):
-        require_resvg(env)
+    # Platform-independent digest mismatch: pin key forced to a mapped entry via module
+    # globals (never global sys.platform), dummy executable has arbitrary bytes, and
+    # version subprocess is never reached. PYXSD_RESVG_CLI also beats a valid PATH binary.
+    dummy = tmp_path / "untrusted-resvg"
+    dummy.write_bytes(b"not the pinned binary bytes")
+    dummy.chmod(0o755)
+    monkeypatch.setattr(mod, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(mod, "platform", SimpleNamespace(machine=lambda: "arm64"))
+    version_calls = []
+    fake_subprocess = SimpleNamespace(
+        check_output=lambda *a, **k: version_calls.append((a, k)) or "0.51.0"
+    )
+    monkeypatch.setattr(mod, "subprocess", fake_subprocess)
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        mod.require_resvg({"PYXSD_RESVG_CLI": str(dummy), "PATH": resvg_dir})
+    assert version_calls == []
+
+    # With matching expected digest mapping value, version check runs and rejects wrong output.
+    import hashlib
+
+    digest = hashlib.sha256(dummy.read_bytes()).hexdigest()
+    monkeypatch.setitem(mod.RESVG_BINARY_SHA256, "darwin-arm64", digest)
+    fake_subprocess_version_bad = SimpleNamespace(check_output=lambda *a, **k: "0.50.0\n")
+    monkeypatch.setattr(mod, "subprocess", fake_subprocess_version_bad)
+    with pytest.raises(ValueError, match=r"resvg 0\.51\.0 is required \(found '0\.50\.0'\)"):
+        mod.require_resvg({"PYXSD_RESVG_CLI": str(dummy), "PATH": resvg_dir})
+
+
+@pytest.mark.parametrize(
+    ("fake_platform", "machine"),
+    [("linux", "aarch64"), ("linux", "arm64"), ("darwin", "i386"), ("win32", "amd64")],
+)
+def test_harness_require_resvg_unmapped_platform_fails_without_version_process(
+    tmp_path, monkeypatch, fake_platform, machine
+):
+    mod = _load_script_module("t23_harness_unmapped", "test_installed_wheel.py")
+    exe = tmp_path / "resvg-fake"
+    exe.write_bytes(b"#!/bin/sh\n")
+    exe.chmod(0o755)
+    monkeypatch.setattr(mod, "sys", SimpleNamespace(platform=fake_platform))
+    monkeypatch.setattr(mod, "platform", SimpleNamespace(machine=lambda: machine))
+
+    def forbidden_version(*args, **kwargs):
+        raise AssertionError("version subprocess must not run for unmapped platform")
+
+    monkeypatch.setattr(mod, "subprocess", SimpleNamespace(check_output=forbidden_version))
+    with pytest.raises(ValueError, match="unsupported resvg platform"):
+        mod.require_resvg({"PYXSD_RESVG_CLI": str(exe), "PATH": str(tmp_path)})
+
+
+@pytest.mark.parametrize("mode", ["suite", "core-only"])
+def test_harness_configure_suite_env_and_run_gates_modes(mode, tmp_path, monkeypatch):
+    import subprocess as real_subprocess
+
+    real_resvg = _tested_resvg()
+    mod = _load_script_module(f"t23_harness_gates_{mode}", "test_installed_wheel.py")
+    work = tmp_path / f"work-{mode}"
+    work.mkdir()
+    core_file = work / "pyxsd-1.5.0-py3-none-any.whl"
+    core_file.write_bytes(b"core wheel placeholder")
+    cat_path = tmp_path / "pyxsd_catalog-0.1.0-py3-none-any.whl"
+    cat_path.write_bytes(b"catalog wheel placeholder")
+
+    run_records: list[tuple[list[str], dict]] = []
+
+    def fake_run(cmd, **kwargs):
+        cmd_list = list(cmd)
+        env_snap = dict(kwargs.get("env", {}))
+        run_records.append((cmd_list, env_snap))
+        for token in cmd_list:
+            if token.startswith("--junitxml="):
+                report_name = token.split("=", 1)[1]
+                report_path = Path(kwargs["cwd"]) / report_name
+                report_path.write_text("<testsuite></testsuite>\n", encoding="utf-8")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(
+        mod,
+        "subprocess",
+        SimpleNamespace(
+            run=fake_run,
+            DEVNULL=real_subprocess.DEVNULL,
+            check_output=real_subprocess.check_output,
+        ),
+    )
+    monkeypatch.setattr(mod, "core_wheel", lambda w, e: core_file)
+    monkeypatch.setattr(mod, "export_constraints", lambda w, e: w / "constraints.txt")
+    pandoc_envs: list[dict] = []
+
+    def fake_pandoc(env):
+        pandoc_envs.append(dict(env))
+
+    monkeypatch.setattr(mod, "require_pandoc", fake_pandoc)
+    monkeypatch.setenv("PYXSD_CATALOG_WHEEL", str(cat_path))
+    monkeypatch.delenv("PYXSD_REQUIRE_RESVG", raising=False)
+    if mode == "suite":
+        monkeypatch.setenv("PYXSD_RESVG_CLI", real_resvg)
+    else:
+        monkeypatch.delenv("PYXSD_RESVG_CLI", raising=False)
+
+    direct_env = {"PATH": os.environ.get("PATH", "")}
+    mod.configure_suite_env(direct_env)
+    assert direct_env["PYXSD_REQUIRE_PANDOC"] == "1"
+    assert "PYXSD_REQUIRE_RESVG" not in direct_env
+    pandoc_envs.clear()
+
+    args = SimpleNamespace(mode=mode, exclude_darwin_sandbox=False, coverage_json=work / "cov.json")
+    mod.run_gates(args, work)
+
+    install_envs = [
+        env for cmd, env in run_records if len(cmd) > 2 and cmd[1:3] == ["--no-config", "pip"]
+    ]
+    assert install_envs, f"no pip install recorded for {mode}"
+    for env_snap in [env for _, env in run_records]:
+        assert "PYXSD_REQUIRE_RESVG" not in env_snap
+    if mode == "suite":
+        assert len(pandoc_envs) == 1
+        assert install_envs[0]["PYXSD_RESVG_CLI"] == os.path.abspath(real_resvg)
+        assert install_envs[0]["PYXSD_REQUIRE_PANDOC"] == "1"
+    else:
+        assert pandoc_envs == []
+        assert "PYXSD_REQUIRE_PANDOC" not in install_envs[0]
 
 
 # --- PNG structural validation ---
@@ -1161,6 +1293,21 @@ def _png_cases() -> list[tuple[str, bytes]]:
         ("iend_trailing", valid + b"\x00"),
         ("missing_iend", _SIG + ihdr + idat),
         ("truncated_idat", valid[:-18]),
+        (
+            "nonconsecutive_idat_tEXt",
+            _SIG + ihdr + idat + _png_chunk(b"tEXt", b"k\x00v") + idat + iend,
+        ),
+        (
+            "nonconsecutive_idat_pHYs",
+            _SIG + ihdr + idat + _png_chunk(b"pHYs", b"\x00" * 9) + idat + iend,
+        ),
+        (
+            "nonconsecutive_idat_PLTE",
+            _SIG + ihdr + idat + _png_chunk(b"PLTE", b"\x00" * 6) + idat + iend,
+        ),
+        ("unknown_critical_chunk", _SIG + ihdr + _png_chunk(b"ZXYL", b"abcd") + idat + iend),
+        ("reserved_bit_IDaT", _SIG + ihdr + _png_chunk(b"IDaT", b"abcd") + idat + iend),
+        ("reserved_bit_texT", _SIG + ihdr + idat + _png_chunk(b"texT", b"k\x00v") + iend),
     ]
 
 
@@ -1202,15 +1349,17 @@ def test_validate_png_accepts_valid_ihdr_variants(depth, color, interlace):
     assert mod.validate_png(data, width=120, height=80) is None
 
 
-def test_validate_png_allows_ancillary_and_multiple_idat_chunks():
+def test_validate_png_allows_ancillary_before_and_after_consecutive_idat_run():
     mod = _cli_mod()
     data = (
         _SIG
         + _ihdr_chunk(120, 80)
         + _png_chunk(b"pHYs", b"\x00" * 9)
+        + _png_chunk(b"PLTE", b"\x00" * 6)
         + _png_chunk(b"IDAT", b"first-part")
-        + _png_chunk(b"tEXt", b"key\x00value")
         + _png_chunk(b"IDAT", b"second-part")
+        + _png_chunk(b"tEXt", b"key\x00value")
+        + _png_chunk(b"sRGB", b"\x00")
         + _png_chunk(b"IEND", b"")
     )
     assert mod.validate_png(data, width=120, height=80) is None
