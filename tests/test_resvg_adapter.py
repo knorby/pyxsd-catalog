@@ -1215,11 +1215,16 @@ def test_harness_configure_suite_env_and_run_gates_modes(mode, tmp_path, monkeyp
     else:
         monkeypatch.delenv("PYXSD_RESVG_CLI", raising=False)
 
-    direct_env = {"PATH": os.environ.get("PATH", "")}
-    mod.configure_suite_env(direct_env)
-    assert direct_env["PYXSD_REQUIRE_PANDOC"] == "1"
-    assert "PYXSD_REQUIRE_RESVG" not in direct_env
-    pandoc_envs.clear()
+    if mode == "suite":
+        direct_env = {
+            "PATH": os.environ.get("PATH", ""),
+            "PYXSD_RESVG_CLI": real_resvg,
+        }
+        mod.configure_suite_env(direct_env)
+        assert direct_env["PYXSD_REQUIRE_PANDOC"] == "1"
+        assert direct_env["PYXSD_RESVG_CLI"] == os.path.abspath(real_resvg)
+        assert "PYXSD_REQUIRE_RESVG" not in direct_env
+        pandoc_envs.clear()
 
     args = SimpleNamespace(mode=mode, exclude_darwin_sandbox=False, coverage_json=work / "cov.json")
     mod.run_gates(args, work)
