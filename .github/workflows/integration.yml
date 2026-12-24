@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   real-tools:
-    name: Installed html5lib, Pandoc, PDF, CLI, runner, and MCP / ${{ matrix.os }} / Python ${{ matrix.python }}
+    name: Installed html5lib, Pandoc, SVG PNG/PDF publication, CLI, runner, and MCP / ${{ matrix.os }} / Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     # Coverage on older interpreters adds substantial time to real invoice validation.
     timeout-minutes: 150

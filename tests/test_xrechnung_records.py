@@ -76,7 +76,7 @@ EXPECTED_MANIFEST_REVISIONS = {
     "ubl-extensions.toml": "2026-12-24",
     "ubl-methods.toml": "2026-12-23",
     "ubl.toml": "2026-12-13",
-    "xhtml-publication.toml": "2026-12-13",
+    "xhtml-publication.toml": "2026-12-24",
     "xrechnung.toml": "2026-12-13",
 }
 CSS_ACCENT = "#b00020"
@@ -377,6 +377,14 @@ EXPECTED_RECORDS = {
     cid("implementation", "xrechnung-xhtml-weasyprint"),
     cid("implementation", "xrechnung-xhtml-weasyprint", "2"),
     cid("implementation", "svg-png-resvg"),
+    cid("provider", "svg-xhtml", "adapter-1"),
+    cid("transform", "svg-xhtml-package"),
+    cid("formula", "svg-xhtml-package"),
+    cid("implementation", "svg-xhtml-package"),
+    cid("formula", "svg-pdf"),
+    cid("implementation", "svg-pdf-weasyprint"),
+    cid("formula", "xhtml-pdf", "2"),
+    cid("implementation", "xhtml-pdf-weasyprint", "2"),
 }
 
 XRECHNUNG_FORMULA = cid("formula", "xrechnung-invoice-pdf")

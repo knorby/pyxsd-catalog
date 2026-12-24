@@ -25,7 +25,7 @@ RESVG_BINARY_SHA256 = {
     "linux-x86_64": "fa6d8b1fb091c23cb1528fb42a2f747a0d406887dca199d1d31e216aed0550ce",
 }
 PRODUCTION = "src/pyxsd_catalog/"
-RENDERERS = ("html5lib", "reportlab", "weasyprint")
+RENDERERS = ("html5lib", "reportlab", "weasyprint", "pypdfium2")
 
 CROSS_FILES = (
     "tests/integration/test_installed_wheel.py",
@@ -295,6 +295,7 @@ def run_gates(args, work):
             *packages[2:],
             "pytest-cov",
             "pyyaml",
+            "pypdfium2",
         ]
     subprocess.run(
         ["uv", "--no-config", "pip", "install", "--python", str(python), *packages],

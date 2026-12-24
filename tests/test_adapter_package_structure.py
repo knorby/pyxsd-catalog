@@ -14,6 +14,7 @@ PACKAGES = {
     "html5lib": ("adapter",),
     "pandoc": ("adapter", "conversion"),
     "resvg": ("adapter", "cli"),
+    "svg_xhtml": ("adapter",),
     "weasyprint": ("adapter", "fetch", "runner"),
     "xhtml": ("adapter", "composition"),
     "xrechnung_reportlab": ("adapter", "binding", "runner"),
@@ -22,6 +23,7 @@ ENTRY_POINTS = {
     "html5lib": "pyxsd_catalog.adapters.html5lib:provider",
     "pandoc": "pyxsd_catalog.adapters.pandoc:provider",
     "resvg": "pyxsd_catalog.adapters.resvg:provider",
+    "svg-xhtml": "pyxsd_catalog.adapters.svg_xhtml:provider",
     "xhtml-resources": "pyxsd_catalog.adapters.xhtml:provider",
     "weasyprint": "pyxsd_catalog.adapters.weasyprint:provider",
     "xrechnung-reportlab": "pyxsd_catalog.adapters.xrechnung_reportlab:provider",
@@ -115,6 +117,21 @@ def test_resvg_package_reexports_provider_transform_limits_and_png_format():
     assert package.ResvgLimits is adapter.ResvgLimits
     assert package.PNG_FORMAT is adapter.PNG_FORMAT
     assert cli.RESVG_VERSION == "0.51.0"
+
+
+def test_svg_xhtml_package_reexports_provider_transform_and_format():
+    package = _module("pyxsd_catalog.adapters.svg_xhtml")
+    adapter = _module("pyxsd_catalog.adapters.svg_xhtml.adapter")
+    assert package.provider is adapter.provider
+    assert package.SvgXhtmlProvider is adapter.SvgXhtmlProvider
+    assert package.SvgPackageTransform is adapter.SvgPackageTransform
+    assert package.XHTML_PACKAGE_FORMAT is adapter.XHTML_PACKAGE_FORMAT
+    assert set(package.__all__) == {
+        "SvgPackageTransform",
+        "SvgXhtmlProvider",
+        "XHTML_PACKAGE_FORMAT",
+        "provider",
+    }
 
 
 def test_xhtml_package_reexports_provider_transforms_and_composition_types():

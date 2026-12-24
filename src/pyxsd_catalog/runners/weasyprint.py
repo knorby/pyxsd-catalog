@@ -29,6 +29,7 @@ from pyxsd.pipeline.values import SourceRef
 from pyxsd.resource_policy import policy_compilation
 from pyxsd_catalog.adapters._pdf import PDF_MAGIC, strip_generator_marker
 from pyxsd_catalog.adapters.weasyprint import PolicyUrlFetcher, _load_renderer, _StopRendering
+from pyxsd_catalog.adapters.weasyprint.adapter import _RendererErrorGuard
 from pyxsd_catalog.runners._protocol import (
     ProtocolError,
     error_reply,
@@ -187,10 +188,13 @@ def render(request: Mapping[str, object]) -> bytes:
         with (
             redirect_stdout(io.StringIO()),
             policy_compilation(fetcher.policy, root_read=False),
+            _RendererErrorGuard() as errors,
         ):
             pdf = html_factory(
                 string=xhtml, base_url=fetcher.base_url, url_fetcher=fetch_url
             ).write_pdf(finisher=strip_generator_marker)
+        if errors:
+            raise ValueError(f"WeasyPrint reported resource errors: {'; '.join(errors)}")
     except _StopRendering as exc:
         raise ProtocolError("conversion-failed") from exc.__cause__ or exc
     except Exception as exc:

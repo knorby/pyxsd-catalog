@@ -120,7 +120,7 @@ def test_svg_publication_profile_and_requirement_records(catalog):
     assert manifest.manifest_revision == "2026-12-24"
     assert manifest.extension_data == {}
     assert manifest.required_extensions == ()
-    assert len(manifest.records) == 8
+    assert len(manifest.records) == 14
     assert {key.kind.value for key in manifest.records} == {
         "profile",
         "requirement",

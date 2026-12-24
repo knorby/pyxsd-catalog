@@ -13,6 +13,7 @@ the prepared-runner transport lives in
 from __future__ import annotations
 
 import io
+import logging
 from collections.abc import Mapping
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field, replace
@@ -71,6 +72,37 @@ __all__ = [
 
 class _StopRendering(BaseException):
     """Abort the renderer even when it normally logs and ignores fetch errors."""
+
+
+class _RendererErrorCollector(logging.Handler):
+    """Collect WeasyPrint logger records at ERROR level or above."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.ERROR)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
+class _RendererErrorGuard:
+    """Capture WeasyPrint ERROR log records during one render scope.
+
+    WeasyPrint logs broken image decodes and failed SVG draws to ``weasyprint``
+    and still writes a blank PDF; recording those records lets every transport
+    refuse the blank result without changing renderer control flow.
+    """
+
+    def __init__(self) -> None:
+        self._logger = logging.getLogger("weasyprint")
+        self._handler = _RendererErrorCollector()
+
+    def __enter__(self) -> list[str]:
+        self._logger.addHandler(self._handler)
+        return self._handler.messages
+
+    def __exit__(self, *exc: object) -> None:
+        self._logger.removeHandler(self._handler)
 
 
 class _HtmlRenderer(Protocol):
@@ -169,10 +201,15 @@ class WeasyPrintTransform:
         try:
             xhtml = package.primary_bytes
             _check_budget(budgets, "max_input_bytes", len(xhtml))
-            with policy_compilation(fetcher.policy, root_read=False):
+            with (
+                policy_compilation(fetcher.policy, root_read=False),
+                _RendererErrorGuard() as errors,
+            ):
                 pdf = self.html_factory(
                     string=xhtml, base_url=fetcher.base_url, url_fetcher=fetch_url
                 ).write_pdf(finisher=strip_generator_marker)
+            if errors:
+                raise ValueError(f"WeasyPrint reported resource errors: {'; '.join(errors)}")
             if not isinstance(pdf, bytes) or not pdf:
                 raise TypeError("WeasyPrint write_pdf() must return nonempty bytes")
             if not pdf.startswith(PDF_MAGIC):

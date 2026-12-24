@@ -71,3 +71,55 @@ guarantees = ["valid-svg"]
 modes = [
   { transport = "cli", requirements = ["requirement/resvg-cli@1"] },
 ]
+
+[providers.svg-xhtml]
+revision = "adapter-1"
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "svg-xhtml"
+capabilities = ["compose.svg.xhtml"]
+
+[transforms.svg-xhtml-package]
+revision = "1"
+description = "Compose the runtime checked SVG drawing into a minimal XHTML package without catalog resources."
+input = "format/svg@1"
+output = "format/xhtml-package@2"
+provider = "provider/svg-xhtml@adapter-1"
+capability = "compose.svg.xhtml"
+required_bindings = ["svg"]
+
+[formulas.svg-xhtml-package]
+revision = "1"
+description = "Compose a static SVG drawing and page-local print stylesheet into an XHTML resource package."
+input = "format/svg@1"
+output = "format/xhtml-package@2"
+required_bindings = ["svg"]
+
+[implementations.svg-xhtml-package]
+revision = "1"
+description = "In-process runtime SVG to XHTML package composition step implementation."
+formula = "formula/svg-xhtml-package@1"
+steps = ["transform/svg-xhtml-package@1"]
+modes = [
+  { transport = "in-process" },
+]
+
+[formulas.svg-pdf]
+revision = "1"
+description = "Validate a self-contained static SVG Tiny 1.2 drawing and publish it to PDF through an XHTML package and WeasyPrint."
+input = "format/svg@1"
+output = "format/pdf@1"
+profile = "profile/svg-tiny-1.2@1"
+required_bindings = ["svg"]
+requirements = ["requirement/svg-tiny-1.2@1"]
+guarantees = ["valid-svg"]
+
+[implementations.svg-pdf-weasyprint]
+revision = "1"
+description = "Sibling nested XHTML package composition and WeasyPrint PDF implementation of the SVG to PDF formula."
+formula = "formula/svg-pdf@1"
+steps = [
+  "implementation/svg-xhtml-package@1",
+  "implementation/xhtml-pdf-weasyprint@2",
+]
+guarantees = ["valid-svg"]

@@ -1,6 +1,6 @@
 catalog_version = 2
 namespace = "pyxsd.official"
-manifest_revision = "2026-12-13"
+manifest_revision = "2026-12-24"
 
 [formats.xhtml-package]
 revision = "2"
@@ -32,6 +32,23 @@ steps = [
   "transform/xhtml-pdf@2",
 ]
 guarantees = ["valid-invoice", "preserves-lexical-values"]
+modes = [
+  { transport = "in-process", requirements = ["requirement/weasyprint-python@1"] },
+  { transport = "cli", requirements = ["requirement/weasyprint-cli@1"] },
+  { transport = "runner", requirements = ["requirement/weasyprint-runner@1"] },
+]
+
+[formulas.xhtml-pdf]
+revision = "2"
+description = "Render a self-contained XHTML resource-package@2 document to PDF."
+input = "format/xhtml-package@2"
+output = "format/pdf@1"
+
+[implementations.xhtml-pdf-weasyprint]
+revision = "2"
+description = "WeasyPrint implementation of the format/xhtml-package@2 to PDF formula."
+formula = "formula/xhtml-pdf@2"
+steps = ["transform/xhtml-pdf@2"]
 modes = [
   { transport = "in-process", requirements = ["requirement/weasyprint-python@1"] },
   { transport = "cli", requirements = ["requirement/weasyprint-cli@1"] },

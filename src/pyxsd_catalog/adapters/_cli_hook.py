@@ -9,7 +9,9 @@ child's ``PYTHONPATH``. Inside the WeasyPrint CLI Python process the hook
   logical URLs as the base for nested references. Other file URLs are refused
   instead of read from the host filesystem;
 * removes the renderer's ``/Producer`` generator marker from the PDF before
-  it is written, keeping the document's title and subject.
+  it is written, keeping the document's title and subject;
+* fails the render when WeasyPrint logs an ERROR record (such as a broken
+  image decode or failed SVG draw) that it would otherwise ignore.
 
 A generated ``sitecustomize`` exits the child when installation fails, so the
 CLI can never fall back to its own resolver or metadata writer. Each PDF the
@@ -23,6 +25,7 @@ after a hooked preview fails closed instead of returning an unpatched PDF.
 
 from __future__ import annotations
 
+import logging
 import mimetypes
 import os
 from collections.abc import Callable, Mapping
@@ -169,6 +172,37 @@ def _resolve_member(url: str) -> tuple[Path, str | None] | None:
     raise PackageUrlDenied(f"refused packaged URL outside the staged members: {url!r}")
 
 
+def _checked_call(function: Any, *args: Any, **kwargs: Any) -> Any:
+    """Call a WeasyPrint entry point, failing on any WeasyPrint ERROR log record.
+
+    WeasyPrint catches image decode and SVG draw failures internally and logs
+    them at ERROR while still exiting zero with a blank image. Raising after
+    the call when such records were captured prevents the CLI from publishing
+    that blank result. Self-contained here because the hook runs standalone.
+    """
+    handler = _CliErrorCollector()
+    logger = logging.getLogger("weasyprint")
+    logger.addHandler(handler)
+    try:
+        result = function(*args, **kwargs)
+    finally:
+        logger.removeHandler(handler)
+    if handler.messages:
+        raise RuntimeError("WeasyPrint resource or render failure: " + "; ".join(handler.messages))
+    return result
+
+
+class _CliErrorCollector(logging.Handler):
+    """Self-contained ERROR log collector for the standalone CLI hook."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.ERROR)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
 def _patch(urls: Any, html: Any) -> None:
     """Install member resolution and metadata hygiene on WeasyPrint modules."""
     original_init = html.HTML.__init__
@@ -180,7 +214,7 @@ def _patch(urls: Any, html: Any) -> None:
         # URL joining can turn //host/path into an indistinguishable file URL.
         if state is not None and kwargs.get("base_url") == state.primary_url:
             kwargs["base_url"] = state.base_uri
-        original_init(self, *args, **kwargs)
+        _checked_call(original_init, self, *args, **kwargs)
 
     def fetch(self: Any, url: str, headers: Mapping[str, str] | None = None) -> Any:
         member = _resolve_member(url)
@@ -210,7 +244,7 @@ def _patch(urls: Any, html: Any) -> None:
             if finisher is not None:
                 finisher(document, pdf)
 
-        result = original_write_pdf(self, target, zoom, finish, *args, **kwargs)
+        result = _checked_call(original_write_pdf, self, target, zoom, finish, *args, **kwargs)
         # Record only PDFs this patched process actually produced; the parent
         # ties the returned output.pdf to one recorded digest.
         pdf = _produced_pdf(result, target)

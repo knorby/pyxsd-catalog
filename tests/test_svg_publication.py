@@ -1002,12 +1002,13 @@ def test_svg_rng_factory_contract_and_exports(svg_profile, svg_cache):
         "PROFILE_ID",
         "REQUIREMENT_ID",
         "drawing_from_input",
+        "drawing_viewport",
         "static_drawing",
         "svg_rng_factory",
     ]
     assert pub.PROFILE_ID == PROFILE_ID
     assert pub.REQUIREMENT_ID == REQUIREMENT_ID
-    for name in ("drawing_from_input", "static_drawing", "svg_rng_factory"):
+    for name in ("drawing_from_input", "drawing_viewport", "static_drawing", "svg_rng_factory"):
         doc = getattr(pub, name).__doc__
         assert doc and ":param" in doc and ":returns:" in doc
 

@@ -379,6 +379,8 @@ def test_provider_entry_points_resolve_through_the_registry(adapters, monkeypatc
     assert [entry.name for entry in registry.discover()] == [
         "html5lib",
         "pandoc",
+        "resvg",
+        "svg-xhtml",
         "weasyprint",
         "xhtml-resources",
         "xrechnung-reportlab",

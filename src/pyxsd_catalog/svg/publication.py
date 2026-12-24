@@ -27,6 +27,7 @@ import re
 from io import BytesIO
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urljoin, urlsplit
+from xml.etree import ElementTree
 
 from pyxsd import ExtensionValidationIncompleteError
 from pyxsd.catalog import CatalogResourcePolicy
@@ -52,6 +53,7 @@ __all__ = [
     "PROFILE_ID",
     "REQUIREMENT_ID",
     "drawing_from_input",
+    "drawing_viewport",
     "static_drawing",
     "svg_rng_factory",
 ]
@@ -489,6 +491,26 @@ def static_drawing(document: RelaxNGDocument) -> bytes:
     if len(data) > _MAX_OUTPUT_BYTES:
         raise ValueError("serialized static drawing exceeds the byte size limit")
     return data
+
+
+def drawing_viewport(svg_bytes: bytes) -> tuple[float, float]:
+    """Return the positive finite root viewport ``(width, height)`` in CSS pixels.
+
+    Reads ``width`` and ``height`` from serialized SVG bytes (such as
+    :func:`static_drawing` output) under the static subset's unitless-or-px
+    viewport rules so callers can size a print page with matching aspect ratio.
+
+    :param svg_bytes: UTF-8 SVG XML bytes.
+    :returns: Root viewport width and height as positive floats.
+    :raises ValueError: Either dimension is missing, non-unitless/px, nonfinite,
+        nonpositive, or above the static viewport bound.
+    :raises xml.etree.ElementTree.ParseError: ``svg_bytes`` is not well-formed XML.
+    """
+    root = ElementTree.fromstring(svg_bytes)
+    return (
+        _viewport_length(root.attrib.get("width"), "width"),
+        _viewport_length(root.attrib.get("height"), "height"),
+    )
 
 
 def _binding_view_error(message: str) -> AdapterExecutionError:
