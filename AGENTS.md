@@ -1,5 +1,24 @@
 # Working on pyxsd-catalog
 
+## Release status
+
+`pyxsd-catalog` 0.1.0 is unreleased and still undergoing structural design
+correction. Core's last release `v1.5.0` likewise contains no `pyxsd.catalog`
+or `pyxsd.pipeline` package. Current manifests, IDs, locks, schema helpers,
+extras, and entry points are not compatibility contracts. Break them cleanly
+during redesign; do not add aliases, legacy readers, authored-chain
+compatibility, or wrapper
+facades to preserve development-branch mistakes. Stability rules begin with an
+actual release, not with merged PRs.
+
+Build the correct end state directly. Rewrite or delete superseded code and
+tests instead of preserving old expectations, adding shims, or keeping the
+development suite green for its own sake. If an old test obstructs the approved
+design, replace it with a focused test of the new behavior. Do not spend time or
+money preserving unreleased mistakes. This replacement rule applies only until
+the first `pyxsd-catalog` release; afterwards normal compatibility, deprecation,
+and test-preservation discipline applies.
+
 ## Product identity
 
 `pyxsd-catalog` has three first-class deliverables:
@@ -9,9 +28,9 @@
    interfaces.
 2. **Vocabulary-specific Python operations and extensions** that make document
    knowledge reusable by ordinary applications and future binding extensions.
-3. **Declarative transformation formulas** with independently selectable
-   implementations, including TOML-plus-stylesheet formulas with no Python
-   module or wrapper.
+3. **Declarative formulas and atomic transform edges** that core `pyxsd`
+   composes into discoverable routes, including TOML-plus-stylesheet
+   contributions with no Python module or wrapper.
 
 None is a wrapper around another. Keep all three equally supported in records,
 code, tests, documentation, and releases. Do not force Python around
@@ -38,39 +57,54 @@ declarative records or demote formulas to convenience integrations.
   order, repetition, and exact lexical values. UBL's bound `pyxsd.Document`
   remains authoritative; do not create a parallel document model.
 - Use only **supported public core interfaces** for runtime and typing imports.
-  Ask for a narrow core export when a public interface is missing; do not import
-  private core implementation, add family-local resolver workarounds, or build a
-  catalog-local execution or binding framework.
+  Core `pyxsd` owns the catalog record/base models, route planner, provider and
+  requirement contracts, setup/preflight/remediation models, and generic
+  surfaces. Ask for a narrow core export when a public interface is missing; do
+  not import private core implementation, add family-local resolver workarounds,
+  or build a catalog-local execution, binding, routing, or preflight framework.
 - A new family may contribute schemas and resources alone, declarative formulas
   alone, Python operations alone, or any combination. Contributing one must not
   require an unrelated adapter, provider, runner, or registry edit.
 
 ## Declarative formulas and private authoring
 
+- Schema closure, binding, acquisition, resolver, and extension defaults live
+  directly on `[schemas.*]`; do not introduce a separate schema-source record
+  kind or family `schemas.py` wrappers.
 - A TOML manifest plus a stylesheet or other existing-provider resource is a
   complete formula contribution: **no Python module or wrapper** is required.
-  Preserve cross-vocabulary composition, nested implementations, typed
-  intermediates, validation gates, explicit implementation selection, provider
-  independence, private exact-ID overrides, and private local `path=`
-  resources.
+  Preserve cross-vocabulary composition, typed intermediates, validation gates,
+  explicit route selection, provider independence, private exact-ID overrides,
+  and private local `path=` resources.
+- Declare **atomic format edges and goal/constraint formulas, not full
+  end-to-end transform chains**. Core's graph discovers chains through shared
+  formats. There is no privileged hub: Pandoc AST is a useful common target,
+  not the primary router; XHTML and other formats are equally ordinary nodes.
+  A new `Foo → Pandoc AST` or `Foo → XHTML` edge must automatically fan out to
+  every compatible reachable target. Direct and indirect routes to one target
+  are separate API candidates; ranking never hides either.
 - **Private local formula authoring** works without a hosted component, Python
   package, provider, fork, or release. A private manifest may reference
   manifest-anchored `path=` resources or an exact-ID override.
-- Keep functions delegation-ready. Actual binding-mixin and
-  extension-collection mechanics depend on the **future core extension
-  framework**; do not invent a catalog binding or extension framework or claim
-  it already exists. Extension requirements stay selective: an implementation
-  or schema operation that needs an extension declares it, and another
-  implementation for the same vocabulary does not inherit it.
+- Keep functions delegation-ready. Use core's public extension and binding
+  interfaces, including `pyxsd.bindings`, `Extensions`, `ExtensionPolicy`, and
+  extension resolution; do not invent a catalog-local binding or extension
+  framework. Extension requirements stay selective: a transform, route, or
+  schema operation that needs an extension declares it, and another transform
+  or route for the same vocabulary does not inherit it.
 
 ## Components, acquisition, and dependency scope
 
-- Official components (stylesheets, grammars, schemas, and other external
-  payloads) are **independently managed** and live outside
-  `src/pyxsd_catalog` and outside Python distributions. They are **downloadable**
-  verified artifacts or **offline-bundleable** packs, with their own revision,
-  digest, rights, and notices; private local components remain supported. Keep
-  official component payloads out of wheel and sdist contents.
+- Declare every schema, stylesheet, grammar, image, font, template, and other
+  content asset as a pinned `ResourceRecord`. **Package-embedded assets** live
+  in a family `assets/` directory, use package-relative `path=` identities with
+  SHA-256/size/media/license metadata, and are read lazily through core's
+  `PackageLocator`/`importlib.resources` support—never ad hoc `__file__` paths.
+  Include them deliberately in wheel/sdist tests. **Externally managed
+  components** remain downloadable verified artifacts or offline-bundleable
+  packs outside Python distributions, with their own revision, digest, rights,
+  and notices. Choose and document the origin per asset; private local
+  components remain supported.
 - Support both acquisition modes into the same verified store:
   - **Ahead-of-time:** an explicit verified fetch or offline bundle import
     provisions pinned components, and later runs work offline.
@@ -80,19 +114,33 @@ declarative records or demote formulas to convenience integrations.
     and offline preflight are side-effect-free and make no transport requests,
     and `OFFLINE` execution never fetches.
 - **Selected dependency scope:** runtime, selected locks, acquisition, and
-  bundles use the same **selected resource closure**. Selecting one
-  implementation provisions only its resources and requirements; never
-  provision another implementation's resources or requirements. Python extras,
+  bundles use the same **selected resource closure**. Selecting one transform
+  or route provisions only its resources and requirements; never provision
+  another transform's or route's resources or requirements. Python extras,
   executables, native libraries, and extensions belong only to the operation,
-  implementation, or mode that uses them. Keep the base distribution
+  transform, route, or mode that uses them. Keep the base distribution
   dependency-free and providers lazy; probes report unavailable capabilities
   and remediation, and never install packages, acquire executables, or
   provision prerequisites.
+- **Extras name backends, not formats or vocabularies.** Keep backend-only
+  extras such as `html5lib`, `reportlab`, and `weasyprint`; do not add aggregate
+  extras such as `xrechnung` or fake Python extras for system tools such as
+  Pandoc and resvg. Provider entry points target family-local adapter modules,
+  not the old flat `pyxsd_catalog.adapters.*` layout.
+- **Installation and configuration are explicit operator actions.** Setup
+  records supply structured, display-only notes for operators and agents through
+  core's setup/preflight models and `catalog info`/`catalog check`: platform
+  channels and manual links for system tools such as Pandoc, and separate
+  distribution/extra/launch/runner guidance for Python tools. These commands
+  are never executed by the catalog or core. `pyxsd` is not a package manager;
+  content-resource installation does not install Python, native, executable,
+  service, or credential prerequisites. Missing setup blocks only dependent
+  routes and leaves the guidance inspectable.
 
 ## Records, licensing, and tests
 
-- Preserve manifest, provider, and resource IDs. Publish a new record revision
-  for changed semantics or bytes. Preserve pins, provenance, and upstream
+- Once released, preserve manifest, provider, and resource IDs. Publish a new
+  record revision for changed semantics or bytes. Preserve pins, provenance, and upstream
   notices. Prefer schema-backed XML for new document representations when the
   upstream format provides a grammar. Validate at the boundary.
 - **Licensing evidence is required, not assumed.** Keep the Python
@@ -105,7 +153,9 @@ declarative records or demote formulas to convenience integrations.
 - Use the explicit candidate wheel and real-tool gates in
   [CONTRIBUTING.md](CONTRIBUTING.md). Keep synthetic tests and installed-wheel
   proofs useful independently. Require 100% statement and branch coverage on
-  changed lines, and keep tests portable to Python 3.11–3.15.
+  changed lines, and keep tests portable to Python 3.11–3.15. Tests must assert
+  behavior, not merely execute a line. If a line is unreachable, delete it
+  instead of contriving a test to touch it.
 - Keep developer-local data, paths, and environments out of the project and
   release artifacts. Use `git rm` only for intended tracked-file removal.
   Commit, push, or publish only with the applicable authorization.
