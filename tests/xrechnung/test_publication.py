@@ -7,6 +7,11 @@ explicitly, every request is denied, so each route execution is offline against
 verified bytes. One route execution re-runs the EN 16931 and XRechnung
 Schematron rules and takes on the order of a minute; module fixtures share each
 execution across tests.
+
+The formula returns the direct ReportLab edge and the discovered
+UBL invoice -> XHTML -> package -> PDF candidates side by side: the family's
+own package edge carries the embedded print stylesheet, the shared XHTML edge
+the catalog default, and both finish through the shared WeasyPrint edge.
 """
 
 from __future__ import annotations
@@ -61,6 +66,7 @@ from pyxsd_catalog.ubl.invoice import InvoiceMixin
 from pyxsd_catalog.ubl.projections import selected_invoice_facts
 from pyxsd_catalog.xrechnung.adapters import reportlab as rl
 from xrechnung.conftest import (
+    CSS_RESOURCE,
     EN16931_RESOURCE,
     FORMULA,
     NS,
@@ -73,6 +79,9 @@ from xrechnung.conftest import (
     UBL_SCHEMA,
     VALIDATION_ACTIONS,
     VALIDATION_RESOURCES,
+    XHTML_PACKAGE_TRANSFORM,
+    XHTML_RESOURCES_TRANSFORM,
+    XHTML_TRANSFORM,
     XRECHNUNG_RESOURCE,
     XSLT_PROVIDER,
     invalid_invoice,
@@ -83,6 +92,8 @@ from xrechnung.conftest import (
     pdf_text,
     remote_policy,
 )
+
+XHTML_PDF_TRANSFORM = f"{NS}/transform/xhtml-pdf@1"
 
 CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
 CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
@@ -104,17 +115,64 @@ def no_network(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(socket, "getaddrinfo", deny_dns)
 
 
-def run_formula(pipeline, document, **options):
-    """List the formula routes and execute the single available candidate."""
-    routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA, **options)
-    assert [candidate.status for candidate in routes.available] == ["available"], [
-        item.remediation for item in routes.blocked
+def _chain(candidate):
+    return [str(step.transform_id) for step in candidate.steps]
+
+
+def reportlab_candidate(routes):
+    """The one candidate whose single step is the ReportLab edge."""
+    (candidate,) = [
+        route
+        for route in (*routes.available, *routes.blocked)
+        if _chain(route) == [REPORTLAB_TRANSFORM]
     ]
-    assert routes.blocked == ()
-    (candidate,) = routes.available
+    return candidate
+
+
+def xhtml_candidates(routes):
+    """The discovered UBL invoice -> XHTML -> package -> PDF candidates."""
+    return [
+        route
+        for route in (*routes.available, *routes.blocked)
+        if _chain(route)[-1] == XHTML_PDF_TRANSFORM
+    ]
+
+
+def assert_xhtml_candidates(routes):
+    """Every XHTML candidate leaves through the XSLT edge and the shared PDF edge."""
+    candidates = xhtml_candidates(routes)
+    chains = {tuple(_chain(route)) for route in candidates}
+    assert chains == {
+        (
+            XHTML_TRANSFORM,
+            XHTML_PACKAGE_TRANSFORM,
+            XHTML_PDF_TRANSFORM,
+        ),
+        (XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM),
+    }, chains
+    # WeasyPrint availability is a property of the shared edge, not of this
+    # family: its candidates are available when the extra is installed and
+    # blocked with their own setup guidance otherwise.
+    expected = "available" if importlib.util.find_spec("weasyprint") is not None else "blocked"
+    assert all(route.status == expected for route in candidates), [
+        (route.status, [item.summary for item in route.remediation]) for route in candidates
+    ]
+    return candidates
+
+
+def run_formula(pipeline, document, **options):
+    """List the formula routes and execute the available ReportLab candidate."""
+    routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA, **options)
+    candidate = reportlab_candidate(routes)
+    assert candidate.status == "available", [item.remediation for item in candidate.remediation]
     assert len(candidate.steps) == 1
+    for other in assert_xhtml_candidates(routes):
+        assert other.formula_id == FORMULA
+        assert other.gates == GATES
     result = pipeline.run_route(candidate, document)
-    return SimpleNamespace(pipeline=pipeline, document=document, candidate=candidate, result=result)
+    return SimpleNamespace(
+        pipeline=pipeline, document=document, candidate=candidate, result=result, routes=routes
+    )
 
 
 @pytest.fixture(scope="module")
@@ -208,7 +266,7 @@ def test_session_store_holds_exactly_the_selected_closure(catalog, store):
 # ---------------------------------------------------------------------------
 
 
-def test_formula_route_is_one_gated_candidate_without_an_implementation(direct_run):
+def test_formula_reportlab_route_is_gated_without_an_implementation(direct_run):
     pipeline, document, candidate, _result = (
         direct_run.pipeline,
         direct_run.document,
@@ -237,7 +295,11 @@ def test_formula_route_is_one_gated_candidate_without_an_implementation(direct_r
     assert {node.id for node in nodes if isinstance(node, ValidateNode)} == set(VALIDATION_ACTIONS)
     assert all(node.mode == GroupMode.ALL for node in nodes if isinstance(node, GroupNode))
     listed = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA)
-    assert [route.id for route in listed.available] == [candidate.id]
+    assert candidate.id in [route.id for route in listed.available]
+    for other in assert_xhtml_candidates(listed):
+        assert other.id != candidate.id
+        assert other.gates == GATES
+        assert not hasattr(other, "implementation_id")
 
 
 def test_the_formula_profile_supplies_the_binding_the_edge_requires(direct_run):
@@ -250,8 +312,7 @@ def test_the_formula_profile_supplies_the_binding_the_edge_requires(direct_run):
     # Without the formula's validation profile nothing binds ``ubl``, so the
     # same edge is listed as a blocked candidate with its reason.
     ordinary = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT)
-    assert ordinary.available == ()
-    (route,) = ordinary.blocked
+    route = reportlab_candidate(ordinary)
     assert route.status == "blocked"
     assert route.formula_id is None
     assert [str(step.transform_id) for step in route.steps] == [REPORTLAB_TRANSFORM]
@@ -260,6 +321,11 @@ def test_the_formula_profile_supplies_the_binding_the_edge_requires(direct_run):
     assert any("missing required bindings: ubl" in item.summary for item in route.remediation), [
         item.summary for item in route.remediation
     ]
+    # The ordinary XHTML candidates need no binding and carry no validation
+    # gates: only the formula's profile validates and binds the invoice.
+    assert xhtml_candidates(ordinary) and all(
+        other.gates == () and other.formula_id is None for other in xhtml_candidates(ordinary)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -522,6 +588,58 @@ def test_prepared_runner_route(direct_run, runner_run):
 
 
 # ---------------------------------------------------------------------------
+# 6b. The discovered XHTML route carries the family's print stylesheet
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def xhtml_run(catalog, store, sample_xml):
+    """The formula candidate that packages the invoice with its own stylesheet."""
+    assert importlib.util.find_spec("weasyprint") is not None, (
+        "the real discovered XHTML route needs the WeasyPrint extra in the test environment"
+    )
+    pipeline = make_pipeline(catalog, store)
+    document = invoice_document(sample_xml)
+    routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA)
+    (candidate,) = [
+        route
+        for route in assert_xhtml_candidates(routes)
+        if _chain(route)[1] == XHTML_PACKAGE_TRANSFORM
+    ]
+    result = pipeline.run_route(candidate, document)
+    return SimpleNamespace(pipeline=pipeline, document=document, candidate=candidate, result=result)
+
+
+def test_discovered_xhtml_route_renders_the_invoice_with_its_print_stylesheet(xhtml_run):
+    candidate, result = xhtml_run.candidate, xhtml_run.result
+    assert candidate.formula_id == FORMULA
+    assert candidate.gates == GATES
+    provenance = result.provenance
+    assert provenance.transform_ids == (
+        XHTML_TRANSFORM,
+        XHTML_PACKAGE_TRANSFORM,
+        XHTML_PDF_TRANSFORM,
+    )
+    assert provenance.step_transports == ("in-process", "in-process", "in-process")
+    assert XHTML_PACKAGE_TRANSFORM in provenance.adapter_ids
+    # The package edge named the family's embedded print stylesheet; it is
+    # part of this route's verified evidence, while the shared default
+    # stylesheet of the other candidate is not.
+    named = {identity for _name, identity, _digest in provenance.formula_resources}
+    assert CSS_RESOURCE in named
+    assert f"{NS}/resource/xhtml-package-css@1" not in named
+    assert result.validity is Validity.VALID
+    assert result.final_document.format == PDF_FORMAT
+    # The invoice XHTML already links ``styles/invoice.css``, so the package
+    # kept that link and the page carries the exact lexical amount.
+    text = _assert_clean_pdf(pdf_bytes(result))
+    assert "336.9" in " ".join(text.split())
+    pdf = pdf_bytes(result)
+    assert b"weasyprint" not in pdf.lower()
+    assert "/Producer" not in (PdfReader(io.BytesIO(pdf)).metadata or {})
+
+
+# ---------------------------------------------------------------------------
 # 7. Missing, changed, and over-budget resources
 # ---------------------------------------------------------------------------
 
@@ -531,7 +649,7 @@ def _blocked(catalog, store, sample_xml, policy=None):
     document = invoice_document(sample_xml)
     routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA)
     assert routes.available == ()
-    (candidate,) = routes.blocked
+    candidate = reportlab_candidate(routes)
     assert candidate.remediation
     with pytest.raises(RoutePlanningError) as caught:
         pipeline.run_route(candidate, document)
@@ -657,7 +775,7 @@ def test_bundle_carries_the_url_pinned_closure_and_imports_offline(
     routes = pipeline.routes(
         invoice_document(sample_xml), PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA
     )
-    assert [(candidate.status, candidate.step_transports) for candidate in routes.available] == [
-        ("available", ("in-process",))
-    ]
+    direct = reportlab_candidate(routes)
+    assert (direct.status, direct.step_transports) == ("available", ("in-process",))
+    assert_xhtml_candidates(routes)
     assert not fresh.contains(catalog.get(EMBEDDED[0]))

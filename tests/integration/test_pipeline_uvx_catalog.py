@@ -507,7 +507,7 @@ def test_uvx_prepared_runner_transport_pdf(tmp_path, uvx_path, wheels, uv_cache_
         [
             sys.executable,
             "-c",
-            "import weasyprint, pyxsd_catalog.runners.weasyprint",
+            "import weasyprint, pyxsd_catalog.xhtml.runners.weasyprint",
         ],
         capture_output=True,
         timeout=60,

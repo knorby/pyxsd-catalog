@@ -56,6 +56,8 @@ from xrechnung.conftest import (
     UBL_RESOURCE,
     UBL_SCHEMA,
     XHTML_FORMAT,
+    XHTML_PACKAGE_TRANSFORM,
+    XHTML_RESOURCES_PROVIDER,
     XHTML_TRANSFORM,
     XRECHNUNG_ORIGIN,
     XRECHNUNG_RESOURCE,
@@ -84,6 +86,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
     assert "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/publication" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xslt/provider" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/format" in catalog.sources
+    assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:pdf/format" in catalog.sources
 
     validation = ("xrechnung/validation", "xrechnung/manifests/validation.toml")
@@ -107,6 +110,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         REPORTLAB_PROVIDER,
         REPORTLAB_TRANSFORM,
         XHTML_TRANSFORM,
+        XHTML_PACKAGE_TRANSFORM,
         FORMULA,
         f"{NS}/requirement/reportlab-python@1",
         f"{NS}/requirement/reportlab-runner@1",
@@ -388,6 +392,27 @@ def test_atomic_edges_own_bindings_resources_guarantees_and_modes(catalog: Catal
     assert xhtml.guarantees == ("valid-invoice", "preserves-lexical-values")
     assert xhtml.modes == (TransformMode("in-process"),)
 
+    # The family's own package composition edge uses the shared in-process
+    # provider and names the embedded print stylesheet; the invoice route
+    # through XHTML is discovered from these atomic edges, never authored.
+    package = catalog.get(XHTML_PACKAGE_TRANSFORM)
+    assert isinstance(package, TransformRecord)
+    assert package.revision == "1"
+    assert canonical(package.input) == str(XHTML_FORMAT.catalog_id)
+    assert canonical(package.output) == "catalog:pyxsd-catalog/format/xhtml-package@1"
+    assert canonical(package.provider) == XHTML_RESOURCES_PROVIDER
+    assert package.capability == "compose.xhtml.resources"
+    assert package.required_bindings == ()
+    assert dict(package.settings) == {
+        "document_uri": "invoice.xhtml",
+        "stylesheet_uri": "styles/invoice.css",
+    }
+    assert {name: canonical(ref) for name, ref in package.resources.items()} == {
+        "stylesheet": CSS_RESOURCE
+    }
+    assert package.guarantees == ()
+    assert package.modes == (TransformMode("in-process"),)
+
 
 def test_requirements_are_display_only_data(catalog: Catalog):
     expected = {
@@ -533,10 +558,13 @@ def test_flat_manifests_carry_no_xrechnung_records():
         assert not any(
             token in header for token in ("reportlab", "en16931", "ubl-invoice-xhtml", "kosit")
         ), header
-    # The shared XHTML composition edge still names the family's embedded print
-    # stylesheet by canonical resource ID; that is a reference, not a record.
-    assert "resource/xrechnung-invoice-css@1" in (flat / "transforms.toml").read_text(
-        encoding="utf-8"
+    # No flat manifest names the family's embedded print stylesheet any more:
+    # the family's own package edge references it by canonical resource ID.
+    publication = (MANIFESTS / "publication.toml").read_text(encoding="utf-8")
+    assert publication.count("resource/xrechnung-invoice-css@1") == 1
+    assert not any(
+        "resource/xrechnung-invoice-css@1" in path.read_text(encoding="utf-8")
+        for path in sorted(flat.glob("*.toml"))
     )
 
 
@@ -544,6 +572,7 @@ def test_record_inspection_imports_no_adapter_or_renderer():
     forbidden = (
         "pyxsd_catalog.xrechnung",
         "pyxsd_catalog.adapters",
+        "pyxsd_catalog.xhtml",
         "reportlab",
         "weasyprint",
         "html5lib",
@@ -610,6 +639,7 @@ def test_record_inspection_imports_no_adapter_or_renderer():
         REPORTLAB_PROVIDER,
         REPORTLAB_TRANSFORM,
         XHTML_TRANSFORM,
+        XHTML_PACKAGE_TRANSFORM,
         XSL_RESOURCE,
         CSS_RESOURCE,
         EN16931_RESOURCE,

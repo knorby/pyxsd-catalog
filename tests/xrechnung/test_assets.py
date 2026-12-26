@@ -161,7 +161,11 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         embedded = sorted(name for name in names if "/assets/" in name)
-        assert embedded == sorted(f"pyxsd_catalog/{path}" for path in ASSETS)
+        # The only other embedded asset is the shared XHTML default stylesheet,
+        # declared by xhtml/manifests/publication.toml.
+        assert embedded == sorted(
+            f"pyxsd_catalog/{path}" for path in (*ASSETS, "xhtml/assets/package.css")
+        )
         for path, expected in ASSETS.items():
             assert digest(archive.read(f"pyxsd_catalog/{path}")) == expected
         for member in (
@@ -172,6 +176,7 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
             "pyxsd_catalog/xrechnung/runners/reportlab.py",
             "pyxsd_catalog/xslt/manifests/provider.toml",
             "pyxsd_catalog/xhtml/manifests/format.toml",
+            "pyxsd_catalog/xhtml/manifests/publication.toml",
             "pyxsd_catalog/pdf/manifests/format.toml",
         ):
             assert member in names

@@ -23,8 +23,11 @@ anchor and verified against their SHA-256 and byte size on every read.
   lexical values reach the page unchanged, and links
   `styles/invoice.css`.
 - `invoice.css` is the XRechnung invoice print stylesheet with no external
-  references (`@import` and `url(` are absent). The shared XHTML composition
-  edge (Task 17) references it by canonical resource ID.
+  references (`@import` and `url(` are absent). The family's own
+  `catalog:pyxsd-catalog/transform/xrechnung-invoice-xhtml-package@1` edge
+  references it by canonical resource ID; the shared
+  `catalog:pyxsd-catalog/transform/xhtml-resources@1` edge names only the
+  catalog's default stylesheet.
 
 ## Provenance, license, and revision boundary
 

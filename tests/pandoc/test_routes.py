@@ -11,6 +11,7 @@ tools produce display-only setup notes and block only dependent routes.
 from __future__ import annotations
 
 import subprocess
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,7 @@ FOO_PROVIDER_ID = "catalog:foo-catalog/provider/foo@1"
 PANDOC_PROVIDER_ID = f"{NS}/provider/pandoc@1"
 FORMULA = f"{NS}/formula/xhtml-docx@1"
 SCHEMA_RESOURCE = f"{NS}/resource/pandoc-xml-validation-rnc@2"
+XHTML_PDF_TRANSFORM = f"{NS}/transform/xhtml-pdf@1"
 
 XML_AST_FORMAT = FormatRef(
     "application/vnd.pandoc.ast+xml",
@@ -115,6 +117,7 @@ capability = "transform.foo"
 """
 
 SYNTHETIC_PDF_FORMULA = "catalog:pandoc-test/formula/synthetic-pandoc-ast-pdf@1"
+SYNTHETIC_PDF_TRANSFORM = "catalog:pandoc-test/transform/synthetic-pandoc-ast-pdf@1"
 SYNTHETIC_PDF_MANIFEST = f"""\
 catalog_version = 1
 manifest_id = "pandoc-test/pdf-dependency"
@@ -420,9 +423,27 @@ def test_missing_pdf_engine_setup_is_display_only_and_blocks_only_synthetic_edge
     preflight = FormulaPreflight(synthetic_catalog, store, providers=registry, policy=policy)
     report = preflight.check(SYNTHETIC_PDF_FORMULA)
     assert report.routes
-    assert all(route.state == "blocked" for route in report.routes)
+    # Only the synthetic Pandoc PDF edge needs the engine, so only routes
+    # through it are blocked; the PDF goal stays reachable through the shared
+    # XHTML composition and WeasyPrint edges, which name no PDF engine.
+    dependent = [
+        route
+        for route in report.routes
+        if any(step.transform_id == SYNTHETIC_PDF_TRANSFORM for step in route.steps)
+    ]
+    shared = [route for route in report.routes if route not in dependent]
+    assert dependent
+    assert all(route.state == "blocked" for route in dependent)
+    assert shared
+    expected = "available" if find_spec("weasyprint") is not None else "blocked"
+    assert all(route.state == expected for route in shared), [
+        (route.state, [item.summary for item in route.instructions]) for route in shared
+    ]
+    assert all(route.steps[-1].transform_id == XHTML_PDF_TRANSFORM for route in shared)
+    shared_text = [instruction.command for route in shared for instruction in route.instructions]
+    assert not any("tectonic" in command for command in shared_text), shared_text
     commands_text = [
-        instruction.command for route in report.routes for instruction in route.instructions
+        instruction.command for route in dependent for instruction in route.instructions
     ] + [
         instruction.command
         for candidate in report.candidates
@@ -433,8 +454,8 @@ def test_missing_pdf_engine_setup_is_display_only_and_blocks_only_synthetic_edge
     assert any("brew install tectonic" in command for command in commands_text), commands_text
 
     # Missing-engine remediation is display-only: no installer, package
-    # manager, uvx, pip, or PDF-engine process is started.
-    forbidden = {"brew", "apt-get", "dnf", "winget", "uv", "uvx", "pip", "tectonic"}
+    # manager, uvx, pip, PDF engine, or renderer process is started.
+    forbidden = {"brew", "apt-get", "dnf", "winget", "uv", "uvx", "pip", "tectonic", "weasyprint"}
     for argv in commands.argv:
         assert Path(argv[0]).name not in forbidden, argv
         assert not any(token in forbidden for token in argv[1:]), argv
@@ -469,8 +490,19 @@ def test_installed_catalog_never_advertises_a_pandoc_pdf_route(fake_pandoc_tools
         xml=True,
     )
     routes = pipeline.routes(xml_ast, PDF_FORMAT, source=XML_AST_FORMAT)
-    assert routes.available == ()
-    assert routes.blocked == ()
+    # No Pandoc transform writes PDF. Every discovered PDF route leaves Pandoc
+    # at the shared XHTML node and finishes through the shared WeasyPrint edge,
+    # whatever transport that edge selects or which composition edge ran.
+    for route in (*routes.available, *routes.blocked):
+        steps = [str(step.transform_id) for step in route.steps]
+        assert steps[-1] == XHTML_PDF_TRANSFORM, steps
+        assert steps[-2] in {
+            f"{NS}/transform/xhtml-resources@1",
+            f"{NS}/transform/xrechnung-invoice-xhtml-package@1",
+        }, steps
+        assert any(name.endswith("-xhtml@1") for name in steps[:-2]), steps
+        assert not any(step.endswith("/transform/pandoc-ast-pdf@1") for step in steps), steps
+    assert routes.available or routes.blocked
     with pytest.raises(KeyError):
         catalog.get(f"{NS}/transform/pandoc-ast-pdf@1")
 

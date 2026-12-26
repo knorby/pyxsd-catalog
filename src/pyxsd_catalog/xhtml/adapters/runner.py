@@ -2,8 +2,8 @@
 
 The runner is invoked once with a version-1 request carrying one inspected
 XHTML package: its primary member, logical base, verified primary bytes with
-their digest, and every bag member. No transport-side path or invoice member
-name is sent, and no fallback occurs after a failure.
+their digest, and every bag member. No transport-side path or vocabulary
+member name is sent, and no fallback occurs after a failure.
 """
 
 from __future__ import annotations
@@ -35,14 +35,14 @@ from pyxsd.providers.local import (
     ProcessSpawnError,
     run_local,
 )
-from pyxsd_catalog.adapters._pdf import PDF_MAGIC
-from pyxsd_catalog.adapters.weasyprint.fetch import _check_budget, _inspect_package
 from pyxsd_catalog.runners._protocol import (
     MAX_REPLY_BYTES,
     ProtocolError,
     _parse_json_object,
     write_reply,
 )
+from pyxsd_catalog.xhtml.adapters._pdf import PDF_MAGIC
+from pyxsd_catalog.xhtml.adapters.fetch import _check_budget, _inspect_package
 
 if TYPE_CHECKING:
     from pyxsd.pipeline.adapters import AdapterContext, TransformInput
@@ -56,7 +56,7 @@ _CAPABILITY = "render.xhtml.pdf"
 _ADAPTER_ID = "pyxsd-catalog-weasyprint"
 _DOCS = "https://doc.courtbouillon.org/weasyprint/stable/first_steps.html"
 _PDF_FORMAT = FormatRef("application/pdf", representation="binary")
-_RUNNER_MODULE = "pyxsd_catalog.runners.weasyprint"
+_RUNNER_MODULE = "pyxsd_catalog.xhtml.runners.weasyprint"
 _PROBE_TIMEOUT_SECONDS = 5.0
 _MAX_RUNNER_STDOUT_BYTES = MAX_REPLY_BYTES
 _MAX_RUNNER_STDERR_BYTES = 1024 * 1024
@@ -286,7 +286,7 @@ def _runner_request(package: XhtmlPackageInspection) -> dict[str, object]:
     The request names the primary member and the logical base, carries the
     verified primary bytes with their digest, and lists every bag member.
     The runner reconstructs the same logical package from these values; no
-    transport-side path or invoice member name is sent.
+    transport-side path or vocabulary member name is sent.
     """
     resources = [
         {

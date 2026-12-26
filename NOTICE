@@ -25,6 +25,14 @@ and role; examples/xrechnung/SOURCES.md records the component revision, its
 first publication, and the Apache-2.0 terms. Licensing of the UBL and
 XRechnung schemas and validation artifacts they accompany is separate.
 
+The default package stylesheet under src/pyxsd_catalog/xhtml/assets/ is a
+catalog-owned Apache-2.0 file that ships inside this wheel and source
+distribution. The shared XHTML manifest
+src/pyxsd_catalog/xhtml/manifests/publication.toml pins it by
+package-relative path, SHA-256 digest, byte size, media type, license, and
+role; examples/xhtml/SOURCES.md records its revision boundary and the
+Apache-2.0 terms.
+
 External third-party components (not bundled)
 ---------------------------------------------
 

@@ -1,10 +1,10 @@
 """Policy-mediated resource fetching and package inspection for WeasyPrint.
 
 WeasyPrint renders an XHTML resource package against its verified in-memory
-resource bag and the caller's resource policy under the same budgets and
-denials as the former core path. Misses at the reserved ``pyxsd.invalid``
-package origin are denied rather than fetched, and there is no default
-renderer fetcher.
+resource bag and the caller's resource policy under the caller's budgets and
+denials. Relative requests resolve from the package origin and its bag
+members; misses at the reserved ``pyxsd.invalid`` package origin are denied
+rather than fetched, and there is no default renderer fetcher.
 """
 
 from __future__ import annotations

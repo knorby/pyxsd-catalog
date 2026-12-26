@@ -1,6 +1,8 @@
-"""PDF output hygiene shared by the WeasyPrint catalog transports."""
+"""PDF output hygiene shared by the WeasyPrint transports."""
 
 from __future__ import annotations
+
+__all__ = ["PDF_MAGIC", "strip_generator_marker"]
 
 PDF_MAGIC = b"%PDF"
 

@@ -14,16 +14,20 @@ PACKAGES = {
     "html5lib": ("adapter",),
     "resvg": ("adapter", "cli"),
     "svg_xhtml": ("adapter",),
-    "weasyprint": ("adapter", "fetch", "runner"),
-    "xhtml": ("adapter", "composition"),
+}
+# Provider entry points that target one concrete family-local module each.
+FAMILY_MODULES = {
+    "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources",
+    "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint",
+    "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab",
 }
 ENTRY_POINTS = {
     "html5lib": "pyxsd_catalog.adapters.html5lib:provider",
     "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
     "resvg": "pyxsd_catalog.adapters.resvg:provider",
     "svg-xhtml": "pyxsd_catalog.adapters.svg_xhtml:provider",
-    "xhtml-resources": "pyxsd_catalog.adapters.xhtml:provider",
-    "weasyprint": "pyxsd_catalog.adapters.weasyprint:provider",
+    "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources:provider",
+    "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint:provider",
     "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
 }
 
@@ -51,12 +55,12 @@ def test_provider_entry_points_resolve_through_package_and_adapter():
         module_name, attribute = target.split(":")
         package = _module(module_name)
         assert getattr(package, attribute) is package.provider
-        if name == "xrechnung-reportlab":
-            # The ReportLab provider is family-local: one concrete adapter
-            # module owns discovery, transports, and invocation.
-            assert module_name == "pyxsd_catalog.xrechnung.adapters.reportlab"
-            assert Path(package.__file__).resolve().name == "reportlab.py"
-            assert not (ADAPTERS / "xrechnung_reportlab").exists()
+        if name in FAMILY_MODULES:
+            # A family-local provider is one concrete adapter module that
+            # owns discovery, transports, and invocation; no flat package
+            # re-exports it.
+            assert module_name == FAMILY_MODULES[name]
+            assert Path(package.__file__).resolve().name == f"{module_name.rpartition('.')[2]}.py"
             continue
         if name == "pandoc":
             # The Pandoc provider is family-local under pandoc/adapters/.
@@ -108,25 +112,6 @@ def test_pandoc_package_reexports_provider_adapters_and_conversion_types():
     assert importlib.util.find_spec("pyxsd_catalog.pandoc.schemas") is None
 
 
-def test_weasyprint_package_reexports_transports_fetcher_and_runner_interface():
-    package = _module("pyxsd_catalog.adapters.weasyprint")
-    adapter = _module("pyxsd_catalog.adapters.weasyprint.adapter")
-    fetch = _module("pyxsd_catalog.adapters.weasyprint.fetch")
-    runner = _module("pyxsd_catalog.adapters.weasyprint.runner")
-    public_runner = _module("pyxsd_catalog.runners.weasyprint")
-    assert package.provider is adapter.provider
-    assert package.WeasyPrintProvider is adapter.WeasyPrintProvider
-    assert package.WeasyPrintTransform is adapter.WeasyPrintTransform
-    assert package.WeasyPrintCliTransform is adapter.WeasyPrintCliTransform
-    assert package.WeasyPrintRunnerTransform is runner.WeasyPrintRunnerTransform
-    assert package.PolicyUrlFetcher is fetch.PolicyUrlFetcher
-    assert package._load_renderer is adapter._load_renderer
-    assert package._StopRendering is adapter._StopRendering
-    assert public_runner.PolicyUrlFetcher is fetch.PolicyUrlFetcher
-    assert public_runner._load_renderer is adapter._load_renderer
-    assert public_runner._StopRendering is adapter._StopRendering
-
-
 def test_resvg_package_reexports_provider_transform_limits_and_png_format():
     package = _module("pyxsd_catalog.adapters.resvg")
     adapter = _module("pyxsd_catalog.adapters.resvg.adapter")
@@ -152,18 +137,6 @@ def test_svg_xhtml_package_reexports_provider_transform_and_format():
         "XHTML_PACKAGE_FORMAT",
         "provider",
     }
-
-
-def test_xhtml_package_reexports_provider_transforms_and_composition_types():
-    package = _module("pyxsd_catalog.adapters.xhtml")
-    adapter = _module("pyxsd_catalog.adapters.xhtml.adapter")
-    composition = _module("pyxsd_catalog.adapters.xhtml.composition")
-    assert package.provider is adapter.provider
-    assert package.XhtmlResourcesProvider is adapter.XhtmlResourcesProvider
-    assert package.XhtmlResourcesTransform is adapter.XhtmlResourcesTransform
-    assert package.XhtmlPackageTransform is adapter.XhtmlPackageTransform
-    assert package._LEGACY_PACKAGE_FORMAT is composition._LEGACY_PACKAGE_FORMAT
-    assert package._PACKAGE_FORMAT is composition._PACKAGE_FORMAT
 
 
 def test_xrechnung_reportlab_is_a_family_local_adapter_and_runner():
@@ -199,8 +172,17 @@ def test_xrechnung_reportlab_is_a_family_local_adapter_and_runner():
 
 @pytest.mark.parametrize(
     "module_name",
+    ["pyxsd_catalog.adapters.xhtml", "pyxsd_catalog.adapters.weasyprint"],
+)
+def test_shared_xhtml_adapters_left_the_flat_layout(module_name):
+    assert importlib.util.find_spec(module_name) is None
+    assert importlib.util.find_spec("pyxsd_catalog.runners.weasyprint") is None
+
+
+@pytest.mark.parametrize(
+    "module_name",
     [
-        "pyxsd_catalog.adapters.weasyprint.runner",
+        "pyxsd_catalog.xhtml.adapters.runner",
         "pyxsd_catalog.xrechnung.adapters.reportlab",
     ],
 )

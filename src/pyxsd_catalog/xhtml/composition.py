@@ -1,50 +1,38 @@
-"""Renderer-independent composition helpers for XHTML resource packages.
+"""Renderer-independent composition of one XHTML resource package.
 
-Revision 1 keeps the legacy invoice package contract: its fixed invoice
-member paths, base URI, serialization parameters, and serialized bytes are
-unchanged. Revision 2 uses general composition with the document member,
-optional logical base, stylesheet, and assets supplied by transform settings
-and verified catalog resources. Both formats may carry the stylesheet and
-nested assets; relative references resolve from the package bag and
-reserved-origin misses are denied downstream.
+The package keeps one primary XHTML member, one verified stylesheet, and the
+nested assets a transform names. Member paths, the optional logical base, and
+the stylesheet member come from the transform settings; the bytes come from
+verified catalog resources. Relative references in the document and in the
+stylesheet resolve from the package bag, and reserved-origin misses are
+denied downstream by whichever renderer edge consumes the package.
 """
 
 from __future__ import annotations
 
 import posixpath
-from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
 from pyxsd.formats.xhtml import XhtmlPackageError, compose_xhtml
-from pyxsd.pipeline.documents import PipelineDocument
 from pyxsd.pipeline.errors import AdapterExecutionError, ResourceUriError
-from pyxsd.pipeline.resources import PipelineResource, ResourceBag
-from pyxsd.pipeline.values import DocumentProvenance, FormatRef, SourceRef
-from pyxsd.xslt import SerializationParameters, XsltSerializationError, encode_xdm
+from pyxsd.pipeline.resources import PipelineResource
+from pyxsd.pipeline.values import FormatRef, SourceRef
+from pyxsd.xslt import XsltSerializationError
 
 if TYPE_CHECKING:
     from pyxsd.catalog import ResolvedResource
     from pyxsd.pipeline.adapters import AdapterContext
+    from pyxsd.pipeline.documents import PipelineDocument
 
-_LEGACY_PACKAGE_BASE_URI = "https://pyxsd.invalid/invoice.xhtml"
-_LEGACY_XHTML_URI = "invoice.xhtml"
-_LEGACY_CSS_URI = "styles/invoice.css"
-_LEGACY_PACKAGE_FORMAT = FormatRef(
+__all__ = ["XHTML_PACKAGE_FORMAT", "build_package"]
+
+XHTML_PACKAGE_FORMAT = FormatRef(
     "application/vnd.pyxsd.xhtml-package",
-    catalog_id="catalog:pyxsd.official/format/xhtml-package@1",
+    catalog_id="catalog:pyxsd-catalog/format/xhtml-package@1",
     representation="resource-package",
 )
-_PACKAGE_FORMAT = FormatRef(
-    "application/vnd.pyxsd.xhtml-package",
-    catalog_id="catalog:pyxsd.official/format/xhtml-package@2",
-    representation="resource-package",
-)
-_LEGACY_SERIALIZATION = SerializationParameters(
-    method="xhtml",
-    html_version="5.0",
-    omit_xml_declaration=True,
-    byte_order_mark=True,
-)
+"""The ``format/xhtml-package@1`` port written by the shared composition edge."""
+
 _ASSET_MEDIA_TYPES = {
     ".css": "text/css",
     ".gif": "image/gif",
@@ -65,67 +53,7 @@ def _resource_origin(resolved: ResolvedResource) -> SourceRef:
     return SourceRef(resolved.source, sha256=resolved.digest)
 
 
-def build_legacy_package(
-    document: PipelineDocument,
-    context: AdapterContext,
-    *,
-    stylesheet: ResolvedResource | None,
-    output_format: FormatRef,
-    adapter_id: str,
-) -> PipelineDocument:
-    """Build a fresh legacy invoice package from the input document."""
-    if stylesheet is None:
-        raise AdapterExecutionError(
-            "XHTML composition requires a verified stylesheet resource named 'stylesheet'",
-            adapter_id=adapter_id,
-            reason="shape",
-        )
-    try:
-        stylesheet_bytes = stylesheet.read_bytes()
-    except Exception as exc:
-        raise AdapterExecutionError(
-            f"XHTML composition could not read the stylesheet: {exc}",
-            adapter_id=adapter_id,
-            reason="conversion",
-        ) from exc
-    try:
-        xhtml = encode_xdm(document.xdm, _LEGACY_SERIALIZATION)
-        source = SourceRef(
-            _LEGACY_PACKAGE_BASE_URI,
-            _LEGACY_PACKAGE_BASE_URI,
-            sha256(xhtml).hexdigest(),
-        )
-        primary = PipelineResource.from_bytes(
-            _LEGACY_XHTML_URI,
-            xhtml,
-            media_type="application/xhtml+xml",
-            origin=source,
-        )
-        snapshot = primary.to_xdm()
-    except Exception as exc:
-        raise AdapterExecutionError(
-            f"XHTML composition could not serialize the XHTML document: {exc}",
-            adapter_id=adapter_id,
-            reason="conversion",
-        ) from exc
-    resources = ResourceBag(
-        (
-            primary,
-            PipelineResource.from_bytes(
-                _LEGACY_CSS_URI,
-                stylesheet_bytes,
-                media_type="text/css",
-                origin=source,
-            ),
-        )
-    )
-    provenance = DocumentProvenance(
-        source, parents=(document.provenance,), action_id=context.action_id
-    )
-    return PipelineDocument((snapshot,), output_format, provenance=provenance, resources=resources)
-
-
-def build_general_package(
+def build_package(
     document: PipelineDocument,
     context: AdapterContext,
     *,
@@ -137,7 +65,18 @@ def build_general_package(
     output_format: FormatRef,
     adapter_id: str,
 ) -> PipelineDocument:
-    """Build a fresh package with the supported XHTML composition."""
+    """Build a fresh package from the document and its verified resources.
+
+    ``stylesheet`` is the verified resource named ``stylesheet`` by the
+    transform; each entry of ``assets`` pairs a package member path and the
+    resource name with its verified resource. Both are read once, and their
+    origins retain the catalog source and digest of the bytes they carry.
+
+    :raises AdapterExecutionError: ``shape`` when the stylesheet or a named
+        asset has no verified resource or a member path is unsafe;
+        ``conversion`` when a verified resource cannot be read or the XHTML
+        tree cannot be serialized.
+    """
     if stylesheet is None:
         raise AdapterExecutionError(
             "XHTML composition requires a verified stylesheet resource named 'stylesheet'",

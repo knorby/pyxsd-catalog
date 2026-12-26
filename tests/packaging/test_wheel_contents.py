@@ -30,7 +30,39 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/xrechnung/manifests/publication.toml",
     "pyxsd_catalog/xslt/manifests/provider.toml",
     "pyxsd_catalog/xhtml/manifests/format.toml",
+    "pyxsd_catalog/xhtml/manifests/publication.toml",
     "pyxsd_catalog/pdf/manifests/format.toml",
+)
+# Shared XHTML family modules: composition, the family-local resources and
+# WeasyPrint adapters with their transports, and the prepared runner.
+XHTML_MODULES = (
+    "xhtml/composition.py",
+    "xhtml/adapters/__init__.py",
+    "xhtml/adapters/resources.py",
+    "xhtml/adapters/weasyprint.py",
+    "xhtml/adapters/fetch.py",
+    "xhtml/adapters/runner.py",
+    "xhtml/adapters/_cli.py",
+    "xhtml/adapters/_cli_hook.py",
+    "xhtml/adapters/_pdf.py",
+    "xhtml/runners/__init__.py",
+    "xhtml/runners/weasyprint.py",
+)
+# Retired flat layout of the shared XHTML and WeasyPrint code.
+RETIRED_XHTML_PREFIXES = (
+    "pyxsd_catalog/adapters/xhtml/",
+    "pyxsd_catalog/adapters/weasyprint/",
+)
+RETIRED_XHTML_FILES = (
+    "pyxsd_catalog/adapters/_cli.py",
+    "pyxsd_catalog/adapters/_cli_hook.py",
+    "pyxsd_catalog/adapters/_pdf.py",
+    "pyxsd_catalog/runners/weasyprint.py",
+)
+RETIRED_XHTML_MODULES = (
+    "pyxsd_catalog.adapters.xhtml",
+    "pyxsd_catalog.adapters.weasyprint",
+    "pyxsd_catalog.runners.weasyprint",
 )
 MIGRATED_SCHEMAS = (
     "bpmn",
@@ -51,6 +83,9 @@ EMBEDDED_ASSETS = {
     ),
     "pyxsd_catalog/xrechnung/assets/invoice.css": (
         "2de569a6f3e2bc5ccf30a1a570a4a83b3ffe6b4f2cfbd99a9f0f7913a2afade7"
+    ),
+    "pyxsd_catalog/xhtml/assets/package.css": (
+        "32e7cf101b62f644a6113ae15d86ae130ff645d3e890476e3a4050e6182d0cbb"
     ),
 }
 BACKEND_EXTRAS = {"html5lib", "reportlab", "weasyprint"}
@@ -99,6 +134,19 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
             assert archive.read(name) == (source_root / name).read_bytes()
         for name in ("pyxsd_catalog/catalog.py", *MIGRATED_MANIFESTS):
             assert archive.read(name) == (source_root / name).read_bytes()
+        # The shared XHTML family owns its composition, adapters, transports,
+        # and runner; none of them ship from the retired flat layout.
+        for name in XHTML_MODULES:
+            assert (
+                archive.read(f"pyxsd_catalog/{name}")
+                == (source_root / "pyxsd_catalog" / name).read_bytes()
+            )
+        assert "pyxsd_catalog/runners/_protocol.py" in names
+        assert not {
+            name
+            for name in names
+            if name.startswith(RETIRED_XHTML_PREFIXES) or name in RETIRED_XHTML_FILES
+        }
 
         points = configparser.ConfigParser()
         points.read_string(archive.read(f"{DIST_INFO}/entry_points.txt").decode("utf-8"))
@@ -106,9 +154,19 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
         assert catalog_points == {"pyxsd-catalog": "pyxsd_catalog.catalog:source"}
         assert "official" not in catalog_points
         assert points["pyxsd.providers"]["pandoc"] == ("pyxsd_catalog.pandoc.adapters:provider")
+        assert points["pyxsd.providers"]["xhtml-resources"] == (
+            "pyxsd_catalog.xhtml.adapters.resources:provider"
+        )
+        assert points["pyxsd.providers"]["weasyprint"] == (
+            "pyxsd_catalog.xhtml.adapters.weasyprint:provider"
+        )
+        providers = dict(points["pyxsd.providers"])
+        assert not [
+            value for value in providers.values() if value.startswith(RETIRED_XHTML_MODULES)
+        ]
 
 
-def test_wheel_and_sdist_ship_exactly_the_embedded_xrechnung_assets(distributions):
+def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
     wheel, sdist = distributions
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
@@ -178,10 +236,11 @@ def test_sdist_pyproject_declares_backend_extras_only(distributions):
         config["project"]["entry-points"]["pyxsd.providers"]["xrechnung-reportlab"]
         == "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
     )
-    assert (
-        config["project"]["entry-points"]["pyxsd.providers"]["pandoc"]
-        == "pyxsd_catalog.pandoc.adapters:provider"
-    )
+    providers = config["project"]["entry-points"]["pyxsd.providers"]
+    assert providers["pandoc"] == "pyxsd_catalog.pandoc.adapters:provider"
+    assert providers["xhtml-resources"] == "pyxsd_catalog.xhtml.adapters.resources:provider"
+    assert providers["weasyprint"] == "pyxsd_catalog.xhtml.adapters.weasyprint:provider"
+    assert not [value for value in providers.values() if value.startswith(RETIRED_XHTML_MODULES)]
 
 
 def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(distributions):
@@ -213,6 +272,16 @@ def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(dis
         assert "src/pyxsd_catalog/_schemas.py" not in files
         assert not any("src/pyxsd_catalog/adapters/pandoc/" in name for name in files)
         assert "src/pyxsd_catalog/pandoc/schemas.py" not in files
+        for old in ("formulas.toml", "providers.toml", "transforms.toml", "xhtml-publication.toml"):
+            assert f"src/pyxsd_catalog/manifests/{old}" not in files
+        assert "src/pyxsd_catalog/manifests/xhtml-package.toml" not in files
+        for name in XHTML_MODULES:
+            assert f"src/pyxsd_catalog/{name}" in files
+        assert not any(
+            name.removeprefix("src/").startswith(RETIRED_XHTML_PREFIXES)
+            or name.removeprefix("src/") in RETIRED_XHTML_FILES
+            for name in files
+        )
         for name in (
             "src/pyxsd_catalog/pandoc/adapters/__init__.py",
             "src/pyxsd_catalog/pandoc/adapters/adapter.py",

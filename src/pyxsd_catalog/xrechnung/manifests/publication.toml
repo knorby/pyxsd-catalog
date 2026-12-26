@@ -75,6 +75,22 @@ capability = "transform.xslt"
 resources = { stylesheet = "resource/ubl-invoice-xhtml-xsl@1" }
 guarantees = ["valid-invoice", "preserves-lexical-values"]
 
+# The family's own package composition edge: the shared in-process
+# `xhtml-resources` provider (declared by xhtml/manifests/publication.toml)
+# packages the presented invoice with the embedded print stylesheet it links.
+# The route UBL invoice -> XHTML -> package -> PDF is discovered from these
+# atomic edges; it is not authored here.
+
+[transforms.xrechnung-invoice-xhtml-package]
+revision = "1"
+description = "Package the presented XRechnung invoice XHTML with its embedded print stylesheet."
+input = "format/xhtml@1"
+output = "format/xhtml-package@1"
+provider = "provider/xhtml-resources@1"
+capability = "compose.xhtml.resources"
+resources = { stylesheet = "resource/xrechnung-invoice-css@1" }
+settings = { document_uri = "invoice.xhtml", stylesheet_uri = "styles/invoice.css" }
+
 [formulas.xrechnung-invoice-pdf]
 revision = "1"
 description = "Render a validated XRechnung invoice to PDF."

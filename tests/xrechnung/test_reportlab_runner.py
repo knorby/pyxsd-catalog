@@ -185,7 +185,7 @@ def test_runner_probe_reports_readiness_without_converting(monkeypatch):
 def test_runner_modules_import_without_renderers():
     script = (
         "import sys\n"
-        f"import {RUNNER_MODULE}, pyxsd_catalog.runners.weasyprint\n"
+        f"import {RUNNER_MODULE}, pyxsd_catalog.xhtml.runners.weasyprint\n"
         "print('weasyprint' in sys.modules, 'reportlab' in sys.modules)\n"
     )
     result = subprocess.run(

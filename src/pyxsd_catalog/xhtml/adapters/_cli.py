@@ -1,4 +1,4 @@
-"""Confined raw WeasyPrint CLI transport for the catalog WeasyPrint adapter.
+"""Confined raw WeasyPrint CLI transport for the shared XHTML PDF edge.
 
 This module resolves the ``weasyprint`` executable and its confinement
 profile from trusted provider configuration, stages one XHTML package in a

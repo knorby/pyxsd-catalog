@@ -1,13 +1,13 @@
-"""Provider and in-process/CLI transform translation for WeasyPrint.
+"""Provider and in-process, confined CLI, and runner transports for WeasyPrint.
 
 WeasyPrint itself is an optional dependency of the ``pyxsd-catalog[weasyprint]``
 extra and is imported lazily, only when the provider is probed or a transform
 is prepared; importing this module never imports the renderer. Every transport
 (in-process, confined CLI, and prepared runner) starts from one
 ``inspect_xhtml_package`` snapshot of the input document. Policy-mediated
-resource fetching lives in :mod:`pyxsd_catalog.adapters.weasyprint.fetch` and
-the prepared-runner transport lives in
-:mod:`pyxsd_catalog.adapters.weasyprint.runner`.
+resource fetching lives in :mod:`pyxsd_catalog.xhtml.adapters.fetch`, the
+prepared-runner transport in :mod:`pyxsd_catalog.xhtml.adapters.runner`, and
+the confined CLI transport in :mod:`pyxsd_catalog.xhtml.adapters._cli`.
 """
 
 from __future__ import annotations
@@ -31,14 +31,14 @@ from pyxsd.pipeline.errors import (
 from pyxsd.pipeline.values import FormatRef
 from pyxsd.providers import ProviderProbe
 from pyxsd.resource_policy import policy_compilation
-from pyxsd_catalog.adapters import _cli as _cli_transport
-from pyxsd_catalog.adapters._pdf import PDF_MAGIC, strip_generator_marker
-from pyxsd_catalog.adapters.weasyprint.fetch import (
+from pyxsd_catalog.xhtml.adapters import _cli as _cli_transport
+from pyxsd_catalog.xhtml.adapters._pdf import PDF_MAGIC, strip_generator_marker
+from pyxsd_catalog.xhtml.adapters.fetch import (
     PolicyUrlFetcher,
     _check_budget,
     _inspect_package,
 )
-from pyxsd_catalog.adapters.weasyprint.runner import (
+from pyxsd_catalog.xhtml.adapters.runner import (
     _ADAPTER_ID,
     _CAPABILITY,
     _DOCS,
@@ -291,11 +291,10 @@ class WeasyPrintCliTransform:
 class WeasyPrintProvider:
     """Probe an installed WeasyPrint and prepare a policy-mediated PDF transform.
 
-    The transform renders inspected ``format/xhtml-package`` documents: the
+    The transform renders inspected ``format/xhtml-package@1`` documents: the
     primary bytes, the package resource bag, and the logical base URI all
-    come from the input document itself, whichever package revision
-    composed it. The execution context contributes only the resource policy
-    and run budgets.
+    come from the input document itself, whichever edge composed it. The
+    execution context contributes only the resource policy and run budgets.
     """
 
     def __init__(self) -> None:

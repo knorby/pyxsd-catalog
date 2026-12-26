@@ -1,6 +1,6 @@
 """Prepared-interpreter runner rendering an XHTML package to PDF.
 
-Executed as ``python -m pyxsd_catalog.runners.weasyprint`` with one
+Executed as ``python -m pyxsd_catalog.xhtml.runners.weasyprint`` with one
 protocol-v1 request on stdin and one reply on stdout. The request names the
 primary member and the logical base and carries the verified primary bytes
 with their digest and every bag member; the runner rebuilds that one logical
@@ -27,14 +27,18 @@ from pyxsd.pipeline.errors import ResourceUriError
 from pyxsd.pipeline.resources import PipelineResource, ResourceBag
 from pyxsd.pipeline.values import SourceRef
 from pyxsd.resource_policy import policy_compilation
-from pyxsd_catalog.adapters._pdf import PDF_MAGIC, strip_generator_marker
-from pyxsd_catalog.adapters.weasyprint import PolicyUrlFetcher, _load_renderer, _StopRendering
-from pyxsd_catalog.adapters.weasyprint.adapter import _RendererErrorGuard
 from pyxsd_catalog.runners._protocol import (
     ProtocolError,
     error_reply,
     read_request,
     write_reply,
+)
+from pyxsd_catalog.xhtml.adapters._pdf import PDF_MAGIC, strip_generator_marker
+from pyxsd_catalog.xhtml.adapters.weasyprint import (
+    PolicyUrlFetcher,
+    _load_renderer,
+    _RendererErrorGuard,
+    _StopRendering,
 )
 
 __all__ = ["CAPABILITY", "main", "probe", "render"]
