@@ -156,7 +156,7 @@ def _snapshot(catalog: Catalog) -> tuple[list[str], list[str]]:
 # is not bundled or redistributed in packs without separate clearance. Formulas
 # whose lock closure names it (via SVG profile or data requirement) still lock the
 # resource pin for verified fetch, but never receive a release content bundle.
-_NON_BUNDLE_RESOURCE_IDS = frozenset({"catalog:pyxsd.official/resource/svg-tiny-1.2@2008-12-22"})
+_NON_BUNDLE_RESOURCE_IDS = frozenset({"catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22"})
 
 
 def _selected_bundles(catalog: Catalog) -> list[_SelectedBundle]:

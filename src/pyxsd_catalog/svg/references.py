@@ -13,6 +13,7 @@ from typing import Any
 
 from pyxsd import lexical_attribute
 from pyxsd.locations import IssueLocation, PathStep
+from pyxsd.nodes import expanded_name, index_by_id
 
 SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 XLINK_NAMESPACE = "http://www.w3.org/1999/xlink"
@@ -133,36 +134,33 @@ def analyze_use_references(document: Any) -> ReferenceAnalysis:
     if root is None:
         return ReferenceAnalysis((), ())
 
-    id_order: list[str] = []
-    id_paths: dict[str, list[tuple[PathStep, ...]]] = {}
+    indexed_ids = index_by_id(root)
+    id_for_node = {id(node): value for value, nodes in indexed_ids.items() for node in nodes}
+    id_order = list(indexed_ids)
+    id_paths: dict[str, list[tuple[PathStep, ...]]] = {value: [] for value in indexed_ids}
     uses: list[tuple[tuple[PathStep, ...], tuple[str, ...], str | None, int]] = []
 
-    # LexicalElement documents ``_name_`` as its expanded Clark name store and
-    # exposes no public live expanded-name property (recorded source_location is
-    # stale after renames); tracked as a core accessor follow-up.
     counter = 0
     stack: list[tuple[Any, tuple[PathStep, ...], tuple[str, ...]]] = [
-        (root, (PathStep(root._name_, 1),), ())
+        (root, (PathStep(expanded_name(root), 1),), ())
     ]
     while stack:
         node, path, enclosing = stack.pop()
         counter += 1
-        node_id = lexical_attribute(node, "id")
+        node_id = id_for_node.get(id(node))
         ids_here = enclosing
-        if node_id:
-            if node_id not in id_paths:
-                id_order.append(node_id)
-                id_paths[node_id] = []
+        if node_id is not None:
             id_paths[node_id].append(path)
             ids_here = (*enclosing, node_id)
-        if node._name_ == _USE_TAG:
+        node_name = expanded_name(node)
+        if node_name == _USE_TAG:
             uses.append((path, ids_here, lexical_attribute(node, XLINK_HREF), counter))
         children = node.children
         if children:
             counts: dict[str, int] = {}
             next_items = []
             for child in children:
-                cname = child._name_
+                cname = expanded_name(child)
                 cindex = counts.get(cname, 0) + 1
                 counts[cname] = cindex
                 next_items.append((child, (*path, PathStep(cname, cindex)), ids_here))

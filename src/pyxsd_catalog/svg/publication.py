@@ -26,11 +26,12 @@ import math
 import re
 from io import BytesIO
 from typing import TYPE_CHECKING, Literal
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
 from pyxsd import ExtensionValidationIncompleteError
 from pyxsd.catalog import CatalogResourcePolicy
+from pyxsd.nodes import expanded_name
 from pyxsd.pipeline import (
     AdapterExecutionError,
     PlanDefinitionError,
@@ -62,12 +63,7 @@ _SVG_NS = "http://www.w3.org/2000/svg"
 _XLINK_NS = "http://www.w3.org/1999/xlink"
 _XML_NS = "http://www.w3.org/XML/1998/namespace"
 
-_ARCHIVE_ID = "catalog:pyxsd.official/resource/svg-tiny-1.2@2008-12-22"
-_ARCHIVE_URL = "https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/REC-SVGTiny12-20081222.zip"
-_ENTRY = "REC-SVGTiny12-20081222/relaxng/Tiny-1.2.rng"
 _DRIVER_SHA256 = "e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7"
-_MEMBER_IDENTITY = f"{urljoin(_ARCHIVE_URL, _ENTRY)}#{_ARCHIVE_ID}"
-_MEMBER_PREFIX = urljoin(_ARCHIVE_URL, ".")
 
 # Documented resource bounds for the positive static subset.
 _MAX_VIEWPORT = 16_384.0
@@ -213,32 +209,6 @@ class _SchemaStream(BytesIO):
         self.name = name
 
 
-class _ArchiveMemberPolicy(CatalogResourcePolicy):
-    """Delegate catalog reads while anchoring base-less archive member URLs.
-
-    Core's RELAX NG loader resolves some archive-relative includes to absolute
-    member URLs and calls ``read(url, base=None)``. The pinned SVG archive URL
-    space belongs to one catalog archive record; supplying that member's base
-    identity binds the lookup to the same verified archive bytes offline.
-    """
-
-    __slots__ = ()
-
-    def __init__(self, policy: CatalogResourcePolicy) -> None:
-        super().__init__(
-            policy.catalog,
-            policy.policy,
-            store=policy.store,
-            fetch_mode=policy.fetch_mode,
-            location_resolver=policy.location_resolver,
-        )
-
-    def read(self, source: str, *, base: str | None, purpose: object):
-        if base is None and source.startswith(_MEMBER_PREFIX):
-            return super().read(source, base=_MEMBER_IDENTITY, purpose=purpose)
-        return super().read(source, base=base, purpose=purpose)
-
-
 def svg_rng_factory(
     *,
     resource: ResourceData,
@@ -260,7 +230,7 @@ def svg_rng_factory(
 
     :param resource: Verified schema resource bytes supplied by the pipeline.
     :param options: Action schema options; must be empty.
-    :param resource_policy: Pipeline ``CatalogResourcePolicy`` (or offline wrapper).
+    :param resource_policy: Pipeline ``CatalogResourcePolicy``.
     :param document: Pipeline document retained by the ``SchemaFactory`` protocol;
         unused because compilation depends only on verified schema bytes.
     :param extensions: Optional resolved ``Extensions`` registry from T13 selection.
@@ -276,12 +246,11 @@ def svg_rng_factory(
         raise PlanDefinitionError("svg_rng: unsupported schema options")
     if hashlib.sha256(resource.content).hexdigest() != _DRIVER_SHA256:
         raise PlanDefinitionError("svg_rng: resource is not the pinned SVG Tiny 1.2 driver")
-    policy = _ArchiveMemberPolicy(resource_policy)
     with _SchemaStream(resource.content, resource.source_id) as stream:
         schema = RelaxNGSchema.compile(
             stream,
             syntax="xml",
-            resource_policy=policy,
+            resource_policy=resource_policy,
             extensions=extensions,
             extension_policy=extension_policy,
         )
@@ -330,7 +299,7 @@ def _check_paint(value: str, id_index: dict[str, list[RelaxNGElement]]) -> None:
     candidates = id_index.get(fragment, ())
     if len(candidates) != 1:
         raise ValueError(f"paint server fragment is unresolved or ambiguous: #{fragment}")
-    _, target_local = _split_clark(candidates[0]._name_)
+    _, target_local = _split_clark(expanded_name(candidates[0]))
     if target_local not in _PAINT_SERVER_TAGS:
         raise ValueError(f"paint server fragment does not target a gradient: #{fragment}")
 
@@ -406,7 +375,7 @@ def _check_tree(root: RelaxNGElement) -> None:
         elements.append(node)
         if len(elements) > _MAX_ELEMENTS:
             raise ValueError("drawing exceeds the static element count limit")
-        namespace, local = _split_clark(node._name_)
+        namespace, local = _split_clark(expanded_name(node))
         if namespace != _SVG_NS:
             raise ValueError(f"only SVG namespace elements are supported, got {namespace!r}")
         if local not in _ALLOWED_ELEMENTS:
@@ -420,7 +389,7 @@ def _check_tree(root: RelaxNGElement) -> None:
 
     use_targets: dict[int, RelaxNGElement] = {}
     for node in elements:
-        _, local = _split_clark(node._name_)
+        _, local = _split_clark(expanded_name(node))
         for attr_name, value in node.attributes.items():
             attr_ns, attr_local = _split_clark(attr_name)
             if attr_ns == _XLINK_NS:

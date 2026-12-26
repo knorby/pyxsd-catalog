@@ -17,7 +17,6 @@ from pyxsd_catalog.svg.geometry import (
     rectangle_contains_point,
     rectangle_local_bounds,
 )
-from pyxsd_catalog.svg.schemas import compile_schema, fetch_schema
 
 __all__ = [
     "CircleMixin",
@@ -26,11 +25,9 @@ __all__ = [
     "circle_area",
     "circle_contains_point",
     "circle_local_bounds",
-    "compile_schema",
     "ellipse_area",
     "ellipse_contains_point",
     "ellipse_local_bounds",
-    "fetch_schema",
     "rectangle_area",
     "rectangle_contains_point",
     "rectangle_local_bounds",

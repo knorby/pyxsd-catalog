@@ -15,12 +15,17 @@ from pathlib import Path
 import pytest
 
 from pyxsd import HttpClientTransport, Schema, lexical_attribute
+from pyxsd.catalog import Catalog, ExtensionGrant
 from pyxsd.relaxng import compile as compile_relaxng
 from pyxsd.schemaless import parse_xml
 from pyxsd_catalog import svg
 from pyxsd_catalog.svg import geometry
 
 SVG_NS = "http://www.w3.org/2000/svg"
+NAMESPACE = "pyxsd-catalog"
+SCHEMA_ID = f"catalog:{NAMESPACE}/schema/svg-tiny-1.2@1"
+COLLECTION_KEY = f"{NAMESPACE}:svg@1"
+ENTRY_VALUE = "pyxsd_catalog.svg.extensions:svg_extensions"
 XSD_NS = "urn:example:svg-shapes"
 TEST_XSD = f"""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="{XSD_NS}" targetNamespace="{XSD_NS}" elementFormDefault="qualified">
   <xs:complexType name="RectType">
@@ -59,10 +64,24 @@ TEST_XSD = f"""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns=
 """
 
 
+def _trusted_catalog() -> Catalog:
+    base = Catalog.discover()
+    grant = ExtensionGrant(base, COLLECTION_KEY, entry_point_value=ENTRY_VALUE)
+    return Catalog.discover(extension_grants=(grant,))
+
+
+def _source(cache: Path):
+    return _trusted_catalog().schema_source(SCHEMA_ID, cache_root=cache)
+
+
+def _compile(cache: Path):
+    return _source(cache).compile(extensions="declared")
+
+
 @pytest.fixture(scope="session")
 def svg_cache() -> Path:
     cache = Path(tempfile.gettempdir()) / "pyxsd-catalog-svg-test-cache"
-    svg.fetch_schema(cache_root=cache)
+    _source(cache).fetch()
     return cache
 
 
@@ -84,7 +103,7 @@ def _parse_shapes(schema: object, body: str, *, typed: bool = True):
 
 
 def test_geometry_from_actual_grammar(svg_cache: Path):
-    schema = svg.compile_schema(cache_root=svg_cache)
+    schema = _compile(svg_cache)
     schema.require_valid()
     assert schema.projection.routes[schema.projection.roots[0]].route_id
 
@@ -395,7 +414,7 @@ def test_geometry_from_actual_grammar(svg_cache: Path):
 
 
 def test_nested_groups_repeated_rectangles_and_circle_ellipse(svg_cache: Path):
-    schema = svg.compile_schema(cache_root=svg_cache)
+    schema = _compile(svg_cache)
     xml = f"""<svg xmlns="{SVG_NS}" width="120" height="80">
       <g id="outer">
         <g id="inner">
@@ -475,7 +494,7 @@ def test_geometry_on_lexical_xml_and_test_only_xsd(svg_cache: Path):
     assert xellipse.area() == math.pi * 8 and xellipse.local_bounds() == (1.0, 4.0, 8.0, 4.0)
 
     # Cross-binding equality: lexical, XSD, and RNG answers all agree.
-    rng_schema = svg.compile_schema(cache_root=svg_cache)
+    rng_schema = _compile(svg_cache)
     rdoc = _parse_shapes(rng_schema, '<rect x="2" y="3" width="12" height="5"/>')
     rrect = rdoc.root.children[0]
     assert (rrect.area(), xrect.area(), srect.area(), svg.rectangle_area(lrect)) == (

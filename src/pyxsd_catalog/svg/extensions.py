@@ -11,7 +11,7 @@ from pyxsd_catalog.svg.geometry import (
 from pyxsd_catalog.svg.references import SVG_NAMESPACE
 from pyxsd_catalog.svg.validation import circular_use
 
-COLLECTION_NAME = "pyxsd.official:svg"
+COLLECTION_NAME = "pyxsd-catalog:svg"
 COLLECTION_REVISION = "1"
 COLLECTION_KEY = f"{COLLECTION_NAME}@{COLLECTION_REVISION}"
 
@@ -22,7 +22,7 @@ def svg_extensions() -> Extensions:
     """Return a fresh :class:`~pyxsd.Extensions` builder for SVG Tiny 1.2.
 
     Every call returns a new builder carrying collection provenance
-    ``pyxsd.official:svg@1``. It registers ``RectangleMixin``, ``CircleMixin``
+    ``pyxsd-catalog:svg@1``. It registers ``RectangleMixin``, ``CircleMixin``
     and ``EllipseMixin`` by expanded element name with ``fallback="view"`` so
     stable RELAX NG routes bind direct methods and generic occurrences without a
     unique route offer occurrence-view methods. It also registers the lexical

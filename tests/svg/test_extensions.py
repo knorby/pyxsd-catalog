@@ -18,8 +18,10 @@ from pyxsd_catalog import svg
 from pyxsd_catalog.svg import geometry
 
 SVG_NS = "http://www.w3.org/2000/svg"
-SCHEMA_REF = "catalog:pyxsd.official/schema/svg-tiny-1.2@1"
-COLLECTION_KEY = "pyxsd.official:svg@1"
+NAMESPACE = "pyxsd-catalog"
+SCHEMA_REF = f"catalog:{NAMESPACE}/schema/svg-tiny-1.2@1"
+COLLECTION_KEY = f"{NAMESPACE}:svg@1"
+COLLECTION_NAME = f"{NAMESPACE}:svg"
 ENTRY_VALUE = "pyxsd_catalog.svg.extensions:svg_extensions"
 RECT_PATH = f"/{{{SVG_NS}}}svg[1]/{{{SVG_NS}}}g[1]/{{{SVG_NS}}}rect[1]"
 
@@ -50,10 +52,34 @@ AMBIGUOUS_GRAMMAR = """<grammar xmlns="http://relaxng.org/ns/structure/1.0" ns="
 """
 
 
+def _trusted_catalog() -> Catalog:
+    base = Catalog.discover()
+    grant = ExtensionGrant(base, COLLECTION_KEY, entry_point_value=ENTRY_VALUE)
+    return Catalog.discover(extension_grants=(grant,))
+
+
+def _source(cache: Path):
+    return _trusted_catalog().schema_source(SCHEMA_REF, cache_root=cache)
+
+
+def _compile(
+    cache: Path,
+    *,
+    extensions: object = "declared",
+    extension_policy: object = None,
+    fresh: bool = False,
+):
+    return _source(cache).compile(
+        extensions=extensions,
+        extension_policy=extension_policy,
+        fresh=fresh,
+    )
+
+
 @pytest.fixture(scope="session")
 def svg_cache() -> Path:
     cache = Path(tempfile.gettempdir()) / "pyxsd-catalog-svg-test-cache"
-    svg.fetch_schema(cache_root=cache)
+    _source(cache).fetch()
     return cache
 
 
@@ -82,7 +108,7 @@ def test_svg_extensions_returns_fresh_layout_neutral_builder():
     assert type(first) is Extensions
     assert first is not second
     snapshot = first.snapshot("rng")
-    assert all(origin == ("pyxsd.official:svg", "1") for origin in snapshot._origins)
+    assert all(origin == (COLLECTION_NAME, "1") for origin in snapshot._origins)
     fallback_args = {
         entry.selector.arguments
         for entry in snapshot.registrations
@@ -131,7 +157,7 @@ def test_svg_extensions_returns_fresh_layout_neutral_builder():
 
 
 def test_family_defaults_off_and_policy_matrix(svg_cache: Path):
-    default_schema = svg.compile_schema(cache_root=svg_cache)
+    default_schema = _compile(svg_cache)
     doc = _sample_doc(default_schema)
     rect = doc.root.g[0].rect[0]
     assert rect.area() == 60.0
@@ -140,7 +166,13 @@ def test_family_defaults_off_and_policy_matrix(svg_cache: Path):
     assert doc.validation.policy.extension_validation == "report"
     assert doc.validation.base_valid is True
 
-    off_schema = svg.compile_schema(cache_root=svg_cache, extension_policy="off")
+    grammar_only = _source(svg_cache).compile()
+    assert grammar_only is not default_schema
+    grammar_doc = _sample_doc(grammar_only)
+    assert not hasattr(grammar_doc.root.g[0].rect[0], "area")
+    assert grammar_doc.validation.status == "disabled"
+
+    off_schema = _compile(svg_cache, extension_policy="off")
     assert off_schema is not default_schema
     off_doc = _sample_doc(off_schema)
     assert not hasattr(off_doc.root.g[0].rect[0], "area")
@@ -150,7 +182,7 @@ def test_family_defaults_off_and_policy_matrix(svg_cache: Path):
 
     # Policy-level operations=off keeps explicit Python methods callable, but no external calls.
     ops_off_policy = ExtensionPolicy(operations="off", extension_validation="report")
-    ops_off_schema = svg.compile_schema(cache_root=svg_cache, extension_policy=ops_off_policy)
+    ops_off_schema = _compile(svg_cache, extension_policy=ops_off_policy)
     ops_doc = _sample_doc(ops_off_schema)
     assert ops_doc.root.g[0].rect[0].area() == 60.0
     assert describe_operations(ops_doc).operations == ()
@@ -164,8 +196,8 @@ def test_family_defaults_off_and_policy_matrix(svg_cache: Path):
         )
 
     # extension_validation=off keeps methods and disables rule execution.
-    rules_off_schema = svg.compile_schema(
-        cache_root=svg_cache,
+    rules_off_schema = _compile(
+        svg_cache,
         extension_policy=ExtensionPolicy(operations="auto", extension_validation="off"),
     )
     cycle_doc = rules_off_schema.parse(
@@ -181,45 +213,47 @@ def test_family_defaults_off_and_policy_matrix(svg_cache: Path):
     assert cycle_doc.validation.matched_count == 0
 
     with pytest.raises(TypeError):
-        svg.compile_schema(cache_root=svg_cache, extension_policy="bogus")
+        _source(svg_cache).compile(extension_policy="bogus")
     with pytest.raises(TypeError):
-        svg.compile_schema(cache_root=svg_cache, extension_policy=123)
+        _source(svg_cache).compile(extension_policy=123)
     with pytest.raises(TypeError):
-        svg.compile_schema(cache_root=svg_cache, extensions=object())
+        _source(svg_cache).compile(extensions=object())
 
 
 def test_cache_partition_fresh_and_private_builder_bypass(svg_cache: Path, tmp_path: Path):
-    base = svg.compile_schema(cache_root=svg_cache)
-    assert svg.compile_schema(cache_root=svg_cache) is base
-    off1 = svg.compile_schema(cache_root=svg_cache, extension_policy="off")
-    off2 = svg.compile_schema(cache_root=svg_cache, extension_policy="off")
+    base = _compile(svg_cache)
+    assert _compile(svg_cache) is base
+    off1 = _compile(svg_cache, extension_policy="off")
+    off2 = _compile(svg_cache, extension_policy="off")
     assert off1 is off2 and off1 is not base
 
     enforce_policy = ExtensionPolicy(extension_validation="enforce")
-    enf1 = svg.compile_schema(cache_root=svg_cache, extension_policy=enforce_policy)
-    enf2 = svg.compile_schema(cache_root=svg_cache, extension_policy=enforce_policy)
+    enf1 = _compile(svg_cache, extension_policy=enforce_policy)
+    enf2 = _compile(svg_cache, extension_policy=enforce_policy)
     assert enf1 is enf2 and enf1 is not base and enf1 is not off1
+    assert _compile(svg_cache) is base
 
-    fresh1 = svg.compile_schema(cache_root=svg_cache, fresh=True)
-    fresh2 = svg.compile_schema(cache_root=svg_cache, fresh=True)
+    fresh1 = _compile(svg_cache, fresh=True)
+    fresh2 = _compile(svg_cache, fresh=True)
     assert fresh1 is not fresh2 and fresh1 is not base
     assert _sample_doc(fresh1).root.g[0].rect[0].area() == 60.0
     assert _sample_doc(fresh2).root.g[0].rect[0].area() == 60.0
+    assert _compile(svg_cache) is fresh2
 
     # Distinct cache roots partition the process cache too.
     other_root = tmp_path / "other-cache"
     shutil.copytree(svg_cache, other_root)
-    other_schema = svg.compile_schema(cache_root=other_root)
+    other_schema = _compile(other_root)
     assert other_schema is not base
-    assert svg.compile_schema(cache_root=other_root) is other_schema
+    assert _compile(other_root) is other_schema
 
     # Private builders always bypass the shared process cache.
     private_builder = svg.svg_extensions()
-    p1 = svg.compile_schema(cache_root=svg_cache, extensions=private_builder)
-    p2 = svg.compile_schema(cache_root=svg_cache, extensions=private_builder)
-    assert p1 is not p2 and p1 is not base
+    p1 = _compile(svg_cache, extensions=private_builder)
+    p2 = _compile(svg_cache, extensions=private_builder)
+    assert p1 is not p2 and p1 is not fresh2
     assert _sample_doc(p1).root.g[0].rect[0].area() == 60.0
-    assert svg.compile_schema(cache_root=svg_cache) is base
+    assert _compile(svg_cache) is fresh2
 
 
 class _PrivateRect(geometry.RectangleMixin):
@@ -244,27 +278,21 @@ class _PlainOverride(geometry.RectangleMixin):
 def test_private_override_and_undecorated_hiding(svg_cache: Path):
     private = svg.svg_extensions()
     private.for_element(f"{{{SVG_NS}}}rect", fallback="view", mixin=_PrivateRect)
-    private_schema = svg.compile_schema(cache_root=svg_cache, extensions=private)
+    private_schema = _compile(svg_cache, extensions=private)
     pdoc = _sample_doc(private_schema)
     assert pdoc.root.g[0].rect[0].area() == 120.0
     assert pdoc.root.g[0].circle[0].area() != 120.0
-    default_doc = _sample_doc(svg.compile_schema(cache_root=svg_cache))
+    default_doc = _sample_doc(_compile(svg_cache))
     assert default_doc.root.g[0].rect[0].area() == 60.0
 
     hiding = svg.svg_extensions()
     hiding.for_element(f"{{{SVG_NS}}}rect", mixin=_PlainOverride)
-    hide_schema = svg.compile_schema(cache_root=svg_cache, extensions=hiding)
+    hide_schema = _compile(svg_cache, extensions=hiding)
     hdoc = _sample_doc(hide_schema)
     hrect = hdoc.root.g[0].rect[0]
     assert hrect.area() == 999.0
     ops = describe_operations(hdoc, selection=RECT_PATH).operations
     assert {spec.name for spec in ops} == {"local_bounds", "contains_point"}
-
-
-def _trusted_catalog() -> Catalog:
-    base = Catalog.discover()
-    grant = ExtensionGrant(base, COLLECTION_KEY, entry_point_value=ENTRY_VALUE)
-    return Catalog.discover(extension_grants=(grant,))
 
 
 def test_generic_catalog_defaults_off_ungranted_and_private_override(svg_cache: Path):
@@ -277,15 +305,13 @@ def test_generic_catalog_defaults_off_ungranted_and_private_override(svg_cache: 
     )
 
     builder = catalog.extensions_for(SCHEMA_REF)
-    doc = _sample_doc(svg.compile_schema(cache_root=svg_cache, extensions=builder))
+    doc = _sample_doc(_compile(svg_cache, extensions=builder))
     assert doc.root.g[0].rect[0].area() == 60.0
     assert doc.validation.policy.extension_validation == "report"
 
     # Catalog "off" preset selects no family mixins or rules.
     off_builder = catalog.extensions_for(SCHEMA_REF, extension_policy="off")
-    off_doc = _sample_doc(
-        svg.compile_schema(cache_root=svg_cache, extensions=off_builder, extension_policy="off")
-    )
+    off_doc = _sample_doc(_compile(svg_cache, extensions=off_builder, extension_policy="off"))
     assert not hasattr(off_doc.root.g[0].rect[0], "area")
     assert off_doc.validation.status == "disabled"
 
@@ -299,7 +325,7 @@ def test_generic_catalog_defaults_off_ungranted_and_private_override(svg_cache: 
     assert ungranted.extension_index.defaults_for(target_id) == (COLLECTION_KEY,)
     # Default report selection with ungranted defaults leaves family methods unbound.
     claims_builder = ungranted.extensions_for(SCHEMA_REF)
-    blocked_doc = _sample_doc(svg.compile_schema(cache_root=svg_cache, extensions=claims_builder))
+    blocked_doc = _sample_doc(_compile(svg_cache, extensions=claims_builder))
     assert not hasattr(blocked_doc.root.g[0].rect[0], "area")
     with pytest.raises(CatalogDefinitionError):
         ungranted.extensions_for(
@@ -310,9 +336,9 @@ def test_generic_catalog_defaults_off_ungranted_and_private_override(svg_cache: 
     private = Extensions()
     private.for_element(f"{{{SVG_NS}}}rect", fallback="view", mixin=_PrivateRect)
     combined = catalog.extensions_for(SCHEMA_REF, extensions=private)
-    combined_doc = _sample_doc(svg.compile_schema(cache_root=svg_cache, extensions=combined))
+    combined_doc = _sample_doc(_compile(svg_cache, extensions=combined))
     assert combined_doc.root.g[0].rect[0].area() == 120.0
-    assert _sample_doc(svg.compile_schema(cache_root=svg_cache)).root.g[0].rect[0].area() == 60.0
+    assert _sample_doc(_compile(svg_cache)).root.g[0].rect[0].area() == 60.0
     builder_a = catalog.extensions_for(SCHEMA_REF)
     builder_b = catalog.extensions_for(SCHEMA_REF)
     assert builder_a is not builder_b

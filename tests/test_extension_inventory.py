@@ -21,10 +21,10 @@ from pyxsd import Extensions
 from pyxsd.catalog import Catalog, ExtensionGrant, ManifestReader
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST_PATH = ROOT / "src" / "pyxsd_catalog" / "manifests" / "svg.toml"
+MANIFEST_PATH = ROOT / "src" / "pyxsd_catalog" / "svg" / "manifests" / "operations.toml"
 SCRIPT_PATH = ROOT / "scripts" / "generate_extension_inventory.py"
-SCHEMA_REF = "catalog:pyxsd.official/schema/svg-tiny-1.2@1"
-COLLECTION_KEY = "pyxsd.official:svg@1"
+SCHEMA_REF = "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1"
+COLLECTION_KEY = "pyxsd-catalog:svg@1"
 ENTRY_NAME = "svg"
 ENTRY_VALUE = "pyxsd_catalog.svg.extensions:svg_extensions"
 BEGIN = "# BEGIN GENERATED SVG EXTENSION INVENTORY"
@@ -65,7 +65,9 @@ def test_svg_manifest_extension_binding_matches_builder():
     assert tomllib.loads(svg_pkg.svg_extensions().describe().to_manifest()) == col["inventory"]
     assert bindings["defaults"] == [{"target": "schema/svg-tiny-1.2@1", "keys": [COLLECTION_KEY]}]
 
-    manifest = ManifestReader.read(MANIFEST_PATH.read_bytes(), source_id="svg.toml")
+    manifest = ManifestReader.read(
+        MANIFEST_PATH.read_bytes(), source_id="svg/manifests/operations.toml"
+    )
     assert manifest.extension_bindings is not None
     (draft,) = manifest.extension_bindings.collections
     assert (draft.name, draft.revision, draft.binding) == ("svg", "1", "rng")
@@ -124,7 +126,7 @@ def test_script_updates_only_delimited_section_and_check_is_read_only(tmp_path: 
 
     # Custom outside text stays byte-for-byte untouched and does not count as drift.
     custom_prefix = outside_prefix.replace(
-        'manifest_revision = "2026-12-22"', 'manifest_revision = "custom-keep-1"', 1
+        'manifest_revision = "2026-12-25"', 'manifest_revision = "custom-keep-1"', 1
     )
     clean_custom = custom_prefix + original[begin_pos : end_pos + len(END)] + outside_suffix
     custom_path = tmp_path / "copy.toml"
@@ -221,7 +223,7 @@ socket.getaddrinfo = deny
 socket.socket.connect = deny
 
 catalog = Catalog.discover()
-ref = "catalog:pyxsd.official/schema/svg-tiny-1.2@1"
+ref = "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1"
 methods = catalog.methods_for(ref)
 off_methods = catalog.methods_for(ref, extension_policy="off")
 claims_only = catalog.methods_for(ref, extension_policy="off")
@@ -229,7 +231,7 @@ assert methods.operations and not off_methods.operations and not off_methods.rul
 
 # Factory module is genuinely on disk and loadable later, yet metadata never loaded it.
 base = Catalog.discover()
-grant = ExtensionGrant(base, "pyxsd.official:svg@1", entry_point_value="pyxsd_catalog.svg.extensions:svg_extensions")
+grant = ExtensionGrant(base, "pyxsd-catalog:svg@1", entry_point_value="pyxsd_catalog.svg.extensions:svg_extensions")
 granted = Catalog.discover(extension_grants=(grant,))
 selection = granted.extension_selection(ref)
 assert selection.collections and selection.claims[0].effective

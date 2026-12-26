@@ -17,12 +17,15 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/citygml/manifests/schema.toml",
     "pyxsd_catalog/musicxml/manifests/schema.toml",
     "pyxsd_catalog/opendrive/manifests/schema.toml",
+    "pyxsd_catalog/svg/manifests/schema.toml",
+    "pyxsd_catalog/svg/manifests/operations.toml",
 )
 MIGRATED_SCHEMAS = (
     "bpmn",
     "citygml",
     "musicxml",
     "opendrive",
+    "svg",
 )
 
 
@@ -59,6 +62,7 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
             for name in names
             if name.startswith("pyxsd_catalog/manifests/") and name.endswith(".toml")
         }
+        assert "pyxsd_catalog/_schemas.py" not in names
         for name in ("pyxsd_catalog/catalog.py", *MIGRATED_MANIFESTS):
             assert archive.read(name) == (source_root / name).read_bytes()
 
@@ -85,6 +89,7 @@ def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(dis
             assert f"src/pyxsd_catalog/{family}/schemas.py" not in files
             assert f"src/pyxsd_catalog/manifests/{family}.toml" not in files
         assert "src/pyxsd_catalog/manifests/ubl.toml" in files
+        assert "src/pyxsd_catalog/_schemas.py" not in files
         for name in (
             "src/pyxsd_catalog/catalog.py",
             *(f"src/{manifest}" for manifest in MIGRATED_MANIFESTS),

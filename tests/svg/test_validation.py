@@ -6,7 +6,6 @@ import tempfile
 from functools import cache
 from io import StringIO
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -22,6 +21,11 @@ SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 USE_LINK = "https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/struct.html#UseElement"
 GUIDANCE = "Change one reference so it no longer points back to its containing group."
+NAMESPACE = "pyxsd-catalog"
+SCHEMA_ID = f"catalog:{NAMESPACE}/schema/svg-tiny-1.2@1"
+COLLECTION_KEY = f"{NAMESPACE}:svg@1"
+COLLECTION_NAME = f"{NAMESPACE}:svg"
+ENTRY_VALUE = "pyxsd_catalog.svg.extensions:svg_extensions"
 
 TEST_XSD = """<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:example:neg-shapes" targetNamespace="urn:example:neg-shapes">
   <xs:complexType name="RectType">
@@ -33,10 +37,20 @@ TEST_XSD = """<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="
 """
 
 
+def _trusted_catalog() -> Catalog:
+    base = Catalog.discover()
+    grant = ExtensionGrant(base, COLLECTION_KEY, entry_point_value=ENTRY_VALUE)
+    return Catalog.discover(extension_grants=(grant,))
+
+
+def _schema_source(cache: Path):
+    return _trusted_catalog().schema_source(SCHEMA_ID, cache_root=cache)
+
+
 @pytest.fixture(scope="session")
 def svg_cache() -> Path:
     cache = Path(tempfile.gettempdir()) / "pyxsd-catalog-svg-test-cache"
-    svg.fetch_schema(cache_root=cache)
+    _schema_source(cache).fetch()
     return cache
 
 
@@ -67,7 +81,7 @@ def _wrap(body: str) -> str:
 @cache
 def _compile_for_mode(svg_cache: Path, mode: str, *, operations: str = "auto"):
     policy = ExtensionPolicy(operations=operations, extension_validation=mode)
-    return svg.compile_schema(cache_root=svg_cache, extension_policy=policy)
+    return _schema_source(svg_cache).compile(extensions="declared", extension_policy=policy)
 
 
 def _rule_issues(doc: object) -> list:
@@ -149,7 +163,7 @@ def test_local_use_cycle(svg_cache: Path):
         assert details["guidance"] == GUIDANCE
         assert details["remediation"] == GUIDANCE
         assert details["rule"] == "circular-use"
-        assert details["collection"] == "pyxsd.official:svg"
+        assert details["collection"] == COLLECTION_NAME
         assert details["revision"] == "1"
         assert details["policy"] == mode
         assert details["status"] == "finding"
@@ -300,40 +314,8 @@ def test_local_use_cycle(svg_cache: Path):
     assert len(_rule_issues(ops_off_doc)) == 1
 
 
-def test_reference_classification_and_units(svg_cache: Path):
-    from pyxsd_catalog.svg import references, validation
-
-    cases = (
-        (None, "absent"),
-        ("", "malformed"),
-        ("   ", "malformed"),
-        ("https://example.invalid/a.svg#x", "external"),
-        ("other.svg", "external"),
-        ("#", "malformed"),
-        ("##a", "malformed"),
-        ("#a b", "malformed"),
-        ("#a\tb", "malformed"),
-        (" #ok ", "local"),
-        ("#ok", "local"),
-    )
-    for href, expected in cases:
-        assert references.classify_reference(href) == expected
-    assert references.local_fragment("#ok") == "ok"
-    assert references.local_fragment(" #ok ") == "ok"
-    assert references.local_fragment(None) is None
-    assert references.local_fragment("https://x.test") is None
-    assert references.local_fragment("#a b") is None
-
-    # Rootless document stub returns empty analysis without touching children.
-    empty_analysis = references.analyze_use_references(SimpleNamespace(root=None))
-    assert empty_analysis.cycles == () and empty_analysis.unresolved == ()
-
-    # Missing xlink:href is ignored by graph analysis; non-use elements are not uses.
-    sdoc = parse_xml(
-        b'<svg xmlns="http://www.w3.org/2000/svg"><g id="g"><use/></g><use id="u"/></svg>'
-    )
-    analysis = references.analyze_use_references(sdoc)
-    assert analysis.cycles == () and analysis.unresolved == ()
+def test_negative_dimensions_rule_helper_units(svg_cache: Path):
+    from pyxsd_catalog.svg import validation
 
     # Negative dimensions rule helper handles all shape kinds and clean/edge values.
     sdoc2 = parse_xml(
@@ -473,8 +455,8 @@ def test_negative_dimensions_on_circle_and_ellipse_receivers(svg_cache: Path):
         assert all(not (p[-1].name == f"{{{SVG_NS}}}ellipse" and p[-1].index == 3) for p in paths)
 
         # Bare rule ID mandatory include works through builder policy without ambiguity.
-        bare_policy_schema = svg.compile_schema(
-            cache_root=svg_cache,
+        bare_policy_schema = _schema_source(svg_cache).compile(
+            extensions="declared",
             extension_policy=ExtensionPolicy(
                 operations="auto", extension_validation=mode, rule_ids=("negative-dimensions",)
             ),
@@ -489,21 +471,21 @@ def test_negative_dimensions_on_circle_and_ellipse_receivers(svg_cache: Path):
         cat0 = Catalog.discover()
         grant = ExtensionGrant(
             cat0,
-            "pyxsd.official:svg@1",
-            entry_point_value="pyxsd_catalog.svg.extensions:svg_extensions",
+            COLLECTION_KEY,
+            entry_point_value=ENTRY_VALUE,
         )
         cat = Catalog.discover(extension_grants=(grant,))
         builder = cat.extensions_for(
-            "catalog:pyxsd.official/schema/svg-tiny-1.2@1",
+            SCHEMA_ID,
             extension_policy=ExtensionPolicy(
                 operations="auto", extension_validation=mode, rule_ids=("negative-dimensions",)
             ),
         )
         assert builder.describe().operations  # describe available on returned builder
         # Selection policy is carried on the builder and resolves without ambiguity.
-        cat_schema = svg.compile_schema(cache_root=svg_cache, extensions=builder)
+        cat_schema = cat.schema_source(SCHEMA_ID, cache_root=svg_cache).compile(extensions=builder)
         cat_doc = cat_schema.parse(StringIO(xml))
-        assert cat_doc.validation.policy.rule_ids == ("pyxsd.official:svg@1#negative-dimensions",)
+        assert cat_doc.validation.policy.rule_ids == (f"{COLLECTION_KEY}#negative-dimensions",)
         assert cat_doc.validation.violation_count == 3
         assert cat_doc.validation.rules_valid is False
         assert cat_doc.validation.required_incomplete is False

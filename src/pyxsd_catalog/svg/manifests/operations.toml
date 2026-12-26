@@ -1,34 +1,7 @@
-catalog_version = 2
-namespace = "pyxsd.official"
-manifest_revision = "2026-12-22"
-
-[resources."svg-tiny-1.2"]
-revision = "2008-12-22"
-description = "Dated W3C SVG Tiny 1.2 Recommendation archive carrying the complete RELAX NG grammar closure that Tiny-1.2.rng includes by relative href."
-url = "https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/REC-SVGTiny12-20081222.zip"
-sha256 = "658fc2ba70f56bc342276f229473944f2b0780e8cf0af41564b685261c22ae52"
-byte_size = 6331910
-archive_entry = "REC-SVGTiny12-20081222/relaxng/Tiny-1.2.rng"
-entry_sha256 = "e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7"
-media_type = "application/zip"
-license = "W3C document use rules (Copyright (c) 2008 W3C, MIT, ERCIM, Keio); W3C copyright-software notice in style/W3C-WD.css; CC BY-SA 3.0 self-declaration in examples/metadata-license.svg"
-role = "SVG Tiny 1.2 grammar archive and RELAX NG closure"
-
-[schemas."svg-tiny-1.2"]
-revision = "1"
-language = "rng"
-resource = "resource/svg-tiny-1.2@2008-12-22"
-namespaces = ["http://www.w3.org/2000/svg"]
-suggested_for = ["format/svg@1"]
-
-[formats.svg]
-revision = "1"
-representation = "xdm-document"
-media_type = "image/svg+xml"
-extensions = ["svg"]
-root_namespaces = ["http://www.w3.org/2000/svg"]
-root_local_names = ["svg"]
-suggested_schemas = ["schema/svg-tiny-1.2@1"]
+catalog_version = 1
+manifest_id = "svg/operations"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-25"
 
 [[extensions."pyxsd.bindings.v1".collections]]
 name = "svg"
@@ -44,10 +17,10 @@ entry_point = "svg"
 members = [{declaration = "pyxsd_catalog.svg.geometry.RectangleMixin.area", kind = "method", name = "area", registration = 0}, {declaration = "pyxsd_catalog.svg.geometry.RectangleMixin.contains_point", kind = "method", name = "contains_point", registration = 0}, {declaration = "pyxsd_catalog.svg.geometry.RectangleMixin.local_bounds", kind = "method", name = "local_bounds", registration = 0}, {declaration = "pyxsd_catalog.svg.geometry.CircleMixin.area", kind = "method", name = "area", registration = 1}, {declaration = "pyxsd_catalog.svg.geometry.CircleMixin.contains_point", kind = "method", name = "contains_point", registration = 1}, {declaration = "pyxsd_catalog.svg.geometry.CircleMixin.local_bounds", kind = "method", name = "local_bounds", registration = 1}, {declaration = "pyxsd_catalog.svg.geometry.EllipseMixin.area", kind = "method", name = "area", registration = 2}, {declaration = "pyxsd_catalog.svg.geometry.EllipseMixin.contains_point", kind = "method", name = "contains_point", registration = 2}, {declaration = "pyxsd_catalog.svg.geometry.EllipseMixin.local_bounds", kind = "method", name = "local_bounds", registration = 2}]
 operations = [{declaration = "pyxsd_catalog.svg.geometry.RectangleMixin.area", documentation = "Return the enclosed local area of this rectangle.", examples = ["area()"], name = "area", registration = 0, result = {kind = "float"}}, {declaration = "pyxsd_catalog.svg.geometry.RectangleMixin.contains_point", documentation = "Return whether local point ``(x, y)`` lies in this closed rectangle.\n\n:param x: Local x coordinate in user units.\n:param y: Local y coordinate in user units.", examples = ["contains_point(x=14, y=8)"], name = "contains_point", parameters = [{contract = {kind = "float"}, name = "x"}, {contract = {kind = "float"}, name = "y"}], registration = 0, result = {kind = "bool"}}, {declaration = "pyxsd_catalog.svg.geometry.RectangleMixin.local_bounds", documentation = "Return local ``(x, y, width, height)`` bounds of this rectangle.", examples = ["local_bounds()"], name = "local_bounds", registration = 0, result = {items = [{kind = "float"}, {kind = "float"}, {kind = "float"}, {kind = "float"}], kind = "tuple"}}, {declaration = "pyxsd_catalog.svg.geometry.CircleMixin.area", documentation = "Return the enclosed local area of this circle.", examples = ["area()"], name = "area", registration = 1, result = {kind = "float"}}, {declaration = "pyxsd_catalog.svg.geometry.CircleMixin.contains_point", documentation = "Return whether local point ``(x, y)`` lies in this closed circle.\n\n:param x: Local x coordinate in user units.\n:param y: Local y coordinate in user units.", examples = ["contains_point(x=50, y=40)"], name = "contains_point", parameters = [{contract = {kind = "float"}, name = "x"}, {contract = {kind = "float"}, name = "y"}], registration = 1, result = {kind = "bool"}}, {declaration = "pyxsd_catalog.svg.geometry.CircleMixin.local_bounds", documentation = "Return local ``(cx - r, cy - r, 2r, 2r)`` bounds of this circle.", examples = ["local_bounds()"], name = "local_bounds", registration = 1, result = {items = [{kind = "float"}, {kind = "float"}, {kind = "float"}, {kind = "float"}], kind = "tuple"}}, {declaration = "pyxsd_catalog.svg.geometry.EllipseMixin.area", documentation = "Return the enclosed local area of this ellipse.", examples = ["area()"], name = "area", registration = 2, result = {kind = "float"}}, {declaration = "pyxsd_catalog.svg.geometry.EllipseMixin.contains_point", documentation = "Return whether local point ``(x, y)`` lies in this closed ellipse.\n\n:param x: Local x coordinate in user units.\n:param y: Local y coordinate in user units.", examples = ["contains_point(x=70, y=40)"], name = "contains_point", parameters = [{contract = {kind = "float"}, name = "x"}, {contract = {kind = "float"}, name = "y"}], registration = 2, result = {kind = "bool"}}, {declaration = "pyxsd_catalog.svg.geometry.EllipseMixin.local_bounds", documentation = "Return local ``(cx - rx, cy - ry, 2rx, 2ry)`` bounds of this ellipse.", examples = ["local_bounds()"], name = "local_bounds", registration = 2, result = {items = [{kind = "float"}, {kind = "float"}, {kind = "float"}, {kind = "float"}], kind = "tuple"}}]
 prerequisites = ["lexical", "typed"]
-rules = [{collection = "pyxsd.official:svg", local_id = "negative-dimensions", requires = "lexical", revision = "1", selector = {arguments = ["{http://www.w3.org/2000/svg}rect", "view"], kind = "for_element"}}, {collection = "pyxsd.official:svg", local_id = "negative-dimensions", requires = "lexical", revision = "1", selector = {arguments = ["{http://www.w3.org/2000/svg}circle", "view"], kind = "for_element"}}, {collection = "pyxsd.official:svg", local_id = "negative-dimensions", requires = "lexical", revision = "1", selector = {arguments = ["{http://www.w3.org/2000/svg}ellipse", "view"], kind = "for_element"}}, {collection = "pyxsd.official:svg", local_id = "circular-use", revision = "1"}]
+rules = [{collection = "pyxsd-catalog:svg", local_id = "negative-dimensions", requires = "lexical", revision = "1", selector = {arguments = ["{http://www.w3.org/2000/svg}rect", "view"], kind = "for_element"}}, {collection = "pyxsd-catalog:svg", local_id = "negative-dimensions", requires = "lexical", revision = "1", selector = {arguments = ["{http://www.w3.org/2000/svg}circle", "view"], kind = "for_element"}}, {collection = "pyxsd-catalog:svg", local_id = "negative-dimensions", requires = "lexical", revision = "1", selector = {arguments = ["{http://www.w3.org/2000/svg}ellipse", "view"], kind = "for_element"}}, {collection = "pyxsd-catalog:svg", local_id = "circular-use", revision = "1"}]
 selectors = [{arguments = ["{http://www.w3.org/2000/svg}rect", "view"], kind = "for_element"}, {arguments = ["{http://www.w3.org/2000/svg}circle", "view"], kind = "for_element"}, {arguments = ["{http://www.w3.org/2000/svg}ellipse", "view"], kind = "for_element"}]
 # END GENERATED SVG EXTENSION INVENTORY
 
 [[extensions."pyxsd.bindings.v1".defaults]]
 target = "schema/svg-tiny-1.2@1"
-keys = ["pyxsd.official:svg@1"]
+keys = ["pyxsd-catalog:svg@1"]

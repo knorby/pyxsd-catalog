@@ -12,6 +12,7 @@ import re
 from typing import Any
 
 from pyxsd import XmlView, lexical_attribute, validation_rule
+from pyxsd.nodes import expanded_name
 from pyxsd.validation import IssueSeverity, ValidationIssue
 from pyxsd_catalog.svg.references import analyze_use_references
 
@@ -64,7 +65,7 @@ def negative_dimensions_rule(receiver: Any) -> list[ValidationIssue]:
     """
     is_view = isinstance(receiver, XmlView)
     node = receiver.node if is_view else receiver
-    expanded = receiver.name if is_view else node._name_
+    expanded = receiver.name if is_view else expanded_name(node)
     local = expanded.rsplit("}", 1)[-1]
     observed: dict[str, str] = {}
     for attribute in _SHAPE_DIMENSION_ATTRS.get(local, ()):

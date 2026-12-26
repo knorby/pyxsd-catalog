@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "svg.toml"
+DEFAULT_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "svg" / "manifests" / "operations.toml"
 UBL_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "ubl-extensions.toml"
 PANDOC_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "pandoc-extensions.toml"
 BEGIN_MARKER = "# BEGIN GENERATED SVG EXTENSION INVENTORY"
