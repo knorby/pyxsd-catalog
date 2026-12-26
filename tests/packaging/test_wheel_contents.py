@@ -1,4 +1,4 @@
-"""Installed artifact contents for the recursive catalog source and BPMN move."""
+"""Installed artifact contents for the recursive catalog source and family migrations."""
 
 from __future__ import annotations
 
@@ -12,6 +12,18 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST_INFO = "pyxsd_catalog-0.1.0.dist-info"
+MIGRATED_MANIFESTS = (
+    "pyxsd_catalog/bpmn/manifests/schema.toml",
+    "pyxsd_catalog/citygml/manifests/schema.toml",
+    "pyxsd_catalog/musicxml/manifests/schema.toml",
+    "pyxsd_catalog/opendrive/manifests/schema.toml",
+)
+MIGRATED_SCHEMAS = (
+    "bpmn",
+    "citygml",
+    "musicxml",
+    "opendrive",
+)
 
 
 @pytest.fixture(scope="module")
@@ -31,24 +43,23 @@ def distributions(tmp_path_factory):
     return wheel, sdist
 
 
-def test_wheel_contains_generic_catalog_source_and_bpmn_family_manifest(distributions):
+def test_wheel_contains_generic_source_and_migrated_family_manifests(distributions):
     wheel, _ = distributions
     source_root = ROOT / "src"
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         assert "pyxsd_catalog/catalog.py" in names
-        assert "pyxsd_catalog/bpmn/manifests/schema.toml" in names
-        assert "pyxsd_catalog/bpmn/schemas.py" not in names
-        assert "pyxsd_catalog/manifests/bpmn.toml" not in names
+        for manifest in MIGRATED_MANIFESTS:
+            assert manifest in names
+        for family in MIGRATED_SCHEMAS:
+            assert f"pyxsd_catalog/{family}/schemas.py" not in names
+            assert f"pyxsd_catalog/manifests/{family}.toml" not in names
         assert not {
             name
             for name in names
             if name.startswith("pyxsd_catalog/manifests/") and name.endswith(".toml")
         }
-        for name in (
-            "pyxsd_catalog/catalog.py",
-            "pyxsd_catalog/bpmn/manifests/schema.toml",
-        ):
+        for name in ("pyxsd_catalog/catalog.py", *MIGRATED_MANIFESTS):
             assert archive.read(name) == (source_root / name).read_bytes()
 
         points = configparser.ConfigParser()
@@ -58,7 +69,7 @@ def test_wheel_contains_generic_catalog_source_and_bpmn_family_manifest(distribu
         assert "official" not in catalog_points
 
 
-def test_sdist_contains_new_bpmn_manifest_and_preserves_unmigrated_families(distributions):
+def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(distributions):
     _, sdist = distributions
     prefix = "pyxsd_catalog-0.1.0/"
     with tarfile.open(sdist, "r:gz") as archive:
@@ -68,13 +79,15 @@ def test_sdist_contains_new_bpmn_manifest_and_preserves_unmigrated_families(dist
             if member.isfile()
         }
         assert "src/pyxsd_catalog/catalog.py" in files
-        assert "src/pyxsd_catalog/bpmn/manifests/schema.toml" in files
-        assert "src/pyxsd_catalog/bpmn/schemas.py" not in files
-        assert "src/pyxsd_catalog/manifests/bpmn.toml" not in files
-        assert "src/pyxsd_catalog/manifests/citygml.toml" in files
+        for manifest in MIGRATED_MANIFESTS:
+            assert f"src/{manifest}" in files
+        for family in MIGRATED_SCHEMAS:
+            assert f"src/pyxsd_catalog/{family}/schemas.py" not in files
+            assert f"src/pyxsd_catalog/manifests/{family}.toml" not in files
+        assert "src/pyxsd_catalog/manifests/ubl.toml" in files
         for name in (
             "src/pyxsd_catalog/catalog.py",
-            "src/pyxsd_catalog/bpmn/manifests/schema.toml",
+            *(f"src/{manifest}" for manifest in MIGRATED_MANIFESTS),
         ):
             member = files[name]
             assert archive.extractfile(member).read() == (ROOT / name).read_bytes()

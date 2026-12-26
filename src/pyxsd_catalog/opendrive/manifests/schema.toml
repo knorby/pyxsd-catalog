@@ -1,6 +1,7 @@
-catalog_version = 2
-namespace = "pyxsd.official"
-manifest_revision = "2026-12-13"
+catalog_version = 1
+manifest_id = "opendrive/schema"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-25"
 
 [resources."opendrive-1.4h-xsd"]
 revision = "8baf0a5ccd8d7867427d66c874d713af1d8e3491"
@@ -133,18 +134,35 @@ revision = "1"
 language = "xsd"
 resource = "resource/opendrive-1.4h-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491"
 suggested_for = ["format/opendrive@1"]
+closure = ["resource/opendrive-1.4h-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491"]
+binding = { preset = "lax" }
+acquisition = { origins = ["https://raw.githubusercontent.com"], max_response_bytes = 83886080 }
 
 [schemas."opendrive-1.5"]
 revision = "1"
 language = "xsd"
 resource = "resource/opendrive-1.5m-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491"
 suggested_for = ["format/opendrive@1"]
+closure = ["resource/opendrive-1.5m-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491"]
+binding = { preset = "lax" }
+acquisition = { origins = ["https://raw.githubusercontent.com"], max_response_bytes = 83886080 }
 
 [schemas."opendrive-1.7"]
 revision = "1"
 language = "xsd"
 resource = "resource/opendrive-1.7-core-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491"
 suggested_for = ["format/opendrive@1"]
+closure = [
+  "resource/opendrive-1.7-core-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491",
+  "resource/opendrive-1.7-junction-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491",
+  "resource/opendrive-1.7-lane-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491",
+  "resource/opendrive-1.7-object-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491",
+  "resource/opendrive-1.7-railroad-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491",
+  "resource/opendrive-1.7-road-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491",
+  "resource/opendrive-1.7-signal-xsd@8baf0a5ccd8d7867427d66c874d713af1d8e3491",
+]
+binding = { preset = "lax" }
+acquisition = { origins = ["https://raw.githubusercontent.com"], max_response_bytes = 83886080 }
 
 [formats.opendrive]
 revision = "1"

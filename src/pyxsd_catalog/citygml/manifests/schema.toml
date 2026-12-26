@@ -1,6 +1,7 @@
-catalog_version = 2
-namespace = "pyxsd.official"
-manifest_revision = "2026-12-13"
+catalog_version = 1
+manifest_id = "citygml/schema"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-25"
 
 [resources."citygml-2.0-citygmlbase-xsd"]
 revision = "2012-03-09"
@@ -606,9 +607,9 @@ role = "Official CityGML 2.0 XSD modules, the xAL schema, and the OGC example ci
 [resources."citygml-oasis-catalog"]
 revision = "1"
 description = "OASIS catalog mapping CityGML, GML, W3C XML/XLink, and OASIS xAL schema URLs to the pinned resources."
-url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/98afd6ee12ccef42e876458d0ec609eacf8bcae5/components/citygml/catalog.xml"
-sha256 = "61429ece6d881b9cad87a01c419ff847b39a45fc9ab2d7bc99b97c720ba7091d"
-byte_size = 12984
+url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/51c3133298d1e69acbd6ee38e390e087caa6c64e/components/citygml/catalog.xml"
+sha256 = "208099e84be26880b17346c607828045c93e6b0cd90127b1e9c253a9c7b7d700"
+byte_size = 12904
 media_type = "application/xml"
 license = "Apache-2.0"
 role = "OASIS XML catalog"
@@ -619,6 +620,66 @@ language = "xsd"
 resource = "resource/citygml-2.0-building-xsd@2012-03-09"
 namespaces = ["http://www.opengis.net/citygml/2.0", "http://www.opengis.net/citygml/building/2.0"]
 suggested_for = ["format/citygml@1"]
+closure = [
+  "resource/citygml-2.0-building-xsd@2012-03-09",
+  "resource/citygml-2.0-citygmlbase-xsd@2012-03-09",
+  "resource/citygml-2.0-appearance-xsd@2012-03-09",
+  "resource/citygml-2.0-bridge-xsd@2012-03-09",
+  "resource/citygml-2.0-cityfurniture-xsd@2012-03-09",
+  "resource/citygml-2.0-cityobjectgroup-xsd@2012-03-09",
+  "resource/citygml-2.0-noise-ade-xsd@2012-03-09",
+  "resource/citygml-2.0-robotics-stdop-xsd@2012-03-09",
+  "resource/citygml-2.0-robotics-unr-xsd@2012-03-09",
+  "resource/citygml-2.0-generics-xsd@2012-03-09",
+  "resource/citygml-2.0-landuse-xsd@2012-03-09",
+  "resource/citygml-2.0-profile-base-xsd@2012-03-09",
+  "resource/citygml-2.0-relief-xsd@2012-03-09",
+  "resource/citygml-2.0-texturedsurface-xsd@2012-03-09",
+  "resource/citygml-2.0-transportation-xsd@2012-03-09",
+  "resource/citygml-2.0-tunnel-xsd@2012-03-09",
+  "resource/citygml-2.0-vegetation-xsd@2012-03-09",
+  "resource/citygml-2.0-waterbody-xsd@2012-03-09",
+  "resource/citygml-2.0-xal-xsd@2012-03-09",
+  "resource/citygml-w3c-xlink-xsd@2026-11-03",
+  "resource/citygml-w3c-xml-2001-xsd@2026-11-03",
+  "resource/citygml-w3c-xml-2009-01-xsd@2026-11-03",
+  "resource/citygml-oasis-xal-xsd@2026-11-03",
+  "resource/citygml-gml-basictypes-xsd@2026-11-03",
+  "resource/citygml-gml-coordinateoperations-xsd@2026-11-03",
+  "resource/citygml-gml-coordinatereferencesystems-xsd@2026-11-03",
+  "resource/citygml-gml-coordinatesystems-xsd@2026-11-03",
+  "resource/citygml-gml-coverage-xsd@2026-11-03",
+  "resource/citygml-gml-dataquality-xsd@2026-11-03",
+  "resource/citygml-gml-datums-xsd@2026-11-03",
+  "resource/citygml-gml-defaultstyle-xsd@2026-11-03",
+  "resource/citygml-gml-dictionary-xsd@2026-11-03",
+  "resource/citygml-gml-direction-xsd@2026-11-03",
+  "resource/citygml-gml-dynamicfeature-xsd@2026-11-03",
+  "resource/citygml-gml-feature-xsd@2026-11-03",
+  "resource/citygml-gml-geometryaggregates-xsd@2026-11-03",
+  "resource/citygml-gml-geometrybasic0d1d-xsd@2026-11-03",
+  "resource/citygml-gml-geometrybasic2d-xsd@2026-11-03",
+  "resource/citygml-gml-geometrycomplexes-xsd@2026-11-03",
+  "resource/citygml-gml-geometryprimitives-xsd@2026-11-03",
+  "resource/citygml-gml-gml-xsd@2026-11-03",
+  "resource/citygml-gml-gmlbase-xsd@2026-11-03",
+  "resource/citygml-gml-grids-xsd@2026-11-03",
+  "resource/citygml-gml-measures-xsd@2026-11-03",
+  "resource/citygml-gml-observation-xsd@2026-11-03",
+  "resource/citygml-gml-referencesystems-xsd@2026-11-03",
+  "resource/citygml-gml-temporal-xsd@2026-11-03",
+  "resource/citygml-gml-temporalreferencesystems-xsd@2026-11-03",
+  "resource/citygml-gml-temporaltopology-xsd@2026-11-03",
+  "resource/citygml-gml-topology-xsd@2026-11-03",
+  "resource/citygml-gml-units-xsd@2026-11-03",
+  "resource/citygml-gml-valueobjects-xsd@2026-11-03",
+  "resource/citygml-gml-smil20-language-xsd@2026-11-03",
+  "resource/citygml-gml-smil20-xsd@2026-11-03",
+  "resource/citygml-oasis-catalog@1",
+]
+binding = { preset = "namespaced" }
+acquisition = { origins = ["https://schemas.opengis.net", "https://www.w3.org", "https://docs.oasis-open.org", "https://raw.githubusercontent.com"], max_response_bytes = 83886080 }
+resolver = { kind = "oasis-xml-catalog", resource = "resource/citygml-oasis-catalog@1" }
 
 [formats.citygml]
 revision = "1"
