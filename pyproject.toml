@@ -34,7 +34,7 @@ Repository = "https://github.com/knorby/pyxsd-catalog"
 Issues = "https://github.com/knorby/pyxsd-catalog/issues"
 
 [project.entry-points."pyxsd.catalog"]
-official = "pyxsd_catalog.manifests"
+pyxsd-catalog = "pyxsd_catalog.catalog:source"
 
 [project.entry-points."pyxsd.providers"]
 html5lib = "pyxsd_catalog.adapters.html5lib:provider"
@@ -52,6 +52,9 @@ ubl = "pyxsd_catalog.ubl.extensions:ubl_extensions"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyxsd_catalog"]
+# Legacy flat manifests remain in the source tree during staged family
+# migration but are not discoverable package records; only manifests/**/*.toml ships.
+exclude = ["/src/pyxsd_catalog/manifests/*.toml"]
 
 [tool.hatch.build.targets.sdist]
 include = [

@@ -1,6 +1,7 @@
-catalog_version = 2
-namespace = "pyxsd.official"
-manifest_revision = "2026-12-13"
+catalog_version = 1
+manifest_id = "bpmn/schema"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-25"
 
 [resources."bpmn-2.0-bpmn20-xsd"]
 revision = "ee4826e5e76c2348a1510ef46a2f4ccd3b080e48"
@@ -89,6 +90,15 @@ language = "xsd"
 resource = "resource/bpmn-2.0-bpmn20-xsd@ee4826e5e76c2348a1510ef46a2f4ccd3b080e48"
 namespaces = ["http://www.omg.org/spec/BPMN/20100524/MODEL"]
 suggested_for = ["format/bpmn@1"]
+closure = [
+  "resource/bpmn-2.0-bpmn20-xsd@ee4826e5e76c2348a1510ef46a2f4ccd3b080e48",
+  "resource/bpmn-2.0-bpmndi-xsd@ee4826e5e76c2348a1510ef46a2f4ccd3b080e48",
+  "resource/bpmn-2.0-dc-xsd@ee4826e5e76c2348a1510ef46a2f4ccd3b080e48",
+  "resource/bpmn-2.0-di-xsd@ee4826e5e76c2348a1510ef46a2f4ccd3b080e48",
+  "resource/bpmn-2.0-semantic-xsd@ee4826e5e76c2348a1510ef46a2f4ccd3b080e48",
+]
+binding = { preset = "namespaced" }
+acquisition = { origins = ["https://raw.githubusercontent.com"], max_response_bytes = 83886080 }
 
 [formats.bpmn]
 revision = "1"
