@@ -7,7 +7,7 @@ place. With ``--check``, performs no writes and exits nonzero when the
 generated section has drifted. ``--family`` defaults to ``svg`` for backward
 compatibility; pass ``--family ubl`` for the UBL collection in
 ``ubl/manifests/operations.toml`` or ``--family pandoc`` for the Pandoc XML
-AST collection in ``pandoc-extensions.toml``.
+AST collection in ``pandoc/manifests/operations.toml``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "svg" / "manifests" / "operations.toml"
 UBL_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "ubl" / "manifests" / "operations.toml"
-PANDOC_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "manifests" / "pandoc-extensions.toml"
+PANDOC_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "pandoc" / "manifests" / "operations.toml"
 BEGIN_MARKER = "# BEGIN GENERATED SVG EXTENSION INVENTORY"
 END_MARKER = "# END GENERATED SVG EXTENSION INVENTORY"
 UBL_BEGIN_MARKER = "# BEGIN GENERATED UBL EXTENSION INVENTORY"

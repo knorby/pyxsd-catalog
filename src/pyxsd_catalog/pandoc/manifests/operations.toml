@@ -1,12 +1,7 @@
-catalog_version = 2
-namespace = "pyxsd.official"
-manifest_revision = "2026-12-24"
-
-[schemas.pandoc-xml]
-revision = "1"
-language = "rnc"
-resource = "resource/pandoc-xml-validation-rnc@2"
-suggested_for = ["format/pandoc-ast@2"]
+catalog_version = 1
+manifest_id = "pandoc/operations"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-26"
 
 [[extensions."pyxsd.bindings.v1".collections]]
 name = "pandoc"
@@ -26,4 +21,4 @@ selectors = [{arguments = ["Pandoc", {type = "null"}], kind = "for_element"}]
 
 [[extensions."pyxsd.bindings.v1".defaults]]
 target = "schema/pandoc-xml@1"
-keys = ["pyxsd.official:pandoc@1"]
+keys = ["pyxsd-catalog:pandoc@1"]

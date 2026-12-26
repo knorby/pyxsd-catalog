@@ -50,8 +50,8 @@ from pyxsd.xdm import XdmAtomic, XdmDocument, as_xdm
 from pyxsd.xslt import XsltSerializationError
 from pyxsd.xslt.runtime.builder import build_result_tree
 
-PROVIDER_ID = "catalog:pyxsd.official/provider/pandoc@adapter-1"
-AST_ID = "catalog:pyxsd.official/format/pandoc-ast@1"
+PROVIDER_ID = "catalog:pyxsd-catalog/provider/pandoc@1"
+AST_ID = "catalog:pyxsd-catalog/format/pandoc-json@1"
 CAPABILITY = "transform.pandoc"
 MARKDOWN = FormatRef("text/markdown", representation="xdm-sequence")
 AST_FORMAT = FormatRef(
@@ -67,7 +67,7 @@ IMPORT = {"from": "markdown", "to": "json"}
 EXPORT = {"from": "json", "to": "html"}
 XML_AST_FORMAT = FormatRef(
     "application/vnd.pandoc.ast+xml",
-    catalog_id="catalog:pyxsd.official/format/pandoc-ast@2",
+    catalog_id="catalog:pyxsd-catalog/format/pandoc-ast@1",
     representation="xdm-document",
 )
 XML_SCHEMA_ID = PANDOC_COMPONENT_ID
@@ -80,7 +80,7 @@ XML_WRITERS = {"stdout": b"docx\njson\nxml\n".hex()}
 
 @pytest.fixture
 def pandoc_module():
-    return importlib.import_module("pyxsd_catalog.adapters.pandoc")
+    return importlib.import_module("pyxsd_catalog.pandoc.adapters")
 
 
 def probe_context(paths=None, *, timeout=10.0, environment=None):
@@ -91,7 +91,7 @@ def probe_context(paths=None, *, timeout=10.0, environment=None):
 
 def transform_record(settings, *, exporting=False):
     return TransformRecord(
-        "pyxsd.official",
+        "pyxsd-catalog",
         "convert",
         "1",
         input="format/pandoc-ast@1" if exporting else "format/markdown@1",
@@ -119,9 +119,8 @@ def convert(adapter, document):
     return adapter.transform(TransformInput(document, {}, {}), AdapterContext("convert"))
 
 
-def test_registry_caches_probe_and_reports_only_observed_capability(
-    pandoc_module, fake_pandoc, catalog
-):
+def test_registry_caches_probe_and_reports_only_observed_capability(pandoc_module, fake_pandoc):
+    catalog = Catalog.discover()
     record = catalog.get(PROVIDER_ID)
     registry = ProviderRegistry(
         catalog=catalog,
@@ -175,7 +174,7 @@ def test_probe_does_not_start_without_time_budget(pandoc_module, fake_pandoc):
 def test_probe_refuses_platform_without_bounded_process_support(
     pandoc_module, fake_pandoc, monkeypatch
 ):
-    adapter = importlib.import_module("pyxsd_catalog.adapters.pandoc.adapter")
+    adapter = importlib.import_module("pyxsd_catalog.pandoc.adapters.adapter")
     monkeypatch.setattr(adapter, "os", SimpleNamespace(name="nt"))
     provider = pandoc_module.provider()
     assert not provider.supports_transport("cli", None)
@@ -750,15 +749,18 @@ def test_xml_requires_verified_schema_and_canonical_import_target(pandoc_module,
     ("writer", "target"),
     [
         ("docx", None),
-        ("docx", XHTML),
-        ("docx", FormatRef("application/epub+zip", representation="binary")),
-        ("epub", DOCX),
+        ("docx", AST_FORMAT),
+        ("docx", XML_AST_FORMAT),
+        (
+            "docx",
+            FormatRef("application/vnd.pyxsd.xhtml-package", representation="resource-package"),
+        ),
     ],
 )
-def test_xml_export_requires_an_explicit_binary_docx_target(
+def test_xml_export_requires_an_explicit_text_or_document_target(
     pandoc_module, fake_pandoc, xml_resources, writer, target
 ):
-    with pytest.raises(AdapterExecutionError, match="binary DOCX target"):
+    with pytest.raises(AdapterExecutionError, match="explicit binary, text, or document target"):
         build(
             pandoc_module,
             {**XML_EXPORT, "to": writer},
@@ -769,15 +771,190 @@ def test_xml_export_requires_an_explicit_binary_docx_target(
     assert fake_pandoc.calls() == []
 
 
-@pytest.mark.parametrize(
-    ("reader", "writer", "target"),
-    [("json", "xml", XML_AST_FORMAT), ("xml", "json", AST_FORMAT)],
-)
-def test_rejects_mixed_json_and_xml_ast_endpoints(
-    pandoc_module, fake_pandoc, reader, writer, target
+def test_xml_export_accepts_xml_document_targets(pandoc_module, fake_pandoc, xml_resources):
+    target = FormatRef("application/docbook+xml", representation="xdm-document")
+    fake_pandoc.respond(
+        **{
+            "--list-input-formats": XML_READERS,
+            "--list-output-formats": {"stdout": b"docbook\ndocx\njson\nxml\n".hex()},
+            "conversion": {"stdout": b"<article><para>Hello</para></article>".hex()},
+        }
+    )
+    adapter = build(
+        pandoc_module,
+        {**XML_EXPORT, "to": "docbook"},
+        target,
+        exporting=True,
+        resources=xml_resources,
+    )
+    converted = convert(adapter, xml_document())
+    assert converted.format == target
+    assert converted.tree.root_element.name == "article"
+
+
+def test_explicit_json_to_xml_ast_conversion(pandoc_module, fake_pandoc, xml_resources):
+    respond_xml(fake_pandoc, XML_AST)
+    settings = {"from": "json", "to": "xml", "schema": XML_IMPORT["schema"]}
+    adapter = build(pandoc_module, settings, XML_AST_FORMAT, resources=xml_resources)
+    assert isinstance(adapter, pandoc_module.PandocJsonToXmlAdapter)
+    source = ast_document()
+    converted = convert(adapter, source)
+    assert converted.format == replace(XML_AST_FORMAT, version="1.23")
+    assert converted.tree.root_element.name == "Pandoc"
+    assert converted.provenance.parents == (source.provenance,)
+    assert converted.provenance.details == {
+        "pandoc-version": "3.14",
+        "pandoc-api-version": "1,23",
+        "schema": XML_SCHEMA_ID,
+        "schema-sha256": PANDOC_GRAMMAR_SHA256,
+    }
+    assert fake_pandoc.calls()[-1][0] == [
+        "--sandbox",
+        "--from=json",
+        "--to=xml",
+        "-o",
+        "-",
+        "--standalone",
+    ]
+
+
+def test_explicit_json_to_xml_default_target_and_validation_errors(
+    pandoc_module, fake_pandoc, xml_resources
 ):
-    with pytest.raises(AdapterExecutionError, match="cannot combine 'xml' and 'json'"):
-        build(pandoc_module, {"from": reader, "to": writer}, target, exporting=reader == "json")
+    settings = {"from": "json", "to": "xml", "schema": XML_IMPORT["schema"]}
+    adapter = build(pandoc_module, settings, None, resources=xml_resources)
+    respond_xml(fake_pandoc, XML_AST)
+    converted = convert(adapter, ast_document())
+    assert converted.format == replace(XML_AST_FORMAT, version="1.23")
+
+    with pytest.raises(AdapterExecutionError, match="requires a Pandoc JSON AST input format"):
+        convert(adapter, document(as_xdm("hello"), MARKDOWN))
+    with pytest.raises(AdapterExecutionError, match="Pandoc AST"):
+        convert(adapter, ast_document(payload=b"{}"))
+    with pytest.raises(AdapterExecutionError, match="encodable as JSON"):
+        convert(adapter, document((XdmDocument.parse(b"<a/>"),), AST_FORMAT))
+
+    respond_xml(fake_pandoc, b"<Pandoc>")
+    with pytest.raises(AdapterExecutionError, match="not usable XML"):
+        convert(adapter, ast_document())
+    respond_xml(fake_pandoc, XML_AST)
+    with pytest.raises(AdapterExecutionError, match=r"1\.23.*2\.0"):
+        convert(
+            adapter, document(from_json(AST_BYTES).to_xdm(), replace(AST_FORMAT, version="2.0"))
+        )
+
+
+def test_explicit_xml_to_json_ast_conversion(pandoc_module, fake_pandoc, xml_resources):
+    fake_pandoc.respond(
+        **{
+            "--list-input-formats": XML_READERS,
+            "--list-output-formats": XML_WRITERS,
+            "conversion": {"stdout": AST_BYTES.hex()},
+        }
+    )
+    settings = {"from": "xml", "to": "json", "schema": XML_EXPORT["schema"]}
+    adapter = build(pandoc_module, settings, AST_FORMAT, exporting=True, resources=xml_resources)
+    assert isinstance(adapter, pandoc_module.PandocXmlToJsonAdapter)
+    source = xml_document()
+    converted = convert(adapter, source)
+    assert converted.format == replace(AST_FORMAT, version="1.23")
+    assert xdm_to_native(converted.xdm) == AST
+    assert converted.provenance.parents == (source.provenance,)
+    assert converted.provenance.details["schema"] == XML_SCHEMA_ID
+    assert converted.provenance.details["pandoc-api-version"] == "1,23"
+    assert fake_pandoc.calls()[-1][0] == ["--sandbox", "--from=xml", "--to=json", "-o", "-"]
+
+
+def test_explicit_xml_to_json_default_target_and_validation_errors(
+    pandoc_module, fake_pandoc, xml_resources
+):
+    adapter = build(
+        pandoc_module, {**XML_EXPORT, "to": "json"}, None, exporting=True, resources=xml_resources
+    )
+    fake_pandoc.respond(
+        **{
+            "--list-input-formats": XML_READERS,
+            "--list-output-formats": XML_WRITERS,
+            "conversion": {"stdout": AST_BYTES.hex()},
+        }
+    )
+    converted = convert(adapter, xml_document())
+    assert converted.format == replace(AST_FORMAT, version="1.23")
+
+    with pytest.raises(AdapterExecutionError, match="requires a Pandoc XML AST input format"):
+        convert(adapter, document(as_xdm("hello"), AST_FORMAT))
+    with pytest.raises(AdapterExecutionError, match="requires one XDM document"):
+        convert(adapter, document((XdmDocument.parse(XML_AST).root_element,), XML_AST_FORMAT))
+    with pytest.raises(AdapterExecutionError, match="unnamespaced Pandoc"):
+        convert(adapter, xml_document(b"<wrong/>"))
+    with pytest.raises(AdapterExecutionError, match=r"1\.23.*2\.0"):
+        convert(adapter, xml_document(version="2.0"))
+
+    fake_pandoc.respond(
+        **{
+            "--list-input-formats": XML_READERS,
+            "--list-output-formats": XML_WRITERS,
+            "conversion": {"stdout": b"{".hex()},
+        }
+    )
+    with pytest.raises(AdapterExecutionError, match="strict JSON"):
+        convert(adapter, xml_document())
+    versioned = build(
+        pandoc_module,
+        {**XML_EXPORT, "to": "json"},
+        replace(AST_FORMAT, version="1.23"),
+        exporting=True,
+        resources=xml_resources,
+    )
+    fake_pandoc.respond(
+        **{
+            "--list-input-formats": XML_READERS,
+            "--list-output-formats": XML_WRITERS,
+            "conversion": {
+                "stdout": json.dumps({**AST, "pandoc-api-version": [1, 24]}).encode().hex()
+            },
+        }
+    )
+    with pytest.raises(AdapterExecutionError, match=r"1\.24.*1\.23"):
+        convert(versioned, xml_document())
+
+
+def test_mixed_ast_conversion_targets_are_exact(pandoc_module, fake_pandoc, xml_resources):
+    json_to_xml = {"from": "json", "to": "xml", "schema": XML_IMPORT["schema"]}
+    xml_to_json = {"from": "xml", "to": "json", "schema": XML_EXPORT["schema"]}
+    with pytest.raises(AdapterExecutionError, match="XDM document target"):
+        build(pandoc_module, json_to_xml, AST_FORMAT, resources=xml_resources)
+    with pytest.raises(AdapterExecutionError, match="JSON AST map target"):
+        build(
+            pandoc_module,
+            xml_to_json,
+            XML_AST_FORMAT,
+            exporting=True,
+            resources=xml_resources,
+        )
+    assert fake_pandoc.calls() == []
+
+
+def test_xml_to_json_reports_serialization_failure(
+    pandoc_module, fake_pandoc, xml_resources, monkeypatch
+):
+    adapter_module = importlib.import_module("pyxsd_catalog.pandoc.adapters.adapter")
+    monkeypatch.setattr(
+        adapter_module,
+        "encode_xdm",
+        lambda *args: (_ for _ in ()).throw(
+            XsltSerializationError("cannot serialize", code="SERE0008")
+        ),
+    )
+    adapter = build(
+        pandoc_module,
+        {**XML_EXPORT, "to": "json"},
+        AST_FORMAT,
+        exporting=True,
+        resources=xml_resources,
+    )
+    with pytest.raises(AdapterExecutionError, match="source: Pandoc could not encode the XML AST"):
+        convert(adapter, xml_document())
     assert fake_pandoc.calls() == []
 
 
@@ -854,12 +1031,12 @@ def test_xml_transform_maps_grammar_compile_failure(
     pandoc_module, fake_pandoc, xml_resources, monkeypatch
 ):
     cause = ValueError("invalid grammar")
-    adapter = importlib.import_module("pyxsd_catalog.adapters.pandoc.adapter")
+    adapter = importlib.import_module("pyxsd_catalog.pandoc.adapters.adapter")
     ast_module = importlib.import_module("pyxsd_catalog.pandoc.ast")
 
     def fail_from_bytes(cls, grammar, *, schema_id=None):
         assert cls is pandoc_module.PandocXmlValidator
-        assert schema_id == "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2"
+        assert schema_id == "catalog:pyxsd-catalog/resource/pandoc-xml-validation-rnc@2"
         raise ast_module.PandocAstError("grammar compile failed") from cause
 
     monkeypatch.setattr(adapter.PandocXmlValidator, "from_bytes", classmethod(fail_from_bytes))
@@ -898,7 +1075,7 @@ def test_xml_export_reports_serialization_failure(
     def fail_serialization(*args):
         raise XsltSerializationError("cannot serialize", code="SERE0008")
 
-    adapter_module = importlib.import_module("pyxsd_catalog.adapters.pandoc.adapter")
+    adapter_module = importlib.import_module("pyxsd_catalog.pandoc.adapters.adapter")
     monkeypatch.setattr(adapter_module, "encode_xdm", fail_serialization)
     adapter = build(pandoc_module, XML_EXPORT, DOCX, exporting=True, resources=xml_resources)
     with pytest.raises(AdapterExecutionError, match="source: Pandoc could not encode the XML AST"):

@@ -1,4 +1,6 @@
-"""Exercise the private catalog's XML AST routes with an actual Pandoc binary."""
+"""Exercise the installed catalog's discovered Pandoc routes with a real binary."""
+
+from __future__ import annotations
 
 import os
 import re
@@ -12,32 +14,44 @@ from zipfile import ZipFile
 
 import pytest
 
-from pandoc_fixtures import stored_pandoc_grammar
-from pyxsd.catalog import Catalog, FileCatalogSource, ResourceCache, VerifiedResourceStore
-from pyxsd.pipeline import Pipeline, XsltProvider
-from pyxsd.providers import ProviderRegistry
-from pyxsd.xdm import XdmDocument
-from pyxsd.xslt import SerializationParameters, encode_xdm
-from pyxsd_catalog.pandoc import PandocXmlValidator, convert
-from test_private_extension import (
-    AST,
-    EDITORIAL,
-    EDITORIAL_STEP,
-    FORMULA,
-    GRAMMAR,
-    GRAMMAR_SHA256,
-    NESTED_STEPS,
-    PROJECT,
-    SOURCE,
-    STANDARD,
-    STANDARD_STEP,
-    TARGET,
-    XSLT_PROVIDER,
-    grammar_for,
-    ingredient_document,
-    policy_for,
+from pandoc_fixtures import (
+    PANDOC_COMPONENT_ID,
+    PANDOC_GRAMMAR_SHA256,
+    cached_pandoc_grammar,
+    stored_pandoc_grammar,
 )
+from pyxsd.catalog import (
+    Catalog,
+    CatalogResourcePolicy,
+    FetchMode,
+    ResourceCache,
+    VerifiedResourceStore,
+)
+from pyxsd.pipeline import (
+    DocumentProvenance,
+    FormatRef,
+    Pipeline,
+    PipelineDocument,
+    SourceRef,
+)
+from pyxsd.providers import ProviderRegistry
+from pyxsd.remote import RemoteResourcePolicy
+from pyxsd.xdm import XdmDocument
+from pyxsd_catalog.pandoc import PandocXmlValidator, convert
 
+NS = "catalog:pyxsd-catalog"
+XHTML_ID = f"{NS}/format/xhtml@1"
+DOCX_ID = f"{NS}/format/docx@1"
+FORMULA = f"{NS}/formula/xhtml-docx@1"
+PROVIDER = f"{NS}/provider/pandoc@1"
+XHTML_FORMAT = FormatRef(
+    "application/xhtml+xml", catalog_id=XHTML_ID, representation="xdm-document"
+)
+DOCX_FORMAT = FormatRef(
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    catalog_id=DOCX_ID,
+    representation="binary",
+)
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 CONVERSIONS = [
     ("--from=html", "--to=xml"),
@@ -50,7 +64,7 @@ def pandoc_command(executable: str, option: str) -> str:
 
 
 @pytest.fixture(scope="module")
-def real_pandoc() -> tuple[Path, str]:
+def real_pandoc(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
     executable = shutil.which("pandoc")
     match = (
         re.match(r"pandoc (\d+)\.(\d+)(?:\.\d+)*", pandoc_command(executable, "--version"))
@@ -71,93 +85,64 @@ def real_pandoc() -> tuple[Path, str]:
     pytest.skip(reason)
 
 
-def assert_docx(data: bytes, heading: str, functions: str) -> None:
+def _xhtml_document() -> PipelineDocument:
+    tree = XdmDocument.parse(
+        b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Example</title></head>'
+        b'<body><h1 id="heading">Heading</h1><p>From XHTML to <em>Word</em>.</p></body></html>',
+        source_name="example.xhtml",
+    )
+    return PipelineDocument(
+        (tree,),
+        XHTML_FORMAT,
+        provenance=DocumentProvenance(SourceRef("example.xhtml")),
+    )
+
+
+def _assert_docx(data: bytes) -> None:
     assert data.startswith(b"PK\x03\x04")
     with ZipFile(BytesIO(data)) as docx:
         root = ElementTree.fromstring(docx.read("word/document.xml"))
     paragraphs = ["".join(part.itertext()) for part in root.iter(f"{WORD_NS}p")]
-    assert "Carthamus tinctorius seed oil" in paragraphs
-    assert heading in paragraphs
-    assert functions in paragraphs
+    assert "Heading From XHTML to Word." in " ".join(" ".join(paragraphs).split())
 
 
-@pytest.mark.parametrize(
-    ("implementation", "first_step", "heading", "functions"),
-    [
-        (STANDARD, STANDARD_STEP, "Functions", "skin conditioning"),
-        (EDITORIAL, EDITORIAL_STEP, "Declared functions", "skin conditioning, emollient"),
-    ],
-    ids=["standard", "editorial"],
-)
-def test_private_docx_with_real_pandoc(
-    real_pandoc,
-    tmp_path,
-    monkeypatch,
-    record_property,
-    implementation,
-    first_step,
-    heading,
-    functions,
-):
-    executable, release = real_pandoc
-    catalog = Catalog.discover(sources=[FileCatalogSource(PROJECT)], installed=True)
+def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property):
+    _executable, release = real_pandoc
+    catalog = Catalog.discover()
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    grammar = grammar_for(catalog, store)
-    providers = ProviderRegistry(catalog=catalog)
-    providers.register(catalog.get(XSLT_PROVIDER), XsltProvider)
-    pipeline = Pipeline(
-        catalog=catalog, providers=providers, resource_policy=policy_for(catalog, store)
+    stored = stored_pandoc_grammar(catalog, store)
+    assert len(stored) == 9617
+    registry = ProviderRegistry(catalog=catalog)
+    probe = registry.probe(PROVIDER)
+    if not probe.available or any(
+        "xml" not in probe.details[key].split() for key in ("input_formats", "output_formats")
+    ):
+        pytest.skip("requires Pandoc with the XML reader and writer")
+    policy = CatalogResourcePolicy(
+        catalog, RemoteResourcePolicy(), store=store, fetch_mode=FetchMode.OFFLINE
     )
-    document = ingredient_document()
+    pipeline = Pipeline(catalog=catalog, providers=registry, resource_policy=policy)
+    document = _xhtml_document()
 
-    # Observe all child processes while delegating to the real launcher. Only
-    # Pandoc probes and the two XML conversions may run (no installer or JSON).
-    conversions = []
-    popen = subprocess.Popen
-
-    def observe(argv, *args, **kwargs):
-        assert Path(argv[0]).resolve() == executable, argv
-        options = tuple(argv[1:])
-        if options[0] == "--sandbox":
-            conversions.append(options[1:3])
-        else:
-            assert options in {
-                ("--version",),
-                ("--list-input-formats",),
-                ("--list-output-formats",),
-            }, argv
-        return popen(argv, *args, **kwargs)
-
-    monkeypatch.setattr(subprocess, "Popen", observe)
-    routes = pipeline.routes(
-        document, TARGET, source=SOURCE, formula=FORMULA, implementation=implementation
-    )
+    # Route discovery happens without starting Pandoc.
+    routes = pipeline.routes(document, DOCX_FORMAT, source=XHTML_FORMAT, formula=FORMULA)
     assert routes.available, routes.blocked
-    (route,) = routes.available
-    assert [str(step.transform_id) for step in route.steps] == [first_step, *NESTED_STEPS]
-    result = pipeline.run_route(route, document)
-    assert conversions == CONVERSIONS
-    _, ast, docx = (action.document for action in result.actions.values())
-    assert str(ast.format.catalog_id) == AST
-    assert ast.format.representation == "xdm-document"
-    xml = encode_xdm(ast.xdm, SerializationParameters(method="xml"))
-    assert grammar.parse(BytesIO(xml)).is_valid
-    root = ElementTree.fromstring(xml)
-    assert root.tag == "Pandoc"
-    api = root.attrib["api-version"]
-    assert re.fullmatch(r"\d+(?:,\d+)+", api)
-    assert ast.format.version == api.replace(",", ".")
-    evidence = {
-        "pandoc-version": release,
-        "pandoc-api-version": api,
-        "schema": GRAMMAR,
-        "schema-sha256": GRAMMAR_SHA256,
-    }
-    assert ast.provenance.details == docx.provenance.details == evidence
-    for key, value in evidence.items():
-        record_property(key, value)
-    assert docx.format == TARGET
-    assert_docx(b64decode(docx.xdm[0].lexical), heading, functions)
+    (candidate,) = routes.available
+    assert [str(step.transform_id) for step in candidate.steps] == [
+        f"{NS}/transform/xhtml-pandoc-ast@1",
+        f"{NS}/transform/pandoc-ast-docx@1",
+    ]
+    result = pipeline.run_route(candidate, document)
+
+    final = result.final_document
+    assert final.format == DOCX_FORMAT
+    assert final.provenance.parents[0].parents == (document.provenance,)
+    assert final.provenance.details["pandoc-version"] == release
+    assert final.provenance.details["schema"] == PANDOC_COMPONENT_ID
+    assert final.provenance.details["schema-sha256"] == PANDOC_GRAMMAR_SHA256
+    assert re.fullmatch(r"\d+(?:,\d+)+", final.provenance.details["pandoc-api-version"])
+    _assert_docx(b64decode(final.xdm[0].lexical))
+    record_property("pandoc-version", release)
 
 
 def test_real_pandoc_direct_conversion_and_xml_validation(real_pandoc, tmp_path):
@@ -165,8 +150,9 @@ def test_real_pandoc_direct_conversion_and_xml_validation(real_pandoc, tmp_path)
     catalog = Catalog.discover()
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
     grammar = stored_pandoc_grammar(catalog, store)
-    assert catalog.get(GRAMMAR).url is not None
-    validator = PandocXmlValidator.from_bytes(grammar)
+    assert catalog.get(f"{NS}/resource/pandoc-xml-rnc@3.8").url is not None
+    validator = PandocXmlValidator.from_bytes(stored_pandoc_grammar(catalog, store))
+    assert cached_pandoc_grammar(catalog, store) == grammar
 
     result = convert(
         b"<p>Hello</p>",

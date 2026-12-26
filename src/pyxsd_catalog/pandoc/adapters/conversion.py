@@ -79,8 +79,6 @@ class _Conversion:
             extensions = _extension_tokens(settings.get("extensions", ()))
         except (TypeError, ValueError) as error:
             raise _error(str(error)) from error
-        if xml_ast and "json" in endpoints:
-            raise _error("A Pandoc transform cannot combine 'xml' and 'json' AST endpoints.")
         if xml_ast and reader == writer:
             raise _error("A Pandoc XML AST transform requires exactly one 'xml' endpoint.")
         raw_limits = settings.get("limits", {})

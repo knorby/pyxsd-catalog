@@ -19,6 +19,9 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/citygml/manifests/schema.toml",
     "pyxsd_catalog/musicxml/manifests/schema.toml",
     "pyxsd_catalog/opendrive/manifests/schema.toml",
+    "pyxsd_catalog/pandoc/manifests/xml.toml",
+    "pyxsd_catalog/pandoc/manifests/conversion.toml",
+    "pyxsd_catalog/pandoc/manifests/operations.toml",
     "pyxsd_catalog/svg/manifests/schema.toml",
     "pyxsd_catalog/svg/manifests/operations.toml",
     "pyxsd_catalog/ubl/manifests/schema.toml",
@@ -34,6 +37,7 @@ MIGRATED_SCHEMAS = (
     "citygml",
     "musicxml",
     "opendrive",
+    "pandoc",
     "svg",
     "ubl",
     "xrechnung",
@@ -86,6 +90,13 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
             if name.startswith("pyxsd_catalog/manifests/") and name.endswith(".toml")
         }
         assert "pyxsd_catalog/_schemas.py" not in names
+        assert not {name for name in names if "pyxsd_catalog/adapters/pandoc/" in name}
+        for name in (
+            "pyxsd_catalog/pandoc/adapters/__init__.py",
+            "pyxsd_catalog/pandoc/adapters/adapter.py",
+            "pyxsd_catalog/pandoc/adapters/conversion.py",
+        ):
+            assert archive.read(name) == (source_root / name).read_bytes()
         for name in ("pyxsd_catalog/catalog.py", *MIGRATED_MANIFESTS):
             assert archive.read(name) == (source_root / name).read_bytes()
 
@@ -94,6 +105,7 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
         catalog_points = dict(points["pyxsd.catalog"])
         assert catalog_points == {"pyxsd-catalog": "pyxsd_catalog.catalog:source"}
         assert "official" not in catalog_points
+        assert points["pyxsd.providers"]["pandoc"] == ("pyxsd_catalog.pandoc.adapters:provider")
 
 
 def test_wheel_and_sdist_ship_exactly_the_embedded_xrechnung_assets(distributions):
@@ -166,6 +178,10 @@ def test_sdist_pyproject_declares_backend_extras_only(distributions):
         config["project"]["entry-points"]["pyxsd.providers"]["xrechnung-reportlab"]
         == "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
     )
+    assert (
+        config["project"]["entry-points"]["pyxsd.providers"]["pandoc"]
+        == "pyxsd_catalog.pandoc.adapters:provider"
+    )
 
 
 def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(distributions):
@@ -183,8 +199,10 @@ def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(dis
         for family in MIGRATED_SCHEMAS:
             assert f"src/pyxsd_catalog/{family}/schemas.py" not in files
             assert f"src/pyxsd_catalog/manifests/{family}.toml" not in files
-        assert "src/pyxsd_catalog/manifests/pandoc.toml" in files
         for old in (
+            "pandoc.toml",
+            "pandoc-xml.toml",
+            "pandoc-extensions.toml",
             "ubl.toml",
             "ubl-extensions.toml",
             "ubl-methods.toml",
@@ -193,6 +211,14 @@ def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(dis
         ):
             assert f"src/pyxsd_catalog/manifests/{old}" not in files
         assert "src/pyxsd_catalog/_schemas.py" not in files
+        assert not any("src/pyxsd_catalog/adapters/pandoc/" in name for name in files)
+        assert "src/pyxsd_catalog/pandoc/schemas.py" not in files
+        for name in (
+            "src/pyxsd_catalog/pandoc/adapters/__init__.py",
+            "src/pyxsd_catalog/pandoc/adapters/adapter.py",
+            "src/pyxsd_catalog/pandoc/adapters/conversion.py",
+        ):
+            assert name in files
         for name in (
             "src/pyxsd_catalog/catalog.py",
             *(f"src/{manifest}" for manifest in MIGRATED_MANIFESTS),

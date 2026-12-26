@@ -22,7 +22,7 @@ import pytest
 from pyxsd.catalog import VerifiedResourceStore
 from pyxsd.resource_policy import ResourceData
 
-PANDOC_COMPONENT_ID = "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2"
+PANDOC_COMPONENT_ID = "catalog:pyxsd-catalog/resource/pandoc-xml-validation-rnc@2"
 PANDOC_COMPONENT_URL = (
     "https://github.com/knorby/pyxsd-pandoc-components/releases/download/"
     "pandoc-xml-validation-rnc-2/pandoc-xml-validation-rnc-2.zip"

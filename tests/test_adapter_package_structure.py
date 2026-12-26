@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 ADAPTERS = ROOT / "src" / "pyxsd_catalog" / "adapters"
 PACKAGES = {
     "html5lib": ("adapter",),
-    "pandoc": ("adapter", "conversion"),
     "resvg": ("adapter", "cli"),
     "svg_xhtml": ("adapter",),
     "weasyprint": ("adapter", "fetch", "runner"),
@@ -20,7 +19,7 @@ PACKAGES = {
 }
 ENTRY_POINTS = {
     "html5lib": "pyxsd_catalog.adapters.html5lib:provider",
-    "pandoc": "pyxsd_catalog.adapters.pandoc:provider",
+    "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
     "resvg": "pyxsd_catalog.adapters.resvg:provider",
     "svg-xhtml": "pyxsd_catalog.adapters.svg_xhtml:provider",
     "xhtml-resources": "pyxsd_catalog.adapters.xhtml:provider",
@@ -59,6 +58,17 @@ def test_provider_entry_points_resolve_through_package_and_adapter():
             assert Path(package.__file__).resolve().name == "reportlab.py"
             assert not (ADAPTERS / "xrechnung_reportlab").exists()
             continue
+        if name == "pandoc":
+            # The Pandoc provider is family-local under pandoc/adapters/.
+            assert module_name == "pyxsd_catalog.pandoc.adapters"
+            assert Path(package.__file__).resolve().name == "__init__.py"
+            assert Path(package.__file__).resolve().parent.name == "adapters"
+            assert not (ADAPTERS / "pandoc").exists()
+            adapter = _module("pyxsd_catalog.pandoc.adapters.adapter")
+            _module("pyxsd_catalog.pandoc.adapters.conversion")
+            assert package.provider is adapter.provider
+            assert getattr(package, attribute) is adapter.provider
+            continue
         adapter = _module(f"{module_name}.adapter")
         assert package.provider is adapter.provider
         assert getattr(package, attribute) is adapter.provider
@@ -79,19 +89,23 @@ def test_html5lib_package_reexports_adapter_and_report_interface():
 
 
 def test_pandoc_package_reexports_provider_adapters_and_conversion_types():
-    package = _module("pyxsd_catalog.adapters.pandoc")
-    adapter = _module("pyxsd_catalog.adapters.pandoc.adapter")
-    conversion = _module("pyxsd_catalog.adapters.pandoc.conversion")
+    package = _module("pyxsd_catalog.pandoc.adapters")
+    adapter = _module("pyxsd_catalog.pandoc.adapters.adapter")
+    conversion = _module("pyxsd_catalog.pandoc.adapters.conversion")
     direct = _module("pyxsd_catalog.pandoc.conversion")
     assert package.provider is adapter.provider
     assert package.PandocProvider is adapter.PandocProvider
     assert package.PandocImportAdapter is adapter.PandocImportAdapter
     assert package.PandocExportAdapter is adapter.PandocExportAdapter
+    assert package.PandocJsonToXmlAdapter is adapter.PandocJsonToXmlAdapter
+    assert package.PandocXmlToJsonAdapter is adapter.PandocXmlToJsonAdapter
     assert package.PANDOC_AST_FORMAT is adapter.PANDOC_AST_FORMAT
     assert package.PANDOC_XML_AST_FORMAT is adapter.PANDOC_XML_AST_FORMAT
     assert package.PandocLimits is direct.PandocLimits
     assert package.PandocXmlValidator is adapter.PandocXmlValidator
     assert conversion._Conversion is adapter._Conversion
+    assert importlib.util.find_spec("pyxsd_catalog.adapters.pandoc") is None
+    assert importlib.util.find_spec("pyxsd_catalog.pandoc.schemas") is None
 
 
 def test_weasyprint_package_reexports_transports_fetcher_and_runner_interface():

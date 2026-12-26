@@ -4,7 +4,7 @@ This module owns representation and version validation for both Pandoc AST
 routes. XML AST validation compiles the caller-supplied RELAX NG grammar,
 serializes grammar parsing with a lock, and reports source-indexed locations.
 Vendor resource acquisition and provenance stay in
-:mod:`pyxsd_catalog.adapters.pandoc`.
+:mod:`pyxsd_catalog.pandoc.adapters`.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ __all__ = [
     "validate_ast_version",
 ]
 
-_XML_SCHEMA_ID = "catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2"
+_XML_SCHEMA_ID = "catalog:pyxsd-catalog/resource/pandoc-xml-validation-rnc@2"
 _XML_SCHEMA_DIGEST = "c235e604439803494bcac5c0a5c236ab87496fe28d49fe21d8670174369cc08b"
 _XML_API_VERSION = r"(?:0|[1-9][0-9]*)(?:,(?:0|[1-9][0-9]*))*"
 

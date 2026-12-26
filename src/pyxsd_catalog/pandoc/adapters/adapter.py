@@ -4,7 +4,8 @@ Subprocess conversion and AST validation live in
 :mod:`pyxsd_catalog.pandoc.conversion` and :mod:`pyxsd_catalog.pandoc.ast`.
 This adapter retains provider discovery, transform record translation,
 occurrence and document conversion, resource pinning, provenance, and
-pipeline error mapping.
+pipeline error mapping, including explicit conversion between the distinct
+JSON and XML AST formats.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from pyxsd.schemaless import (
 from pyxsd.source_spans import SourceIndex
 from pyxsd.xdm import NodeKind, XdmAtomic, XdmDocument, XdmNode, as_xdm
 from pyxsd.xslt import SerializationParameters, XsltSerializationError, encode_xdm
-from pyxsd_catalog.adapters.pandoc.conversion import (
+from pyxsd_catalog.pandoc.adapters.conversion import (
     _ADAPTER_ID,
     _CAPABILITY,
     _Conversion,
@@ -65,18 +66,23 @@ __all__ = [
     "PANDOC_XML_AST_FORMAT",
     "PandocExportAdapter",
     "PandocImportAdapter",
+    "PandocJsonToXmlAdapter",
     "PandocLimits",
     "PandocProvider",
+    "PandocXmlToJsonAdapter",
     "provider",
 ]
 
-PANDOC_AST_FORMAT = FormatRef("application/vnd.pandoc.ast+json", representation="xdm-map")
+PANDOC_AST_FORMAT = FormatRef(
+    "application/vnd.pandoc.ast+json",
+    catalog_id="catalog:pyxsd-catalog/format/pandoc-json@1",
+    representation="xdm-map",
+)
 PANDOC_XML_AST_FORMAT = FormatRef(
     "application/vnd.pandoc.ast+xml",
-    catalog_id="catalog:pyxsd.official/format/pandoc-ast@2",
+    catalog_id="catalog:pyxsd-catalog/format/pandoc-ast@1",
     representation="xdm-document",
 )
-_DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _CAPABILITIES = frozenset({_CAPABILITY})
 
 
@@ -110,6 +116,34 @@ def _source_bytes(xdm: XdmSequence) -> bytes:
                 parameters = SerializationParameters(method="xml", omit_xml_declaration=True)
                 return encode_xdm(xdm, parameters)
     raise _error("Pandoc import requires one text, binary, or XML document item.")
+
+
+def _parse_xml_output(
+    stdout: bytes, xml: PandocXmlValidator, expected: str | None
+) -> tuple[XdmDocument, str, str]:
+    name = "<Pandoc output>"
+    try:
+        index = SourceIndex(name, stdout, policy=XmlParserPolicy.protected())
+        tree = XdmDocument.parse(stdout, source_index=index)
+    except (PyXSDError, LookupError, ValueError) as error:
+        raise _error(f"{name}: Pandoc AST output is not usable XML: {error}") from error
+    try:
+        api_version, version = xml.validate(tree, expected)
+    except PandocAstError as error:
+        raise _error(str(error)) from (error.__cause__ or error)
+    return tree, api_version, version
+
+
+def _parse_json_output(stdout: bytes, limits: PandocLimits, expected: str | None):
+    try:
+        ast = from_json(stdout, limits=JsonLimits(max_bytes=limits.max_stdout_bytes))
+    except (JsonParseError, JsonLimitError) as error:
+        raise _error(f"Pandoc AST output is not strict JSON: {error}") from error
+    try:
+        version = validate_ast_version(ast.value_at(""), expected)
+    except PandocAstError as error:
+        raise _error(str(error)) from (error.__cause__ or error)
+    return ast, version
 
 
 def _xml_result(
@@ -165,16 +199,7 @@ class PandocImportAdapter:
         if self._xml is not None:
             source = f"{input.document.provenance.source.source_id}: "
             stdout, observed = self._conversion.run(self._executable, stdin, source=source)
-            name = "<Pandoc output>"
-            try:
-                index = SourceIndex(name, stdout, policy=XmlParserPolicy.protected())
-                tree = XdmDocument.parse(stdout, source_index=index)
-            except (PyXSDError, LookupError, ValueError) as error:
-                raise _error(f"{name}: Pandoc AST output is not usable XML: {error}") from error
-            try:
-                api_version, version = self._xml.validate(tree, self._target.version)
-            except PandocAstError as error:
-                raise _error(str(error)) from (error.__cause__ or error)
+            tree, api_version, version = _parse_xml_output(stdout, self._xml, self._target.version)
             return _xml_result(
                 input.document,
                 (tree,),
@@ -184,16 +209,7 @@ class PandocImportAdapter:
                 observed,
             )
         stdout, _ = self._conversion.run(self._executable, stdin)
-        try:
-            ast = from_json(
-                stdout, limits=JsonLimits(max_bytes=self._conversion.limits.max_stdout_bytes)
-            )
-        except (JsonParseError, JsonLimitError) as error:
-            raise _error(f"Pandoc AST output is not strict JSON: {error}") from error
-        try:
-            version = validate_ast_version(ast.value_at(""), self._target.version)
-        except PandocAstError as error:
-            raise _error(str(error)) from (error.__cause__ or error)
+        ast, version = _parse_json_output(stdout, self._conversion.limits, self._target.version)
         return input.document.replace_xdm(
             ast.to_xdm(), action_id=context.action_id, format=replace(self._target, version=version)
         )
@@ -283,6 +299,91 @@ class PandocExportAdapter:
         except UnicodeError as error:
             raise _error("Pandoc text output is not UTF-8.") from error
         return as_xdm(payload)
+
+
+@dataclass(frozen=True, slots=True)
+class PandocJsonToXmlAdapter:
+    """Convert a Pandoc JSON AST map into the validated XML AST format."""
+
+    _executable: str
+    _conversion: _Conversion
+    _target: FormatRef
+    _xml: PandocXmlValidator
+    adapter_id: ClassVar[str] = _ADAPTER_ID
+    config_digest: ClassVar[None] = None
+
+    def transform(self, input: TransformInput, context: AdapterContext) -> PipelineDocument:
+        """Validate the JSON AST, run Pandoc, and validate the XML AST output.
+
+        :raises AdapterExecutionError: The input is not an encodable JSON AST,
+            the CLI fails, or the XML output fails schema validation.
+        """
+        document = input.document
+        source = f"{document.provenance.source.source_id}: "
+        if document.format.media_type != PANDOC_AST_FORMAT.media_type:
+            raise _error(source + "Pandoc XML import requires a Pandoc JSON AST input format.")
+        try:
+            ast = xdm_to_native(document.xdm)
+            validate_ast_version(ast, document.format.version)
+            stdin = encode_json(ast).encode("utf-8")
+        except PandocAstError as error:
+            raise _error(source + str(error)) from (error.__cause__ or error)
+        except (ValueError, JsonParseError) as error:
+            raise _error(f"{source}Pandoc AST input is not encodable as JSON: {error}") from error
+        stdout, observed = self._conversion.run(self._executable, stdin, source=source)
+        tree, api_version, version = _parse_xml_output(stdout, self._xml, self._target.version)
+        return _xml_result(
+            document,
+            (tree,),
+            context,
+            replace(self._target, version=version),
+            api_version,
+            observed,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PandocXmlToJsonAdapter:
+    """Convert the validated Pandoc XML AST into a strict JSON AST map."""
+
+    _executable: str
+    _conversion: _Conversion
+    _target: FormatRef
+    _xml: PandocXmlValidator
+    adapter_id: ClassVar[str] = _ADAPTER_ID
+    config_digest: ClassVar[None] = None
+
+    def transform(self, input: TransformInput, context: AdapterContext) -> PipelineDocument:
+        """Validate the XML AST, run Pandoc, and return a validated JSON AST map.
+
+        :raises AdapterExecutionError: The input is not a valid XML AST, the
+            CLI fails, or the JSON output is malformed or version-mismatched.
+        """
+        document = input.document
+        source = f"{document.provenance.source.source_id}: "
+        if document.format.media_type != PANDOC_XML_AST_FORMAT.media_type:
+            raise _error(source + "Pandoc export requires a Pandoc XML AST input format.")
+        if len(document.xdm) != 1 or not isinstance(document.xdm[0], XdmDocument):
+            raise _error(source + "Pandoc XML AST requires one XDM document.")
+        tree = document.xdm[0]
+        try:
+            api_version, _ = self._xml.validate(tree, document.format.version)
+        except PandocAstError as error:
+            raise _error(str(error)) from (error.__cause__ or error)
+        try:
+            stdin = _source_bytes(document.xdm)
+        except (UnicodeError, XsltSerializationError) as error:
+            raise _error(source + "Pandoc could not encode the XML AST.") from error
+        stdout, observed = self._conversion.run(self._executable, stdin, source=source)
+        ast, version = _parse_json_output(stdout, self._conversion.limits, self._target.version)
+        return _xml_result(
+            document,
+            ast.to_xdm(),
+            context,
+            replace(self._target, version=version),
+            api_version,
+            observed,
+        )
 
 
 class PandocProvider:
@@ -385,6 +486,8 @@ class PandocProvider:
         conversion: _Conversion,
         target: FormatRef | None,
     ) -> TransformAdapter:
+        json_to_xml = conversion.reader == "json" and conversion.writer == "xml"
+        xml_to_json = conversion.reader == "xml" and conversion.writer == "json"
         importing = conversion.writer == "xml"
         if importing:
             target = PANDOC_XML_AST_FORMAT if target is None else target
@@ -393,13 +496,19 @@ class PandocProvider:
                 or target.representation != PANDOC_XML_AST_FORMAT.representation
             ):
                 raise _error("Pandoc XML import requires a Pandoc AST XDM document target.")
+        elif xml_to_json:
+            target = PANDOC_AST_FORMAT if target is None else target
+            if (
+                target.media_type != PANDOC_AST_FORMAT.media_type
+                or target.representation != PANDOC_AST_FORMAT.representation
+            ):
+                raise _error("Pandoc XML export requires a Pandoc JSON AST map target.")
         elif (
             target is None
-            or target.representation != "binary"
-            or target.media_type != _DOCX_MEDIA_TYPE
-            or conversion.writer != "docx"
+            or target.media_type in {PANDOC_AST_FORMAT.media_type, PANDOC_XML_AST_FORMAT.media_type}
+            or target.representation not in {None, "binary", "xdm-sequence", "xdm-document"}
         ):
-            raise _error("Pandoc XML export requires an explicit binary DOCX target.")
+            raise _error("Pandoc XML export requires an explicit binary, text, or document target.")
         resource = resources.get("schema")
         if (
             record.settings.get("schema")
@@ -420,6 +529,10 @@ class PandocProvider:
         except PandocAstError as error:
             raise _error(str(error)) from (error.__cause__ or error)
         executable = _executable(context.paths, context.environment)
+        if json_to_xml:
+            return PandocJsonToXmlAdapter(executable, conversion, target, xml)
+        if xml_to_json:
+            return PandocXmlToJsonAdapter(executable, conversion, target, xml)
         if importing:
             return PandocImportAdapter(executable, conversion, target, xml)
         return PandocExportAdapter(executable, conversion, target, xml)
