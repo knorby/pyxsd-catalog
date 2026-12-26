@@ -194,7 +194,7 @@ class PandocXmlValidator:
 
         :param grammar: Compact-syntax RELAX NG grammar bytes.
         :param schema_id: Optional catalog resource identity for diagnostics of
-            an officially provisioned grammar. Caller-supplied grammars leave
+            a catalog-provisioned grammar. Caller-supplied grammars leave
             this unset and never claim a catalog identity.
         :returns: A validator that owns the compiled grammar.
         :raises TypeError: *grammar* is not bytes.

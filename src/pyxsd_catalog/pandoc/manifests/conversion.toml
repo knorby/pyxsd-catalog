@@ -152,17 +152,6 @@ resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
 settings = { from = "xml", to = "latex", schema = "resource/pandoc-xml-validation-rnc@2" }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
-[transforms.pandoc-ast-pdf]
-revision = "1"
-description = "Write the validated Pandoc XML AST to PDF through the configured PDF engine."
-input = "format/pandoc-ast@1"
-output = "format/pdf@1"
-provider = "provider/pandoc@1"
-capability = "transform.pandoc"
-resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "xml", to = "pdf", schema = "resource/pandoc-xml-validation-rnc@2" }
-modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1", "requirement/pandoc-pdf-engine@1"] }]
-
 [transforms.pandoc-ast-pandoc-json]
 revision = "1"
 description = "Explicitly convert the validated Pandoc XML AST to the distinct JSON AST format."

@@ -106,7 +106,7 @@ def _assert_docx(data: bytes) -> None:
     assert "Heading From XHTML to Word." in " ".join(" ".join(paragraphs).split())
 
 
-def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property):
+def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property, monkeypatch):
     _executable, release = real_pandoc
     catalog = Catalog.discover()
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
@@ -124,6 +124,16 @@ def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property):
     pipeline = Pipeline(catalog=catalog, providers=registry, resource_policy=policy)
     document = _xhtml_document()
 
+    conversions: list[tuple[str, ...]] = []
+    popen = subprocess.Popen
+
+    def observe(argv, *args, **kwargs):
+        if len(argv) > 1 and argv[1] == "--sandbox":
+            conversions.append(tuple(argv[2:4]))
+        return popen(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", observe)
+
     # Route discovery happens without starting Pandoc.
     routes = pipeline.routes(document, DOCX_FORMAT, source=XHTML_FORMAT, formula=FORMULA)
     assert routes.available, routes.blocked
@@ -133,6 +143,7 @@ def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property):
         f"{NS}/transform/pandoc-ast-docx@1",
     ]
     result = pipeline.run_route(candidate, document)
+    assert conversions == CONVERSIONS
 
     final = result.final_document
     assert final.format == DOCX_FORMAT
@@ -143,6 +154,9 @@ def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property):
     assert re.fullmatch(r"\d+(?:,\d+)+", final.provenance.details["pandoc-api-version"])
     _assert_docx(b64decode(final.xdm[0].lexical))
     record_property("pandoc-version", release)
+    record_property("pandoc-api-version", final.provenance.details["pandoc-api-version"])
+    record_property("schema", final.provenance.details["schema"])
+    record_property("schema-sha256", final.provenance.details["schema-sha256"])
 
 
 def test_real_pandoc_direct_conversion_and_xml_validation(real_pandoc, tmp_path):

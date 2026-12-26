@@ -1,10 +1,10 @@
 """Shared deterministic fake Pandoc executable and component archive fixtures.
 
 The Pandoc validation grammar is a separately distributed GPL component. Tests
-never embed its bytes: before publication they read the locally prepared release
-archive named by ``PYXSD_PANDOC_COMPONENT_ARCHIVE``; after publication the same
-helper fetches the pinned immutable release URL. A missing archive fails loudly
-instead of skipping.
+never embed its bytes and never fetch the unpublished release URL implicitly:
+every run must point ``PYXSD_PANDOC_COMPONENT_ARCHIVE`` at the locally prepared
+release archive. Missing or mismatched archive bytes fail loudly instead of
+skipping.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import sys
-import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -40,24 +39,20 @@ AST_BYTES = json.dumps(AST).encode()
 
 
 def local_component_archive() -> bytes:
-    """Return the verified release archive bytes from the local hook or URL.
+    """Return verified local release archive bytes.
 
-    The environment hook is the pre-publication local-archive path. Without it,
-    tests acquire the exact intended immutable release artifact over HTTPS; the
-    digest check fails closed if the published bytes differ.
+    The archive is supplied only through ``PYXSD_PANDOC_COMPONENT_ARCHIVE``;
+    the unpublished component URL is never fetched implicitly. Digest and size
+    are checked against the pinned release metadata.
     """
     configured = os.environ.get(PANDOC_COMPONENT_ENV)
-    if configured:
-        data = Path(configured).read_bytes()
-    else:
-        try:
-            with urllib.request.urlopen(PANDOC_COMPONENT_URL, timeout=30) as response:
-                data = response.read(_COMPONENT_LIMIT + 1)
-        except Exception as error:
-            raise AssertionError(
-                f"could not read {PANDOC_COMPONENT_URL}; before publication set "
-                f"{PANDOC_COMPONENT_ENV} to the locally prepared component archive: {error}"
-            ) from error
+    if not configured:
+        raise AssertionError(
+            "Pandoc component archive is not configured; set "
+            f"{PANDOC_COMPONENT_ENV} to the locally prepared release archive "
+            f"{PANDOC_COMPONENT_URL}"
+        )
+    data = Path(configured).read_bytes()
     assert len(data) <= _COMPONENT_LIMIT, "component archive exceeds the test byte cap"
     assert len(data) == PANDOC_COMPONENT_SIZE
     assert hashlib.sha256(data).hexdigest() == PANDOC_COMPONENT_SHA256

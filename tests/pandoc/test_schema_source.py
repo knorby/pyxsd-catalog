@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import urllib.request
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -28,6 +29,7 @@ import pytest
 
 import pyxsd_catalog
 from pandoc_fixtures import (
+    PANDOC_COMPONENT_ENV,
     PANDOC_COMPONENT_SHA256,
     PANDOC_COMPONENT_SIZE,
     PANDOC_COMPONENT_URL,
@@ -147,6 +149,17 @@ def _error_detail(error: pytest.ExceptionInfo[pandoc.PandocAstError]) -> str:
 def test_tests_run_against_the_installed_catalog_distribution():
     package = Path(pyxsd_catalog.__file__).resolve()
     assert package.is_relative_to(Path(sys.prefix).resolve())
+
+
+def test_component_archive_requires_the_local_hook(monkeypatch):
+    monkeypatch.delenv(PANDOC_COMPONENT_ENV, raising=False)
+
+    def fail_network(*args: object, **kwargs: object) -> object:
+        raise AssertionError("unpublished component URL must not be fetched")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail_network)
+    with pytest.raises(AssertionError, match=PANDOC_COMPONENT_ENV):
+        local_component_archive()
 
 
 def test_installed_catalog_discovers_pandoc_xml_manifest_and_schema(archive_bytes):
@@ -322,6 +335,16 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
     assert pdf_requirement.requires["executable"] == "tectonic"
     assert "PDF engine" in pdf_requirement.setup["summary"]
     assert dict(pdf_requirement.setup["channels"])["brew"] == "brew install tectonic"
+    # The requirement remains display-only setup data; no production Pandoc
+    # transform advertises a PDF writer route that the bounded CLI cannot run.
+    with pytest.raises(KeyError):
+        catalog.get(f"{NS}/transform/pandoc-ast-pdf@1")
+    assert not any(
+        isinstance(record, TransformRecord)
+        and str(record.output.to_id()) == f"{NS}/format/pdf@1"
+        and str(record.provider.to_id()) == PROVIDER_ID
+        for record in catalog.records.values()
+    )
 
     # Reader edges converge on the one XML AST node; writer edges diverge from it.
     expected_edges = {
@@ -405,23 +428,6 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
                 f"{NS}/requirement/pandoc-xml@1"
             ]
             assert [str(ref.to_id()) for ref in transform.resources.values()] == [RESOURCE_ID]
-
-    pdf = catalog.get(f"{NS}/transform/pandoc-ast-pdf@1")
-    assert isinstance(pdf, TransformRecord)
-    assert str(pdf.input.to_id()) == XML_FORMAT_ID
-    assert str(pdf.output.to_id()) == f"{NS}/format/pdf@1"
-    assert dict(pdf.settings) == {
-        "from": "xml",
-        "to": "pdf",
-        "schema": "resource/pandoc-xml-validation-rnc@2",
-    }
-    (pdf_mode,) = pdf.modes
-    assert pdf_mode.transport == "cli"
-    assert [str(ref.to_id()) for ref in pdf_mode.requirements] == [
-        f"{NS}/requirement/pandoc-xml@1",
-        f"{NS}/requirement/pandoc-pdf-engine@1",
-    ]
-    assert [str(ref.to_id()) for ref in pdf.resources.values()] == [RESOURCE_ID]
 
     for name, source, target in (
         ("docx", "format/docx@1", "binary"),

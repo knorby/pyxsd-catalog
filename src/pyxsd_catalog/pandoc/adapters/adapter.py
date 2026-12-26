@@ -232,7 +232,8 @@ class PandocExportAdapter:
         An ``xdm-document`` target requires well-formed XML without entity
         declarations or external DTD references. XHTML requires an ``html``
         root in the XHTML namespace. The XML AST route validates its input
-        against the pinned RELAX NG grammar before writing binary DOCX.
+        against the pinned RELAX NG grammar before writing the requested
+        binary, text, or document target.
 
         :raises AdapterExecutionError: The input is not an encodable AST, the
             CLI fails, or the output does not meet the target's requirements.

@@ -10,8 +10,8 @@ tools produce display-only setup notes and block only dependent routes.
 
 from __future__ import annotations
 
-import os
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -114,6 +114,30 @@ provider = "provider/foo@1"
 capability = "transform.foo"
 """
 
+SYNTHETIC_PDF_FORMULA = "catalog:pandoc-test/formula/synthetic-pandoc-ast-pdf@1"
+SYNTHETIC_PDF_MANIFEST = f"""\
+catalog_version = 1
+manifest_id = "pandoc-test/pdf-dependency"
+namespace = "pandoc-test"
+manifest_revision = "1"
+
+[transforms.synthetic-pandoc-ast-pdf]
+revision = "1"
+description = "Synthetic dependent edge used only to inspect display-only PDF-engine setup."
+input = "{XML_AST_ID}"
+output = "{PDF_ID}"
+provider = "{PANDOC_PROVIDER_ID}"
+capability = "transform.pandoc"
+resources = {{ schema = "{SCHEMA_RESOURCE}" }}
+settings = {{ from = "xml", to = "pdf", schema = "{SCHEMA_RESOURCE}" }}
+modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1", "{NS}/requirement/pandoc-pdf-engine@1"] }}]
+
+[formulas.synthetic-pandoc-ast-pdf]
+revision = "1"
+input = "{XML_AST_ID}"
+output = "{PDF_ID}"
+"""
+
 
 class FooProvider:
     """An in-process synthetic provider used only for route selection."""
@@ -149,18 +173,13 @@ class _Commands:
 
 @pytest.fixture
 def fake_pandoc_tools(tmp_path, fake_pandoc, monkeypatch):
-    """Install deterministic Pandoc and PDF-engine executables on PATH."""
-    tectonic = tmp_path / "tectonic"
-    tectonic.write_text("#!/bin/sh\nprintf 'tectonic 0.15.0\\n'\n", encoding="utf-8")
-    tectonic.chmod(0o755)
+    """Install the deterministic Pandoc executable on PATH."""
     monkeypatch.setenv("PATH", str(tmp_path))
     fake_pandoc.respond(
         **{
             "--version": {"stdout": b"pandoc 3.14\n".hex()},
             "--list-input-formats": {"stdout": b"markdown\nhtml\ndocx\ndocbook\njson\nxml\n".hex()},
-            "--list-output-formats": {
-                "stdout": b"docx\ndocbook\nhtml\njson\nlatex\npdf\nxml\n".hex()
-            },
+            "--list-output-formats": {"stdout": b"docx\ndocbook\nhtml\njson\nlatex\nxml\n".hex()},
         }
     )
     return fake_pandoc
@@ -232,7 +251,6 @@ def test_foo_reader_fans_out_to_every_compatible_pandoc_writer(
         (DOCBOOK_FORMAT, ("foo-pandoc-ast", "pandoc-ast-docbook")),
         (XHTML_FORMAT, ("foo-pandoc-ast", "pandoc-ast-xhtml")),
         (LATEX_FORMAT, ("foo-pandoc-ast", "pandoc-ast-latex")),
-        (PDF_FORMAT, ("foo-pandoc-ast", "pandoc-ast-pdf")),
         (JSON_AST_FORMAT, ("foo-pandoc-ast", "pandoc-ast-pandoc-json")),
     )
     for target, expected in targets:
@@ -381,41 +399,80 @@ def test_missing_pandoc_setup_notes_are_display_only_and_block_only_dependent_ro
     assert commands.argv == []
 
 
-def test_missing_pdf_engine_blocks_only_pdf_writer(
+def test_missing_pdf_engine_setup_is_display_only_and_blocks_only_synthetic_edge(
     fake_pandoc_tools, seeded_store, tmp_path, monkeypatch
 ):
-    catalog, store = seeded_store
-    # Pandoc is present, but the declared PDF engine is not on PATH.
-    empty_engine_bin = tmp_path / "engine-bin"
-    empty_engine_bin.mkdir()
-    pandoc_link = empty_engine_bin / "pandoc"
-    os.symlink(fake_pandoc_tools.executable, pandoc_link)
-    monkeypatch.setenv("PATH", str(empty_engine_bin))
+    _catalog, store = seeded_store
+    manifest = tmp_path / "pdf-dependency.toml"
+    manifest.write_text(SYNTHETIC_PDF_MANIFEST, encoding="utf-8")
+    synthetic_catalog = Catalog.discover(sources=[FileCatalogSource(manifest)])
+    commands = _Commands()
+    monkeypatch.setattr(subprocess, "run", commands.run)
+    monkeypatch.setattr(subprocess, "Popen", commands.popen)
 
+    registry = ProviderRegistry(catalog=synthetic_catalog)
+    policy = CatalogResourcePolicy(
+        synthetic_catalog,
+        RemoteResourcePolicy(),
+        store=store,
+        fetch_mode=FetchMode.OFFLINE,
+    )
+    preflight = FormulaPreflight(synthetic_catalog, store, providers=registry, policy=policy)
+    report = preflight.check(SYNTHETIC_PDF_FORMULA)
+    assert report.routes
+    assert all(route.state == "blocked" for route in report.routes)
+    commands_text = [
+        instruction.command for route in report.routes for instruction in route.instructions
+    ] + [
+        instruction.command
+        for candidate in report.candidates
+        for instruction in candidate.instructions
+    ]
+    assert any("PDF engine" in command for command in commands_text), commands_text
+    assert any("tectonic" in command for command in commands_text), commands_text
+    assert any("brew install tectonic" in command for command in commands_text), commands_text
+
+    # Missing-engine remediation is display-only: no installer, package
+    # manager, uvx, pip, or PDF-engine process is started.
+    forbidden = {"brew", "apt-get", "dnf", "winget", "uv", "uvx", "pip", "tectonic"}
+    for argv in commands.argv:
+        assert Path(argv[0]).name not in forbidden, argv
+        assert not any(token in forbidden for token in argv[1:]), argv
+    assert all(
+        Path(argv[0]).resolve() == fake_pandoc_tools.executable.resolve() for argv in commands.argv
+    )
+
+    # An unrelated installed DOCX formula remains available in the same setup.
+    docx_report = preflight.check(FORMULA)
+    docx_routes = [
+        (route.state, [step.transform_id for step in route.steps], route.instructions)
+        for route in docx_report.routes
+    ]
+    assert any(
+        route.state == "available"
+        and tuple(step.transform_id for step in route.steps)
+        == (
+            f"{NS}/transform/xhtml-pandoc-ast@1",
+            f"{NS}/transform/pandoc-ast-docx@1",
+        )
+        for route in docx_report.routes
+    ), docx_routes
+
+
+def test_installed_catalog_never_advertises_a_pandoc_pdf_route(fake_pandoc_tools, seeded_store):
+    catalog, store = seeded_store
     registry = ProviderRegistry(catalog=catalog)
     pipeline = _pipeline(catalog, registry, store)
-    document = _xhtml_document()
-    pdf_routes = pipeline.routes(document, PDF_FORMAT, source=XHTML_FORMAT)
-    assert pdf_routes.available == ()
-    assert any(
-        "pandoc-pdf-engine" in item.summary and "tectonic" in item.summary
-        for route in pdf_routes.blocked
-        for item in route.remediation
-    ), [item.summary for route in pdf_routes.blocked for item in route.remediation]
-    docx_routes = pipeline.routes(document, DOCX_FORMAT, source=XHTML_FORMAT)
-    assert [_chain(route) for route in docx_routes.available] == [
-        ("xhtml-pandoc-ast", "pandoc-ast-docx")
-    ]
-    # The PDF route is available again once an engine executable is present.
-    fake_engine_bin = tmp_path / "with-engine"
-    fake_engine_bin.mkdir()
-    os.symlink(fake_pandoc_tools.executable, fake_engine_bin / "pandoc")
-    engine = fake_engine_bin / "tectonic"
-    engine.write_text("#!/bin/sh\nprintf 'tectonic 0.15.0\\n'\n", encoding="utf-8")
-    engine.chmod(0o755)
-    monkeypatch.setenv("PATH", str(fake_engine_bin))
-    restored = pipeline.routes(document, PDF_FORMAT, source=XHTML_FORMAT)
-    assert ("xhtml-pandoc-ast", "pandoc-ast-pdf") in {_chain(route) for route in restored.available}
+    xml_ast = _pipeline_document(
+        '<Pandoc api-version="1,23"><meta/><blocks><Para>Hello</Para></blocks></Pandoc>',
+        XML_AST_FORMAT,
+        xml=True,
+    )
+    routes = pipeline.routes(xml_ast, PDF_FORMAT, source=XML_AST_FORMAT)
+    assert routes.available == ()
+    assert routes.blocked == ()
+    with pytest.raises(KeyError):
+        catalog.get(f"{NS}/transform/pandoc-ast-pdf@1")
 
 
 def test_no_authored_conversion_chains_or_implementation_records(foo_catalog):

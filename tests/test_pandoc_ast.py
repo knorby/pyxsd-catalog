@@ -108,7 +108,7 @@ def test_xml_validator_requires_one_root_and_no_outside_text(grammar_bytes, cont
         validator.validate(build_result_tree(nodes[content]))
 
 
-def test_xml_validator_reports_official_schema_issue_location(grammar_bytes):
+def test_xml_validator_reports_catalog_schema_issue_location(grammar_bytes):
     validator = PandocXmlValidator.from_bytes(grammar_bytes, schema_id=PANDOC_COMPONENT_ID)
     payload = b'<Pandoc api-version="1,23">\n<meta/><blocks><Invalid/></blocks></Pandoc>'
     with pytest.raises(PandocAstError) as caught:
@@ -120,7 +120,7 @@ def test_xml_validator_reports_official_schema_issue_location(grammar_bytes):
     assert "violates schema" in message
 
 
-def test_xml_validator_caller_supplied_grammar_does_not_claim_official_identity(grammar_bytes):
+def test_xml_validator_caller_supplied_grammar_does_not_claim_catalog_identity(grammar_bytes):
     validator = PandocXmlValidator.from_bytes(grammar_bytes)
     payload = b'<Pandoc api-version="1,23">\n<meta/><blocks><Invalid/></blocks></Pandoc>'
     with pytest.raises(PandocAstError) as caught:
