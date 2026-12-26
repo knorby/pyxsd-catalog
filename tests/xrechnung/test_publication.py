@@ -1,0 +1,663 @@
+"""Real XRechnung proof: native validation, the ReportLab formula route, locks.
+
+All runs use the installed catalog, the verified upstream archives, and the
+real ReportLab renderer. This module never skips: a missing renderer or pinned
+asset fails the shared fixtures outright. After the session store is provisioned
+explicitly, every request is denied, so each route execution is offline against
+verified bytes. One route execution re-runs the EN 16931 and XRechnung
+Schematron rules and takes on the order of a minute; module fixtures share each
+execution across tests.
+"""
+
+from __future__ import annotations
+
+import base64
+import importlib.util
+import io
+import json
+import socket
+import sys
+from types import SimpleNamespace
+from unittest import mock
+from xml.etree import ElementTree as ET
+
+import pytest
+from pypdf import PdfReader
+
+from pyxsd import ExtensionPolicy, Extensions, HttpClientTransport, LexicalValue, Schema, operation
+from pyxsd.catalog import (
+    CatalogLock,
+    CatalogResourcePolicy,
+    FetchMode,
+    ResourceCache,
+    ResourceLimits,
+    VerifiedResourceStore,
+    build_bundle,
+    import_bundle,
+    resolve_formula,
+)
+from pyxsd.pipeline import (
+    AdapterContext,
+    BindingView,
+    DocumentProvenance,
+    GateNode,
+    GroupMode,
+    GroupNode,
+    SourceRef,
+    TransformInput,
+    TransformNode,
+    ValidateNode,
+    Validity,
+)
+from pyxsd.pipeline.documents import ValidatedXdmView
+from pyxsd.pipeline.routes import RoutePlanningError
+from pyxsd.pipeline.xslt import XsltProvider
+from pyxsd.providers import ProviderRegistry
+from pyxsd.resource_policy import ResourceData
+from pyxsd.schematron.model import SchematronReport
+from pyxsd.validation import ValidationReport as NativeDocumentReport
+from pyxsd.xdm.nodes import XdmDocument
+from pyxsd_catalog.ubl.invoice import InvoiceMixin
+from pyxsd_catalog.ubl.projections import selected_invoice_facts
+from pyxsd_catalog.xrechnung.adapters import reportlab as rl
+from xrechnung.conftest import (
+    EN16931_RESOURCE,
+    FORMULA,
+    NS,
+    PDF_FORMAT,
+    REPORTLAB_PROVIDER,
+    REPORTLAB_TRANSFORM,
+    SAMPLE_RESOURCE,
+    STORE_LIMITS,
+    UBL_FORMAT,
+    UBL_SCHEMA,
+    VALIDATION_ACTIONS,
+    VALIDATION_RESOURCES,
+    XRECHNUNG_RESOURCE,
+    XSLT_PROVIDER,
+    invalid_invoice,
+    invoice_document,
+    make_pipeline,
+    offline_policy,
+    pdf_bytes,
+    pdf_text,
+    remote_policy,
+)
+
+CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
+CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+UBL_NS = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+GATES = ("invoice-valid", "invoice-valid.2", "invoice-valid.3")
+METHOD_NAMES = ("invoice_parties", "monetary_total", "tax_subtotals", "invoice_lines")
+EMBEDDED = (f"{NS}/resource/ubl-invoice-xhtml-xsl@1", f"{NS}/resource/xrechnung-invoice-css@1")
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch):
+    def deny_fetch(self: object, url: str, *, limits: object) -> object:
+        raise AssertionError(f"network fetch attempted: {url}")
+
+    def deny_dns(*args: object, **kwargs: object) -> object:
+        raise AssertionError("DNS resolution attempted")
+
+    monkeypatch.setattr(HttpClientTransport, "fetch", deny_fetch)
+    monkeypatch.setattr(socket, "getaddrinfo", deny_dns)
+
+
+def run_formula(pipeline, document, **options):
+    """List the formula routes and execute the single available candidate."""
+    routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA, **options)
+    assert [candidate.status for candidate in routes.available] == ["available"], [
+        item.remediation for item in routes.blocked
+    ]
+    assert routes.blocked == ()
+    (candidate,) = routes.available
+    assert len(candidate.steps) == 1
+    result = pipeline.run_route(candidate, document)
+    return SimpleNamespace(pipeline=pipeline, document=document, candidate=candidate, result=result)
+
+
+@pytest.fixture(scope="module")
+def direct_run(catalog, store, sample_xml):
+    """One real in-process ReportLab route execution over the validated sample."""
+    return run_formula(make_pipeline(catalog, store), invoice_document(sample_xml))
+
+
+@pytest.fixture(scope="module")
+def invalid_run(catalog, store, sample_xml):
+    """The same route over an invoice that breaks an EN 16931 calculation rule."""
+    invoice = invoice_document(invalid_invoice(sample_xml))
+    with (
+        mock.patch.object(
+            rl, "invoice_facts", side_effect=AssertionError("projected an invalid invoice")
+        ),
+        mock.patch.object(
+            rl, "_render_facts_pdf_bytes", side_effect=AssertionError("rendered an invalid invoice")
+        ),
+    ):
+        return run_formula(make_pipeline(catalog, store), invoice)
+
+
+@pytest.fixture(scope="module")
+def selected_run(granted_catalog, store, sample_xml):
+    """The route with the declared UBL methods selected under a host grant."""
+    return run_formula(
+        make_pipeline(granted_catalog, store),
+        invoice_document(sample_xml),
+        extension_policy=ExtensionPolicy(collections="defaults"),
+    )
+
+
+@pytest.fixture(scope="module")
+def runner_run(catalog, store, sample_xml):
+    """The route through the real prepared interpreter.
+
+    ReportLab is forced unavailable in this process so transport selection
+    picks the configured runner; the profile still validates in-process.
+    """
+    providers = ProviderRegistry(catalog=catalog)
+    providers.register(catalog.get(XSLT_PROVIDER), XsltProvider)
+    providers.configure(REPORTLAB_PROVIDER, paths={"runner-python": sys.executable})
+    with mock.patch.object(rl, "find_spec", lambda name: None):
+        run = run_formula(
+            make_pipeline(catalog, store, providers=providers), invoice_document(sample_xml)
+        )
+    assert run.candidate.transport == "runner"
+    return run
+
+
+# ---------------------------------------------------------------------------
+# 1. Pinned validation sources and the selected closure
+# ---------------------------------------------------------------------------
+
+
+def test_en16931_resource_uses_native_five_include_source(catalog, store):
+    record = catalog.get(EN16931_RESOURCE)
+    assert record.archive_entry == "schematron/EN16931-UBL-validation.sch"
+    assert record.entry_sha256 == "210bcd857ff342841e341b6e27ab9b0bb806e2a2ae4235451d57bc8ab541f75a"
+    source = store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
+    assert source is not None and source.digest == record.entry_sha256
+    assert source.final_url == record.url
+    assert [origin.chain[0] for origin in source.origins] == [record.url]
+    root = ET.fromstring(source.read_bytes())
+    assert [
+        include.attrib["href"]
+        for include in root.findall("{http://purl.oclc.org/dsdl/schematron}include")
+    ] == [
+        "abstract/EN16931-model.sch",
+        "abstract/EN16931-syntax.sch",
+        "UBL/EN16931-UBL-model.sch",
+        "UBL/EN16931-UBL-syntax.sch",
+        "codelist/EN16931-UBL-codes.sch",
+    ]
+    rules = catalog.get(XRECHNUNG_RESOURCE)
+    view = store.cached(rules, provenance=rules.provenance, authorize=lambda _r, _o: None)
+    assert view is not None and view.digest == rules.entry_sha256
+    assert view.final_url == rules.url
+
+
+def test_session_store_holds_exactly_the_selected_closure(catalog, store):
+    for ref in VALIDATION_RESOURCES | {SAMPLE_RESOURCE}:
+        assert store.contains(catalog.get(ref)), ref
+    for ref in EMBEDDED:
+        assert not store.contains(catalog.get(ref)), ref
+
+
+# ---------------------------------------------------------------------------
+# 2. The formula route is a gated, discovered candidate
+# ---------------------------------------------------------------------------
+
+
+def test_formula_route_is_one_gated_candidate_without_an_implementation(direct_run):
+    pipeline, document, candidate, _result = (
+        direct_run.pipeline,
+        direct_run.document,
+        direct_run.candidate,
+        direct_run.result,
+    )
+    assert candidate.id.startswith("formula-route-")
+    assert candidate.formula_id == FORMULA
+    assert [str(step.transform_id) for step in candidate.steps] == [REPORTLAB_TRANSFORM]
+    assert [str(step.provider_id) for step in candidate.steps] == [REPORTLAB_PROVIDER]
+    assert [str(step.input_format.catalog_id) for step in candidate.steps] == [
+        f"{NS}/format/ubl-invoice@1"
+    ]
+    assert [str(step.output_format.catalog_id) for step in candidate.steps] == [
+        f"{NS}/format/pdf@1"
+    ]
+    assert candidate.step_transports == ("in-process",)
+    assert candidate.transport == "in-process"
+    assert candidate.gates == GATES
+    assert not hasattr(candidate, "implementation_id")
+    first = candidate.plan.nodes["route.transform.0"]
+    assert isinstance(first, TransformNode)
+    assert first.gates == GATES
+    nodes = candidate.plan.nodes.values()
+    assert tuple(node.action for node in nodes if isinstance(node, GateNode)) == VALIDATION_ACTIONS
+    assert {node.id for node in nodes if isinstance(node, ValidateNode)} == set(VALIDATION_ACTIONS)
+    assert all(node.mode == GroupMode.ALL for node in nodes if isinstance(node, GroupNode))
+    listed = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA)
+    assert [route.id for route in listed.available] == [candidate.id]
+
+
+def test_the_formula_profile_supplies_the_binding_the_edge_requires(direct_run):
+    pipeline, document, candidate, _result = (
+        direct_run.pipeline,
+        direct_run.document,
+        direct_run.candidate,
+        direct_run.result,
+    )
+    # Without the formula's validation profile nothing binds ``ubl``, so the
+    # same edge is listed as a blocked candidate with its reason.
+    ordinary = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT)
+    assert ordinary.available == ()
+    (route,) = ordinary.blocked
+    assert route.status == "blocked"
+    assert route.formula_id is None
+    assert [str(step.transform_id) for step in route.steps] == [REPORTLAB_TRANSFORM]
+    assert route.id != candidate.id
+    assert route.gates == ()
+    assert any("missing required bindings: ubl" in item.summary for item in route.remediation), [
+        item.summary for item in route.remediation
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 3. Native validation
+# ---------------------------------------------------------------------------
+
+
+def test_native_validation_runs_all_three_schemas_and_preserves_original(
+    direct_run, catalog, sample_xml
+):
+    document, result = direct_run.document, direct_run.result
+    for action_id in VALIDATION_ACTIONS:
+        action = result.actions[action_id]
+        assert action.status.value == "executed", action_id
+        assert action.validity is Validity.VALID, action_id
+        assert [r for r in result.native_reports[action_id] if r is not None]
+    (xsd_report,) = [r for r in result.native_reports["ubl-xsd"] if r is not None]
+    assert isinstance(xsd_report, NativeDocumentReport)
+    for action_id in ("en16931", "xrechnung-rules"):
+        (report,) = [r for r in result.native_reports[action_id] if r is not None]
+        assert isinstance(report, SchematronReport), action_id
+    assert result.native_reports["en16931"][0].is_valid is True
+    # Strict native verdict retained: the sample trips only the advisory
+    # BR-DE-TMP-32 information rule, so the native report is invalid while
+    # the profile's explicit advisory policy keeps the action valid.
+    xrechnung_report = result.native_reports["xrechnung-rules"][0]
+    assert xrechnung_report.is_valid is False
+    assert xrechnung_report.failed_assertions
+    assert all(
+        outcome.flags and all(token in ("warning", "information") for token in outcome.flags)
+        for outcome in xrechnung_report.failed_assertions
+    )
+    assert result.actions["ubl"].status.value == "executed"
+    assert result.provenance.adapter_ids.count("pyxsd.schematron") >= 1
+    assert result.original_document.xdm is document.xdm
+    assert result.final_document.format == PDF_FORMAT
+    assert result.validity is Validity.VALID
+
+    root = ET.fromstring(sample_xml)
+    payable = root.find(f".//{{{CAC}}}LegalMonetaryTotal/{{{CBC}}}PayableAmount")
+    assert payable is not None and payable.text == "336.9"
+    assert catalog.get(SAMPLE_RESOURCE).entry_sha256 == (
+        "74fb09c609d5fba15a8c543060998d3b92858f56a81fb5b0ed244d6794e498d1"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. The ReportLab route
+# ---------------------------------------------------------------------------
+
+
+def _assert_clean_pdf(pdf: bytes) -> str:
+    assert pdf.startswith(b"%PDF") and len(pdf) > 1000
+    reader = PdfReader(io.BytesIO(pdf))
+    text = pdf_text(pdf)
+    assert "pyxsd" not in str(reader.metadata or {}).lower()
+    assert "pyxsd" not in text.lower()
+    for page in reader.pages:
+        contents = page.get_contents()
+        if contents is not None:
+            assert b"pyxsd" not in contents.get_data().lower()
+    return text
+
+
+def test_direct_reportlab_route_renders_exact_lexical_values(direct_run):
+    result = direct_run.result
+    text = _assert_clean_pdf(pdf_bytes(result))
+    # ReportLab formats the exact lexical "336.9" to two decimals at render time.
+    assert "336.90" in text
+    assert "[Seller trading name]" in text
+    assert "[Buyer name]" in text
+    assert "123456XX" in text
+    provenance = result.provenance
+    assert provenance.formula_id == FORMULA
+    assert not hasattr(provenance, "implementation_id")
+    assert provenance.transform_ids == (REPORTLAB_TRANSFORM,)
+    assert provenance.transport == "in-process"
+    assert provenance.step_transports == ("in-process",)
+    assert REPORTLAB_TRANSFORM in provenance.adapter_ids
+    assert result.final_document.format == PDF_FORMAT
+    assert base64.b64decode(result.final_document.xdm[0].lexical) == pdf_bytes(result)
+    binding = result.bindings["ubl"]
+    assert binding.name == "ubl"
+    assert binding.source_action == "ubl-xsd"
+    assert binding.bound_document is not None
+    assert binding.value is binding.bound_document.root
+    assert not hasattr(binding.bound_document.root, "invoice_parties")
+    assert binding.validity is Validity.VALID
+
+
+def test_resource_evidence_scopes_to_the_selected_route(direct_run):
+    result = direct_run.result
+    # The ReportLab edge names no resources of its own: the validation content
+    # is pinned by the lock (see below), and nothing from the XHTML path leaks
+    # into this route's evidence.
+    assert result.provenance.formula_resources == ()
+    assert result.provenance.resource_hashes == ()
+
+
+def test_invalid_invoice_blocks_the_render_without_a_partial_result(invalid_run, catalog):
+    document, result = invalid_run.document, invalid_run.result
+    assert result.validity is Validity.INVALID
+    assert result.actions["en16931"].validity is Validity.INVALID
+    assert result.actions["ubl-xsd"].validity is Validity.VALID
+    for action_id in VALIDATION_ACTIONS:
+        assert result.actions[action_id].status.value == "executed"
+        assert result.native_reports[action_id]
+    transform_actions = [key for key in result.actions if key.startswith("route.transform")]
+    assert transform_actions
+    for action_id in transform_actions:
+        assert result.actions[action_id].status.value == "blocked", action_id
+    # No PDF: the final document is still the original UBL invoice.
+    assert result.final_document is document
+    assert result.final_document.format == UBL_FORMAT
+    assert result.outputs == {}
+
+
+# ---------------------------------------------------------------------------
+# 5. Selected UBL methods
+# ---------------------------------------------------------------------------
+
+
+def test_declared_ubl_methods_reach_the_reportlab_edge(selected_run):
+    candidate, result = selected_run.candidate, selected_run.result
+    assert candidate.step_transports == ("in-process",)
+    assert result.validity is Validity.VALID
+    assert result.provenance.transform_ids == (REPORTLAB_TRANSFORM,)
+    binding = result.bindings["ubl"]
+    document = binding.bound_document
+    assert document is not None
+    for name in METHOD_NAMES:
+        assert callable(getattr(document.root, name, None)), name
+    total = document.root.monetary_total()
+    assert total[f"{{{CBC}}}PayableAmount"]["$"] == "336.9"
+    assert total[f"{{{CBC}}}TaxInclusiveAmount"]["$"] == "336.9"
+    facts = selected_invoice_facts(document)
+    assert facts["supplier"]["name"] == "[Seller trading name]"
+    assert facts["customer"]["name"] == "[Buyer name]"
+    assert len(facts["lines"]) == 2
+    text = _assert_clean_pdf(pdf_bytes(result))
+    assert "336.90" in text
+    assert "[Seller trading name]" in text
+    assert "[Buyer name]" in text
+
+
+class _SupplierNameOverride(InvoiceMixin):
+    """A compatible private override of one selected method."""
+
+    __slots__ = ()
+
+    @operation
+    def invoice_parties(self) -> LexicalValue:
+        parties = {role: dict(subtree) for role, subtree in super().invoice_parties().items()}
+        supplier = dict(parties["supplier"])
+        party = dict(supplier[f"{{{CAC}}}Party"])
+        party[f"{{{CAC}}}PartyName"] = {f"{{{CBC}}}Name": "Overridden Seller"}
+        supplier[f"{{{CAC}}}Party"] = party
+        parties["supplier"] = supplier
+        return parties
+
+
+def test_private_override_changes_one_fact_only_through_selected_methods(
+    granted_catalog, store, sample_xml
+):
+    assert importlib.util.find_spec("reportlab") is not None
+    private = Extensions()
+    private.for_type(f"{{{UBL_NS}}}InvoiceType", mixin=_SupplierNameOverride)
+    combined = granted_catalog.extensions_for(UBL_SCHEMA, extensions=private)
+    source = granted_catalog.schema_source(
+        UBL_SCHEMA, resource_policy=offline_policy(granted_catalog, store)
+    )
+    schema = source.compile(extensions=combined, fresh=True)
+    document = schema.parse(io.BytesIO(sample_xml))
+    assert document.report.error_count == 0
+    spec = next(item for item in combined.describe().operations if item.name == "invoice_parties")
+    spec.validate_result(document.root.invoice_parties())
+
+    base = source.compile(extensions="declared", fresh=True).parse(io.BytesIO(sample_xml))
+    base_facts = selected_invoice_facts(base)
+    overridden = selected_invoice_facts(document)
+    assert [key for key in base_facts if overridden[key] != base_facts[key]] == ["supplier"]
+    assert overridden["supplier"]["name"] == "Overridden Seller"
+    assert base_facts["supplier"]["name"] == "[Seller trading name]"
+
+    tree = XdmDocument.parse(sample_xml)
+    provenance = DocumentProvenance(SourceRef("01.01a-INVOICE_ubl.xml"))
+    view = ValidatedXdmView(
+        "ubl-xsd", tree, provenance, schema_pool=schema, checked_document=document
+    )
+    binding = BindingView(
+        "ubl",
+        document.root,
+        Validity.VALID,
+        "ubl-xsd",
+        validated_view=view,
+        bound_document=document,
+    )
+    input_document = invoice_document(sample_xml)
+    with mock.patch.object(Schema, "parse", side_effect=AssertionError("reparse forbidden")):
+        rendered = rl.ReportLabTransform(renderer=rl._load_reportlab()).transform(
+            TransformInput(input_document, {"ubl": binding}, {}), AdapterContext("override")
+        )
+        runner_rendered = rl.ReportLabRunnerTransform(python=sys.executable).transform(
+            TransformInput(input_document, {"ubl": binding}, {}), AdapterContext("override-runner")
+        )
+    for output in (rendered, runner_rendered):
+        text = _assert_clean_pdf(base64.b64decode(output.xdm[0].lexical))
+        assert "Overridden Seller" in text
+        assert "[Seller trading name]" not in text
+        assert "336.90" in text
+    # A grammar-only document binds no methods: canonical facts win.
+    grammar = source.compile(fresh=True)
+    assert not hasattr(grammar.parse(io.BytesIO(sample_xml)).root, "invoice_parties")
+    canonical = grammar.parse(io.BytesIO(sample_xml))
+    canonical_view = ValidatedXdmView(
+        "ubl-xsd", tree, provenance, schema_pool=grammar, checked_document=canonical
+    )
+    grammar_binding = BindingView(
+        "ubl",
+        canonical.root,
+        Validity.VALID,
+        "ubl-xsd",
+        validated_view=canonical_view,
+        bound_document=canonical,
+    )
+    text = pdf_text(
+        base64.b64decode(
+            rl.ReportLabTransform(renderer=rl._load_reportlab())
+            .transform(
+                TransformInput(input_document, {"ubl": grammar_binding}, {}),
+                AdapterContext("canonical"),
+            )
+            .xdm[0]
+            .lexical
+        )
+    )
+    assert "[Seller trading name]" in text
+    assert "Overridden Seller" not in text
+
+
+# ---------------------------------------------------------------------------
+# 6. Prepared runner transport
+# ---------------------------------------------------------------------------
+
+
+def test_prepared_runner_route(direct_run, runner_run):
+    inprocess, result = direct_run.candidate, runner_run.result
+    candidate = runner_run.candidate
+    assert candidate.transport == "runner"
+    assert candidate.step_transports == ("runner",)
+    assert candidate.gates == inprocess.gates
+    assert candidate.formula_id == FORMULA
+    assert result.validity is Validity.VALID
+    assert result.provenance.transport == "runner"
+    assert result.provenance.step_transports == ("runner",)
+    assert result.provenance.transform_ids == (REPORTLAB_TRANSFORM,)
+    text = _assert_clean_pdf(pdf_bytes(result))
+    assert "336.90" in text
+    assert pdf_text(pdf_bytes(direct_run.result)) == text
+
+
+# ---------------------------------------------------------------------------
+# 7. Missing, changed, and over-budget resources
+# ---------------------------------------------------------------------------
+
+
+def _blocked(catalog, store, sample_xml, policy=None):
+    pipeline = make_pipeline(catalog, store, policy=policy)
+    document = invoice_document(sample_xml)
+    routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA)
+    assert routes.available == ()
+    (candidate,) = routes.blocked
+    assert candidate.remediation
+    with pytest.raises(RoutePlanningError) as caught:
+        pipeline.run_route(candidate, document)
+    assert caught.value.code == "route-blocked"
+    return candidate
+
+
+def test_missing_verified_resource_blocks_the_route(catalog, sample_xml, tmp_path):
+    fresh = VerifiedResourceStore(ResourceCache(tmp_path / "empty-cache"), STORE_LIMITS)
+    blocked = _blocked(catalog, fresh, sample_xml)
+    summaries = [item.summary for item in blocked.remediation]
+    assert any(
+        EN16931_RESOURCE in summary or f"{NS}/resource/ubl-invoice-2.3-xsd@2021-06-15" in summary
+        for summary in summaries
+    ), summaries
+    assert summaries and all("pyxsd catalog fetch" in summary for summary in summaries)
+
+
+def test_changed_cached_bytes_block_the_route(catalog, store, sample_xml):
+    record = catalog.get(EN16931_RESOURCE)
+    object_path = store.cache.root / "objects" / "sha256" / record.sha256
+    original = object_path.read_bytes()
+    tampered = bytearray(original)
+    tampered[len(tampered) // 2] ^= 0xFF
+    object_path.write_bytes(bytes(tampered))
+    try:
+        blocked = _blocked(catalog, store, sample_xml)
+        assert any(
+            EN16931_RESOURCE in item.summary and "SHA-256" in item.summary
+            for item in blocked.remediation
+        ), [item.summary for item in blocked.remediation]
+    finally:
+        store.put(
+            record,
+            ResourceData(record.url, original),
+            provenance=record.provenance,
+            refresh=True,
+        )
+    assert object_path.read_bytes() == original
+    assert store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
+
+
+def test_over_budget_resource_blocks_the_route(catalog, store, sample_xml):
+    limited = VerifiedResourceStore(
+        store.cache,
+        ResourceLimits(source_bytes=256 * 1024 * 1024, member_bytes=1024, total_bytes=2048),
+    )
+    policy = CatalogResourcePolicy(
+        catalog, remote_policy(), store=limited, fetch_mode=FetchMode.OFFLINE
+    )
+    blocked = _blocked(catalog, store, sample_xml, policy=policy)
+    assert any("member_bytes" in item.summary for item in blocked.remediation), [
+        item.summary for item in blocked.remediation
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 8. Locks and bundles over the discovered route
+# ---------------------------------------------------------------------------
+
+
+def test_lock_pins_the_discovered_route_and_logical_manifests(catalog, granted_catalog):
+    lock = CatalogLock.create(catalog, FORMULA, transforms=[REPORTLAB_TRANSFORM])
+    document = json.loads(lock.to_json())
+    assert document["lock_version"] == 1
+    assert document["records"]["formula"] == FORMULA
+    assert document["records"]["transforms"] == [REPORTLAB_TRANSFORM]
+    assert f"{NS}/profile/xrechnung-invoice@1" in document["records"]["dependencies"]
+    assert f"{NS}/format/pdf@1" in document["records"]["dependencies"]
+    assert "implementation" not in json.dumps(document)
+    assert {item["manifest_id"] for item in document["manifests"].values()} >= {
+        "xrechnung/validation",
+        "xrechnung/publication",
+        "ubl/schema",
+        "pdf/format",
+    }
+    assert set(document["resources"]) == VALIDATION_RESOURCES
+    assert lock.verify(catalog) == ()
+    assert CatalogLock.from_json(lock.to_json()).to_json() == lock.to_json()
+    # The grammar-only route never depends on extension activation.
+    granted_lock = CatalogLock.create(
+        granted_catalog, FORMULA, transforms=[REPORTLAB_TRANSFORM]
+    ).to_json()
+    assert granted_lock == lock.to_json()
+
+
+def test_bundle_carries_the_url_pinned_closure_and_imports_offline(
+    catalog, store, sample_xml, tmp_path
+):
+    resolved = resolve_formula(catalog, FORMULA)
+    destination = tmp_path / "xrechnung-invoice-pdf.bundle.tar.zst"
+    index = build_bundle(
+        resolved,
+        store,
+        destination,
+        catalog=catalog,
+        transforms=[REPORTLAB_TRANSFORM],
+        extension_policy="off",
+    )
+    bundled = {item.resource_id: item for item in index.resources}
+    # Embedded assets ship with the package; only HTTPS-pinned content is bundled.
+    assert set(bundled) == VALIDATION_RESOURCES
+    assert all(item.source_url for item in bundled.values())
+    assert destination.is_file()
+
+    fresh = VerifiedResourceStore(ResourceCache(tmp_path / "fresh-cache"), STORE_LIMITS)
+    lock = CatalogLock.create(
+        catalog, FORMULA, transforms=[REPORTLAB_TRANSFORM], extension_policy="off"
+    )
+    report = import_bundle(destination, catalog=catalog, store=fresh, lock=lock)
+    assert set(report.resources) == VALIDATION_RESOURCES
+    assert set(report.imported) == VALIDATION_RESOURCES
+    assert report.existing == ()
+    for ref in VALIDATION_RESOURCES:
+        record = catalog.get(ref)
+        assert fresh.contains(record)
+        view = fresh.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
+        assert view is not None and view.archive is not None
+        assert len(view.archive.read_bytes()) > 0
+    # The locked, freshly imported store plans the route fully offline; the
+    # embedded stylesheet is still read from the package, never imported.
+    pipeline = make_pipeline(catalog, fresh)
+    routes = pipeline.routes(
+        invoice_document(sample_xml), PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA
+    )
+    assert [(candidate.status, candidate.step_transports) for candidate in routes.available] == [
+        ("available", ("in-process",))
+    ]
+    assert not fresh.contains(catalog.get(EMBEDDED[0]))

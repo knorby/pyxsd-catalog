@@ -17,7 +17,6 @@ PACKAGES = {
     "svg_xhtml": ("adapter",),
     "weasyprint": ("adapter", "fetch", "runner"),
     "xhtml": ("adapter", "composition"),
-    "xrechnung_reportlab": ("adapter", "binding", "runner"),
 }
 ENTRY_POINTS = {
     "html5lib": "pyxsd_catalog.adapters.html5lib:provider",
@@ -26,7 +25,7 @@ ENTRY_POINTS = {
     "svg-xhtml": "pyxsd_catalog.adapters.svg_xhtml:provider",
     "xhtml-resources": "pyxsd_catalog.adapters.xhtml:provider",
     "weasyprint": "pyxsd_catalog.adapters.weasyprint:provider",
-    "xrechnung-reportlab": "pyxsd_catalog.adapters.xrechnung_reportlab:provider",
+    "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
 }
 
 
@@ -49,11 +48,18 @@ def test_adapter_is_a_package_with_named_concrete_modules(name, modules):
 def test_provider_entry_points_resolve_through_package_and_adapter():
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert config["project"]["entry-points"]["pyxsd.providers"] == ENTRY_POINTS
-    for target in ENTRY_POINTS.values():
+    for name, target in ENTRY_POINTS.items():
         module_name, attribute = target.split(":")
         package = _module(module_name)
-        adapter = _module(f"{module_name}.adapter")
         assert getattr(package, attribute) is package.provider
+        if name == "xrechnung-reportlab":
+            # The ReportLab provider is family-local: one concrete adapter
+            # module owns discovery, transports, and invocation.
+            assert module_name == "pyxsd_catalog.xrechnung.adapters.reportlab"
+            assert Path(package.__file__).resolve().name == "reportlab.py"
+            assert not (ADAPTERS / "xrechnung_reportlab").exists()
+            continue
+        adapter = _module(f"{module_name}.adapter")
         assert package.provider is adapter.provider
         assert getattr(package, attribute) is adapter.provider
 
@@ -146,37 +152,42 @@ def test_xhtml_package_reexports_provider_transforms_and_composition_types():
     assert package._PACKAGE_FORMAT is composition._PACKAGE_FORMAT
 
 
-def test_xrechnung_reportlab_package_reexports_transforms_binding_and_compat():
-    package = _module("pyxsd_catalog.adapters.xrechnung_reportlab")
-    adapter = _module("pyxsd_catalog.adapters.xrechnung_reportlab.adapter")
-    binding = _module("pyxsd_catalog.adapters.xrechnung_reportlab.binding")
-    runner = _module("pyxsd_catalog.adapters.xrechnung_reportlab.runner")
-    presentation = _module("pyxsd_catalog.xrechnung.reportlab")
+def test_xrechnung_reportlab_is_a_family_local_adapter_and_runner():
+    adapter = _module("pyxsd_catalog.xrechnung.adapters.reportlab")
+    presentation = _module("pyxsd_catalog.xrechnung.presentation")
+    runner = _module("pyxsd_catalog.xrechnung.runners.reportlab")
     projections = _module("pyxsd_catalog.ubl.projections")
-    invoice = _module("pyxsd_catalog.ubl.invoice")
-    assert package.provider is adapter.provider
-    assert package.ReportLabProvider is adapter.ReportLabProvider
-    assert package.ReportLabTransform is adapter.ReportLabTransform
-    assert package.ReportLabRunnerTransform is runner.ReportLabRunnerTransform
-    assert package._load_reportlab is presentation._load_reportlab
-    assert package._load_reportlab is adapter._load_reportlab
-    assert package._Renderer is presentation._Renderer
-    assert package._invoice_facts is projections.invoice_facts
-    assert package._mapping is invoice._mapping
-    assert package._elements is invoice._elements
-    assert package.money is presentation.money
-    assert package.percent is presentation.percent
-    assert package.render_pdf_bytes is presentation.render_pdf_bytes
-    assert package.render_facts_pdf_bytes is presentation.render_facts_pdf_bytes
-    assert package._bind_document is binding._bind_document
-    assert package._bound_document is binding._bound_document
+    package_root = Path(_module("pyxsd_catalog").__file__).resolve().parent
+    assert Path(adapter.__file__).resolve().relative_to(package_root) == Path(
+        "xrechnung/adapters/reportlab.py"
+    )
+    assert Path(runner.__file__).resolve().relative_to(package_root) == Path(
+        "xrechnung/runners/reportlab.py"
+    )
+    assert adapter.provider is adapter.ReportLabProvider
+    assert adapter._load_reportlab is presentation._load_reportlab
+    assert adapter._render_facts_pdf_bytes is presentation._render_facts_pdf_bytes
+    assert adapter._Renderer is presentation._Renderer
+    assert adapter.invoice_facts is projections.invoice_facts
+    assert adapter.selected_invoice_facts is projections.selected_invoice_facts
+    assert runner.__name__ == adapter._RUNNER_MODULE
+    assert runner.render_facts_pdf_bytes is presentation.render_facts_pdf_bytes
+    assert runner._load_reportlab is presentation._load_reportlab
+    assert set(adapter.__all__) == {
+        "ReportLabProvider",
+        "ReportLabRunnerTransform",
+        "ReportLabTransform",
+        "provider",
+    }
+    assert importlib.util.find_spec("pyxsd_catalog.adapters.xrechnung_reportlab") is None
+    assert importlib.util.find_spec("pyxsd_catalog.runners.reportlab") is None
 
 
 @pytest.mark.parametrize(
     "module_name",
     [
         "pyxsd_catalog.adapters.weasyprint.runner",
-        "pyxsd_catalog.adapters.xrechnung_reportlab.runner",
+        "pyxsd_catalog.xrechnung.adapters.reportlab",
     ],
 )
 def test_runner_package_root_points_at_the_import_root(module_name):

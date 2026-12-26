@@ -922,10 +922,6 @@ reportlab = [
 weasyprint = [
     { name = "weasyprint" },
 ]
-xrechnung = [
-    { name = "reportlab" },
-    { name = "weasyprint" },
-]
 
 [package.dev-dependencies]
 dev = [
@@ -942,11 +938,9 @@ dev = [
 requires-dist = [
     { name = "html5lib", marker = "extra == 'html5lib'", specifier = ">=1.1" },
     { name = "reportlab", marker = "extra == 'reportlab'", specifier = ">=5,<6" },
-    { name = "reportlab", marker = "extra == 'xrechnung'", specifier = ">=5,<6" },
     { name = "weasyprint", marker = "extra == 'weasyprint'", specifier = ">=70,<71" },
-    { name = "weasyprint", marker = "extra == 'xrechnung'", specifier = ">=70,<71" },
 ]
-provides-extras = ["html5lib", "reportlab", "weasyprint", "xrechnung"]
+provides-extras = ["html5lib", "reportlab", "weasyprint"]
 
 [package.metadata.requires-dev]
 dev = [

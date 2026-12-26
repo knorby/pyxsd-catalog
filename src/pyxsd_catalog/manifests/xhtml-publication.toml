@@ -22,22 +22,6 @@ output = "format/pdf@1"
 provider = "provider/weasyprint@adapter-1"
 capability = "render.xhtml.pdf"
 
-[implementations.xrechnung-xhtml-weasyprint]
-revision = "2"
-description = "XHTML composition and WeasyPrint implementation of the XRechnung invoice PDF formula."
-formula = "formula/xrechnung-invoice-pdf@1"
-steps = [
-  "transform/ubl-invoice-xhtml@1",
-  "transform/xhtml-resources@2",
-  "transform/xhtml-pdf@2",
-]
-guarantees = ["valid-invoice", "preserves-lexical-values"]
-modes = [
-  { transport = "in-process", requirements = ["requirement/weasyprint-python@1"] },
-  { transport = "cli", requirements = ["requirement/weasyprint-cli@1"] },
-  { transport = "runner", requirements = ["requirement/weasyprint-runner@1"] },
-]
-
 [formulas.xhtml-pdf]
 revision = "2"
 description = "Render a self-contained XHTML resource-package@2 document to PDF."

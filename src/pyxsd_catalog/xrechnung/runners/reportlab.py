@@ -1,10 +1,10 @@
 """Prepared-interpreter runner rendering XRechnung facts to PDF.
 
-Executed as ``python -m pyxsd_catalog.runners.reportlab`` with one
+Executed as ``python -m pyxsd_catalog.xrechnung.runners.reportlab`` with one
 protocol-v1 request on stdin and one reply on stdout. The runner touches
 no file and no network; it renders the request's JSON-safe ``facts``
-object through the shared :mod:`pyxsd_catalog.xrechnung.reportlab`
-presentation. ReportLab is imported lazily by that module; importing this
+object through the family's shared :mod:`pyxsd_catalog.xrechnung.presentation`
+layout. ReportLab is imported lazily by that module; importing this
 module never imports the renderer.
 """
 
@@ -21,7 +21,7 @@ from pyxsd_catalog.runners._protocol import (
     read_request,
     write_reply,
 )
-from pyxsd_catalog.xrechnung.reportlab import _load_reportlab, render_facts_pdf_bytes
+from pyxsd_catalog.xrechnung.presentation import _load_reportlab, render_facts_pdf_bytes
 
 __all__ = ["CAPABILITY", "main", "probe", "render"]
 

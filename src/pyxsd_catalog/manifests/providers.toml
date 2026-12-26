@@ -22,10 +22,3 @@ kind = "python"
 distribution = "pyxsd-catalog"
 entry_point = "weasyprint"
 capabilities = ["render.xhtml.pdf"]
-
-[providers.xrechnung-reportlab]
-revision = "adapter-1"
-kind = "python"
-distribution = "pyxsd-catalog"
-entry_point = "xrechnung-reportlab"
-capabilities = ["render.xrechnung.pdf"]

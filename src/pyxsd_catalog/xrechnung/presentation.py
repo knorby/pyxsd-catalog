@@ -1,6 +1,13 @@
 """ReportLab presentation and PDF layout for XRechnung invoices.
 
-This module owns ReportLab loading, invoice fact formatting, and PDF layout.
+This family module owns ReportLab loading, invoice fact formatting, and PDF
+layout over the JSON-safe invoice facts built by
+:func:`pyxsd_catalog.ubl.projections.invoice_facts` or
+:func:`pyxsd_catalog.ubl.projections.selected_invoice_facts`. It depends on
+no pipeline or adapter context: the ReportLab provider and its prepared runner
+in :mod:`pyxsd_catalog.xrechnung.adapters.reportlab` and
+:mod:`pyxsd_catalog.xrechnung.runners.reportlab` only transport those facts.
+
 ReportLab is an optional dependency of the ``pyxsd_catalog[reportlab]`` extra
 and is imported lazily, only when a public render operation is called or a
 renderer is explicitly loaded; importing this module never imports ReportLab.
@@ -8,9 +15,8 @@ Rendering happens in memory (``BytesIO``) and returns a binary PDF document;
 nothing is written to a path.
 
 Monetary and quantity values arrive as the document's exact lexical strings
-through :func:`pyxsd_catalog.ubl.projections.invoice_facts` (``"336.9"`` is
-never converted to a float); two-decimal display formatting is a render-time
-decision applied with :class:`~decimal.Decimal`.
+(``"336.9"`` is never converted to a float); two-decimal display formatting is
+a render-time decision applied with :class:`~decimal.Decimal`.
 """
 
 from __future__ import annotations

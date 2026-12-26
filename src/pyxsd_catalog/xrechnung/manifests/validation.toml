@@ -1,0 +1,88 @@
+catalog_version = 1
+manifest_id = "xrechnung/validation"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-26"
+
+[resources.en16931-ubl-validation]
+revision = "validation-1.3.16"
+description = "EN 16931 UBL Schematron validation rules."
+url = "https://github.com/ConnectingEurope/eInvoicing-EN16931/releases/download/validation-1.3.16/en16931-ubl-1.3.16.zip"
+sha256 = "bafada015efbc5248bf5e05ad2191e1d9833ef96e9dd5f4bce420a747342da85"
+byte_size = 2650024
+archive_entry = "schematron/EN16931-UBL-validation.sch"
+entry_sha256 = "210bcd857ff342841e341b6e27ab9b0bb806e2a2ae4235451d57bc8ab541f75a"
+media_type = "application/zip"
+license = "Apache-2.0"
+role = "EN 16931 UBL Schematron rules"
+
+[resources.xrechnung-ubl-validation]
+revision = "2.6.0"
+description = "XRechnung UBL validation artefacts."
+url = "https://projekte.kosit.org/api/v4/projects/356/packages/maven/de/xeinkauf/xrechnung-3.0.2-schematron/2.6.0/xrechnung-3.0.2-schematron-2.6.0.zip"
+sha256 = "ca5e07afd04e72cd283d581590ffff3a15f4aac9d2f40c993345d78e67ea22b4"
+byte_size = 66380
+archive_entry = "schematron/ubl/XRechnung-UBL-validation.sch"
+entry_sha256 = "e143facbe9e6a39cc89d68de0576e81806f21a64830b102250c706a524f35ee6"
+media_type = "application/zip"
+license = "Apache-2.0"
+role = "XRechnung UBL Schematron rules"
+
+[resources.kosit-xrechnung-sample]
+revision = "v2026-08-31"
+description = "KoSIT XRechnung test suite sample invoice."
+url = "https://github.com/itplr-kosit/xrechnung-testsuite/archive/refs/tags/v2026-08-31.zip"
+sha256 = "f31ba403a93223c2862af695cf0150f0a229bfc5ab0aa41736cf972f9944b69b"
+byte_size = 5610899
+archive_entry = "xrechnung-testsuite-2026-08-31/src/test/business-cases/standard/01.01a-INVOICE_ubl.xml"
+entry_sha256 = "74fb09c609d5fba15a8c543060998d3b92858f56a81fb5b0ed244d6794e498d1"
+media_type = "application/zip"
+license = "Apache-2.0"
+role = "XRechnung test invoice"
+
+[schemas."en16931-ubl-1.3.16"]
+revision = "1"
+language = "schematron"
+resource = "resource/en16931-ubl-validation@validation-1.3.16"
+closure = ["resource/en16931-ubl-validation@validation-1.3.16"]
+acquisition = { origins = ["https://github.com", "https://release-assets.githubusercontent.com"], max_response_bytes = 83886080 }
+
+[schemas."xrechnung-ubl-3.0.2"]
+revision = "1"
+language = "schematron"
+resource = "resource/xrechnung-ubl-validation@2.6.0"
+closure = ["resource/xrechnung-ubl-validation@2.6.0"]
+acquisition = { origins = ["https://projekte.kosit.org"], max_response_bytes = 83886080 }
+
+[profiles.xrechnung-invoice]
+revision = "1"
+description = "Validate an XRechnung UBL invoice and bind its typed model."
+source_format = "format/ubl-invoice@1"
+actions = [
+  { id = "ubl-xsd", kind = "validate", schema = "schema/ubl-invoice-2.3@1" },
+  { id = "en16931", kind = "validate", schema = "schema/en16931-ubl-1.3.16@1", options = { advisory_flags = true } },
+  { id = "xrechnung-rules", kind = "validate", schema = "schema/xrechnung-ubl-3.0.2@1", options = { advisory_flags = true, limits = { execution = { max_annotations = 4194304 } } } },
+  { id = "ubl", kind = "bind", from = "ubl-xsd", name = "ubl" },
+  { id = "invoice-valid", kind = "gate", require = ["ubl-xsd", "en16931", "xrechnung-rules"] },
+]
+bindings = ["ubl"]
+
+[requirements.ubl-invoice-xsd]
+revision = "1"
+layer = "data"
+kind = "resource"
+requires = { resource = "resource/ubl-invoice-2.3-xsd@2021-06-15" }
+setup = { summary = "Install or fetch the pinned UBL 2.3 schema closure." }
+
+[requirements.en16931-validation]
+revision = "1"
+layer = "data"
+kind = "resource"
+requires = { resource = "resource/en16931-ubl-validation@validation-1.3.16" }
+setup = { summary = "Install or fetch the pinned EN 16931 UBL validation archive." }
+
+[requirements.xrechnung-validation]
+revision = "1"
+layer = "data"
+kind = "resource"
+requires = { resource = "resource/xrechnung-ubl-validation@2.6.0" }
+setup = { summary = "Install or fetch the pinned XRechnung UBL validation archive." }

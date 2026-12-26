@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import configparser
+import hashlib
 import subprocess
 import tarfile
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -21,6 +23,11 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/svg/manifests/operations.toml",
     "pyxsd_catalog/ubl/manifests/schema.toml",
     "pyxsd_catalog/ubl/manifests/operations.toml",
+    "pyxsd_catalog/xrechnung/manifests/validation.toml",
+    "pyxsd_catalog/xrechnung/manifests/publication.toml",
+    "pyxsd_catalog/xslt/manifests/provider.toml",
+    "pyxsd_catalog/xhtml/manifests/format.toml",
+    "pyxsd_catalog/pdf/manifests/format.toml",
 )
 MIGRATED_SCHEMAS = (
     "bpmn",
@@ -29,7 +36,20 @@ MIGRATED_SCHEMAS = (
     "opendrive",
     "svg",
     "ubl",
+    "xrechnung",
 )
+# Package-embedded assets: exactly the files the family's resource records
+# declare by package-relative ``path``, pinned by digest in its publication
+# manifest.
+EMBEDDED_ASSETS = {
+    "pyxsd_catalog/xrechnung/assets/invoice-xhtml.xsl": (
+        "c5546bea0c4135cf210d8aac7507666bbe57acfa6487364d0f7e145dca2efb6b"
+    ),
+    "pyxsd_catalog/xrechnung/assets/invoice.css": (
+        "2de569a6f3e2bc5ccf30a1a570a4a83b3ffe6b4f2cfbd99a9f0f7913a2afade7"
+    ),
+}
+BACKEND_EXTRAS = {"html5lib", "reportlab", "weasyprint"}
 
 
 @pytest.fixture(scope="module")
@@ -76,6 +96,78 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
         assert "official" not in catalog_points
 
 
+def test_wheel_and_sdist_ship_exactly_the_embedded_xrechnung_assets(distributions):
+    wheel, sdist = distributions
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+        embedded = {name for name in names if "/assets/" in name}
+        assert embedded == set(EMBEDDED_ASSETS)
+        for name, digest in EMBEDDED_ASSETS.items():
+            assert hashlib.sha256(archive.read(name)).hexdigest() == digest
+        for name in (
+            "pyxsd_catalog/xrechnung/adapters/reportlab.py",
+            "pyxsd_catalog/xrechnung/runners/reportlab.py",
+            "pyxsd_catalog/xrechnung/presentation.py",
+        ):
+            assert archive.read(name) == (ROOT / "src" / name).read_bytes()
+        assert not {name for name in names if "xrechnung_reportlab" in name}
+        assert "pyxsd_catalog/runners/reportlab.py" not in names
+        assert "pyxsd_catalog/xrechnung/schemas.py" not in names
+        assert "pyxsd_catalog/xrechnung/reportlab.py" not in names
+        metadata = archive.read(f"{DIST_INFO}/METADATA").decode("utf-8")
+        assert {
+            line.removeprefix("Provides-Extra: ")
+            for line in metadata.splitlines()
+            if line.startswith("Provides-Extra: ")
+        } == BACKEND_EXTRAS
+        assert "extra == 'xrechnung'" not in metadata
+        points = configparser.ConfigParser()
+        points.read_string(archive.read(f"{DIST_INFO}/entry_points.txt").decode("utf-8"))
+        assert points["pyxsd.providers"]["xrechnung-reportlab"] == (
+            "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
+        )
+        assert not [
+            value
+            for value in dict(points["pyxsd.providers"]).values()
+            if "xrechnung_reportlab" in value
+        ]
+    with tarfile.open(sdist, "r:gz") as archive:
+        files = {
+            member.name.removeprefix("pyxsd_catalog-0.1.0/"): member
+            for member in archive.getmembers()
+            if member.isfile()
+        }
+        assert {name for name in files if "/assets/" in name} == {
+            f"src/{name}" for name in EMBEDDED_ASSETS
+        }
+        for name in EMBEDDED_ASSETS:
+            assert (
+                archive.extractfile(files[f"src/{name}"]).read()
+                == (ROOT / "src" / name).read_bytes()
+            )
+        assert "components/xrechnung" not in files
+        assert not any(name.startswith("components/xrechnung/") for name in files)
+        assert "src/pyxsd_catalog/manifests/xrechnung.toml" not in files
+        assert "src/pyxsd_catalog/manifests/profiles.toml" not in files
+
+
+def test_sdist_pyproject_declares_backend_extras_only(distributions):
+    _, sdist = distributions
+    with tarfile.open(sdist, "r:gz") as archive:
+        member = next(
+            member
+            for member in archive.getmembers()
+            if member.name == "pyxsd_catalog-0.1.0/pyproject.toml"
+        )
+        config = tomllib.loads(archive.extractfile(member).read().decode("utf-8"))
+    assert config["project"]["dependencies"] == []
+    assert set(config["project"]["optional-dependencies"]) == BACKEND_EXTRAS
+    assert (
+        config["project"]["entry-points"]["pyxsd.providers"]["xrechnung-reportlab"]
+        == "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
+    )
+
+
 def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(distributions):
     _, sdist = distributions
     prefix = "pyxsd_catalog-0.1.0/"
@@ -92,7 +184,13 @@ def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(dis
             assert f"src/pyxsd_catalog/{family}/schemas.py" not in files
             assert f"src/pyxsd_catalog/manifests/{family}.toml" not in files
         assert "src/pyxsd_catalog/manifests/pandoc.toml" in files
-        for old in ("ubl.toml", "ubl-extensions.toml", "ubl-methods.toml"):
+        for old in (
+            "ubl.toml",
+            "ubl-extensions.toml",
+            "ubl-methods.toml",
+            "xrechnung.toml",
+            "profiles.toml",
+        ):
             assert f"src/pyxsd_catalog/manifests/{old}" not in files
         assert "src/pyxsd_catalog/_schemas.py" not in files
         for name in (

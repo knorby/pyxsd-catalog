@@ -9,13 +9,21 @@ Catalog-owned components
 ------------------------
 
 The OASIS XML catalog mappings for CityGML, MusicXML, and UBL under
-components/citygml/, components/musicxml/, and components/ubl/, and the
-XRechnung invoice stylesheet and CSS under components/xrechnung/, are
+components/citygml/, components/musicxml/, and components/ubl/ are
 catalog-owned Apache-2.0 files published independently from this repository.
 Each manifest pins the component URL, SHA-256 digest, license, and provenance
 metadata; each family README records the Apache-2.0 terms and independent
 revision/publication boundary. Licensing of the XML sources they reference is
 separate.
+
+The XRechnung UBL invoice to XHTML stylesheet and the XRechnung invoice print
+stylesheet under src/pyxsd_catalog/xrechnung/assets/ are catalog-owned
+Apache-2.0 files that ship inside this wheel and source distribution. The
+family manifest src/pyxsd_catalog/xrechnung/manifests/publication.toml pins
+each by package-relative path, SHA-256 digest, byte size, media type, license,
+and role; examples/xrechnung/SOURCES.md records the component revision, its
+first publication, and the Apache-2.0 terms. Licensing of the UBL and
+XRechnung schemas and validation artifacts they accompany is separate.
 
 External third-party components (not bundled)
 ---------------------------------------------
@@ -69,8 +77,9 @@ distribution. Preserve their upstream notices and terms:
   dedicated component archive with its modification notice and license text.
 * ubl.toml: the UBL 2.3 archive carries the OASIS copyright notice; the
   manifest records permission to redistribute it unmodified with that notice.
-* xrechnung.toml: the EN 16931 and KoSIT XRechnung validation artifacts and
-  KoSIT test suite are Apache-2.0 under their upstream notices.
+* xrechnung/manifests/validation.toml: the EN 16931 and KoSIT XRechnung
+  validation artifacts and KoSIT test suite are Apache-2.0 under their
+  upstream notices.
 
 Provider dependencies and executables retain their own licenses. Their entry
 points and setup records do not distribute copies of those tools.

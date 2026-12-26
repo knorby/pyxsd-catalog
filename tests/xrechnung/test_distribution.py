@@ -1,0 +1,171 @@
+"""Distribution metadata for the XRechnung family: backend extras and entry points.
+
+Reads the installed ``pyxsd-catalog`` distribution metadata and the source
+``pyproject.toml``: extras name installable Python backends only, the ReportLab
+provider entry point targets the family-local adapter, and the base
+distribution stays importable and discoverable without any optional backend.
+"""
+
+from __future__ import annotations
+
+import importlib.metadata as metadata
+import json
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from pyxsd.catalog import Catalog
+from pyxsd.providers import ProviderRegistry
+from pyxsd_catalog.xrechnung.adapters import reportlab as rl
+from xrechnung.conftest import REPORTLAB_PROVIDER
+
+ROOT = Path(__file__).resolve().parents[2]
+BACKENDS = {
+    "html5lib": ["html5lib>=1.1"],
+    "reportlab": ["reportlab>=5,<6"],
+    "weasyprint": ["weasyprint>=70,<71"],
+}
+REQUIRES = [
+    "html5lib>=1.1; extra == 'html5lib'",
+    "reportlab<6,>=5; extra == 'reportlab'",
+    "weasyprint<71,>=70; extra == 'weasyprint'",
+]
+
+
+def own_points(group: str) -> dict[str, str]:
+    return {
+        point.name: point.value
+        for point in metadata.entry_points(group=group)
+        if point.dist is not None and point.dist.name == "pyxsd-catalog"
+    }
+
+
+def test_extras_name_backends_only():
+    dist = metadata.distribution("pyxsd-catalog")
+    extras = dist.metadata.get_all("Provides-Extra") or []
+    requires = dist.metadata.get_all("Requires-Dist") or []
+    assert sorted(extras) == sorted(BACKENDS)
+    assert sorted(requires) == sorted(REQUIRES)
+    assert all("extra ==" in requirement for requirement in requires)
+    assert all(f"extra == '{name}'" in " ".join(requires) for name in BACKENDS)
+    assert "extra == 'xrechnung'" not in " ".join(requires)
+
+
+def test_optional_dependencies_declare_no_vocabulary_or_tool_extra():
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert config["project"]["dependencies"] == []
+    assert config["project"]["optional-dependencies"] == BACKENDS
+    assert "xrechnung" not in config["project"]["optional-dependencies"]
+    assert not {"pandoc", "resvg", "svg", "ubl", "pdf", "xhtml"} & set(
+        config["project"]["optional-dependencies"]
+    )
+
+
+def test_provider_entry_point_targets_the_family_local_adapter(catalog: Catalog):
+    providers = own_points("pyxsd.providers")
+    assert providers["xrechnung-reportlab"] == "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
+    assert not [value for value in providers.values() if "xrechnung_reportlab" in value]
+    assert own_points("pyxsd.catalog") == {"pyxsd-catalog": "pyxsd_catalog.catalog:source"}
+    bindings = own_points("pyxsd.bindings")
+    assert "xrechnung" not in bindings
+    assert bindings["ubl"] == "pyxsd_catalog.ubl.extensions:ubl_extensions"
+
+    record = catalog.get(REPORTLAB_PROVIDER)
+    assert record.entry_point in providers
+    (point,) = [
+        point
+        for point in metadata.entry_points(group="pyxsd.providers", name=record.entry_point)
+        if point.dist is not None and point.dist.name == record.distribution
+    ]
+    assert point.load() is rl.provider
+    registry = ProviderRegistry(catalog=catalog)
+    assert record.entry_point in [entry.name for entry in registry.discover()]
+
+
+def test_pyproject_entry_points_match_the_installed_metadata():
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    points = config["project"]["entry-points"]
+    assert points["pyxsd.catalog"] == {"pyxsd-catalog": "pyxsd_catalog.catalog:source"}
+    assert (
+        points["pyxsd.providers"]["xrechnung-reportlab"]
+        == "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
+    )
+    assert "xrechnung" not in points["pyxsd.providers"]
+    assert "xrechnung" not in points["pyxsd.bindings"]
+
+
+def test_wheel_build_config_keeps_the_transitional_flat_exclusion():
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    wheel = config["tool"]["hatch"]["build"]["targets"]["wheel"]
+    assert wheel["packages"] == ["src/pyxsd_catalog"]
+    # Unmigrated flat v2 manifests stay out of the installed package until the
+    # remaining families move; family assets and manifests ship with the package.
+    assert wheel["exclude"] == ["/src/pyxsd_catalog/manifests/*.toml"]
+
+
+def test_base_distribution_imports_and_discovers_without_any_backend(tmp_path):
+    code = """
+import importlib, json, socket, sys
+from pyxsd import HttpClientTransport
+from pyxsd.catalog import Catalog, resolve_formula
+from pyxsd.providers import ProviderRegistry
+
+optional = ("reportlab", "weasyprint", "html5lib")
+
+
+class Blocker:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split(".")[0] in optional:
+            raise AssertionError("optional backend imported: " + fullname)
+        return None
+
+
+sys.meta_path.insert(0, Blocker())
+
+
+def deny(*args, **kwargs):
+    raise AssertionError("network access attempted")
+
+
+HttpClientTransport.fetch = deny
+socket.getaddrinfo = deny
+for name in (
+    "pyxsd_catalog",
+    "pyxsd_catalog.catalog",
+    "pyxsd_catalog.xrechnung",
+    "pyxsd_catalog.xrechnung.adapters.reportlab",
+    "pyxsd_catalog.xrechnung.runners.reportlab",
+    "pyxsd_catalog.xrechnung.presentation",
+):
+    importlib.import_module(name)
+catalog = Catalog.discover()
+resolved = resolve_formula(catalog, "catalog:pyxsd-catalog/formula/xrechnung-invoice-pdf@1")
+registry = ProviderRegistry(catalog=catalog)
+names = sorted(entry.name for entry in registry.discover())
+loaded = sorted(name for name in sys.modules if name.split(".")[0] in optional)
+print(json.dumps({"profile": str(resolved.profile.id), "providers": names, "loaded": loaded}))
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", code],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout.strip().splitlines()[-1])
+    assert payload["profile"] == "catalog:pyxsd-catalog/profile/xrechnung-invoice@1"
+    assert "xrechnung-reportlab" in payload["providers"]
+    assert payload["loaded"] == []
+
+
+@pytest.mark.parametrize(
+    "module", ["pyxsd_catalog.xrechnung.schemas", "pyxsd_catalog.xrechnung.reportlab"]
+)
+def test_deleted_family_modules_are_not_importable(module):
+    with pytest.raises(ModuleNotFoundError):
+        __import__(module)
