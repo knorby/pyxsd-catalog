@@ -1,6 +1,7 @@
-catalog_version = 2
-namespace = "pyxsd.official"
-manifest_revision = "2026-12-24"
+catalog_version = 1
+manifest_id = "ubl/operations"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-25"
 
 [[extensions."pyxsd.bindings.v1".collections]]
 name = "ubl"
@@ -20,4 +21,4 @@ selectors = [{arguments = ["{urn:oasis:names:specification:ubl:schema:xsd:Invoic
 
 [[extensions."pyxsd.bindings.v1".defaults]]
 target = "schema/ubl-invoice-2.3@1"
-keys = ["pyxsd.official:ubl@1"]
+keys = ["pyxsd-catalog:ubl@1"]

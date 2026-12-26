@@ -19,6 +19,8 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/opendrive/manifests/schema.toml",
     "pyxsd_catalog/svg/manifests/schema.toml",
     "pyxsd_catalog/svg/manifests/operations.toml",
+    "pyxsd_catalog/ubl/manifests/schema.toml",
+    "pyxsd_catalog/ubl/manifests/operations.toml",
 )
 MIGRATED_SCHEMAS = (
     "bpmn",
@@ -26,6 +28,7 @@ MIGRATED_SCHEMAS = (
     "musicxml",
     "opendrive",
     "svg",
+    "ubl",
 )
 
 
@@ -88,7 +91,9 @@ def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(dis
         for family in MIGRATED_SCHEMAS:
             assert f"src/pyxsd_catalog/{family}/schemas.py" not in files
             assert f"src/pyxsd_catalog/manifests/{family}.toml" not in files
-        assert "src/pyxsd_catalog/manifests/ubl.toml" in files
+        assert "src/pyxsd_catalog/manifests/pandoc.toml" in files
+        for old in ("ubl.toml", "ubl-extensions.toml", "ubl-methods.toml"):
+            assert f"src/pyxsd_catalog/manifests/{old}" not in files
         assert "src/pyxsd_catalog/_schemas.py" not in files
         for name in (
             "src/pyxsd_catalog/catalog.py",

@@ -1,21 +1,21 @@
-"""Canonical UBL invoice operations versus the explicit summary projection.
+"""Canonical UBL invoice operations over the authoritative bound document.
 
-The bound ``pyxsd.Document`` export is authoritative: canonical operations
-preserve structure, source order, repetition, and exact lexical values. The
-ReportLab facts mapping is a separately named projection whose display choices
-are documented and tested here alongside the adapter ownership seam.
+The bound ``pyxsd.Document`` remains authoritative: these operations return
+views of its untyped export without presentation choices. Repeated values stay
+repeated in document order, structures keep all children, and monetary values
+stay their exact lexical strings (``"336.9"`` is distinct from ``"336.90"``).
 """
 
 from __future__ import annotations
 
-import json
+import importlib.util
+import inspect
 
 import pytest
 
 from pyxsd import Document
 from pyxsd.validation import ValidationReport as DocumentReport
 from pyxsd_catalog.ubl import invoice_lines, invoice_parties, monetary_total, tax_subtotals
-from pyxsd_catalog.ubl.projections import invoice_facts
 
 CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
 CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
@@ -75,7 +75,7 @@ def invoice_root() -> dict:
         key(cac, "LegalMonetaryTotal"): {
             key(cbc, "LineExtensionAmount"): "300.0",
             key(cbc, "TaxExclusiveAmount"): "300.0",
-            key(cbc, "TaxInclusiveAmount"): "336.9",
+            key(cbc, "TaxInclusiveAmount"): "336.90",
             key(cbc, "PayableAmount"): "336.9",
         },
         key(cac, "AllowanceCharge"): [
@@ -88,7 +88,7 @@ def invoice_root() -> dict:
         ],
         key(cac, "TaxTotal"): [
             {
-                key(cbc, "TaxAmount"): "36.9",
+                key(cbc, "TaxAmount"): "36.90",
                 key(cac, "TaxSubtotal"): [
                     {
                         key(cac, "TaxCategory"): {
@@ -97,7 +97,7 @@ def invoice_root() -> dict:
                             key(cac, "TaxScheme"): {key(cbc, "ID"): "VAT"},
                         },
                         key(cbc, "TaxableAmount"): "300.0",
-                        key(cbc, "TaxAmount"): "36.9",
+                        key(cbc, "TaxAmount"): "36.90",
                     },
                     {
                         key(cac, "TaxCategory"): {},
@@ -140,28 +140,25 @@ def invoice_root() -> dict:
     }
 
 
-def test_ubl_package_exposes_canonical_operations():
+def test_ubl_package_exposes_canonical_operations_without_schema_wrapper():
     import pyxsd_catalog.ubl as ubl
-    from pyxsd_catalog.ubl import invoice, schemas
+    from pyxsd_catalog.ubl import extensions, invoice
 
+    assert importlib.util.find_spec("pyxsd_catalog.ubl.schemas") is None
     assert set(ubl.__all__) == {
-        "compile_schema",
-        "fetch_schema",
         "invoice_lines",
         "invoice_parties",
         "monetary_total",
         "tax_subtotals",
         "ubl_extensions",
     }
-    from pyxsd_catalog.ubl import extensions as ubl_extensions_module
-
-    assert ubl.ubl_extensions is ubl_extensions_module.ubl_extensions
+    assert not hasattr(ubl, "compile_schema")
+    assert not hasattr(ubl, "fetch_schema")
+    assert ubl.ubl_extensions is extensions.ubl_extensions
     assert ubl.invoice_parties is invoice.invoice_parties
     assert ubl.monetary_total is invoice.monetary_total
     assert ubl.tax_subtotals is invoice.tax_subtotals
     assert ubl.invoice_lines is invoice.invoice_lines
-    assert ubl.compile_schema is schemas.compile_schema
-    assert ubl.fetch_schema is schemas.fetch_schema
 
 
 def test_invoice_parties_preserve_repeated_structure_without_fallbacks():
@@ -204,9 +201,11 @@ def test_monetary_total_preserves_exact_lexical_values():
 
     assert total == root[key(CAC, "LegalMonetaryTotal")]
     assert total[key(CBC, "LineExtensionAmount")] == "300.0"
-    assert total[key(CBC, "TaxInclusiveAmount")] == "336.9"
+    assert total[key(CBC, "TaxInclusiveAmount")] == "336.90"
     assert total[key(CBC, "PayableAmount")] == "336.9"
+    assert total[key(CBC, "PayableAmount")] != total[key(CBC, "TaxInclusiveAmount")]
     assert type(total[key(CBC, "PayableAmount")]) is str
+    assert type(total[key(CBC, "TaxInclusiveAmount")]) is str
 
 
 def test_tax_subtotals_preserve_full_structure_and_document_order():
@@ -215,7 +214,7 @@ def test_tax_subtotals_preserve_full_structure_and_document_order():
 
     assert isinstance(subtotals, tuple)
     assert len(subtotals) == 3
-    assert [entry[key(CBC, "TaxAmount")] for entry in subtotals] == ["36.9", "0", "0.25"]
+    assert [entry[key(CBC, "TaxAmount")] for entry in subtotals] == ["36.90", "0", "0.25"]
     assert subtotals[0] == root[key(CAC, "TaxTotal")][0][key(CAC, "TaxSubtotal")][0]
     assert subtotals[1] == root[key(CAC, "TaxTotal")][0][key(CAC, "TaxSubtotal")][1]
     assert subtotals[2] == root[key(CAC, "TaxTotal")][1][key(CAC, "TaxSubtotal")]
@@ -272,90 +271,18 @@ def test_canonical_operations_preserve_single_form_elements():
     assert invoice_lines(document) == (line,)
 
 
-def test_invoice_facts_is_the_documented_summary_projection():
-    facts = invoice_facts(bound_document(invoice_root()))
-
-    assert facts["id"] == "INV-42"
-    assert facts["notes"] == ["first note", "second note"]
-    assert facts["totals"] == {
-        "line_extension": "300.0",
-        "tax_exclusive": "300.0",
-        "tax_inclusive": "336.9",
-        "payable": "336.9",
-    }
-    assert facts["supplier"] == {
-        "name": "Supplier GmbH",
-        "address": ["Main 1", "10115 Berlin", "DE"],
-        "tax_id": "DE123",
-        "endpoint": "supplier-endpoint",
-        "endpoint_scheme": "em",
-    }
-    assert facts["customer"] == {
-        "name": "Customer AG",
-        "address": ["Paris"],
-        "tax_id": None,
-        "endpoint": None,
-        "endpoint_scheme": None,
-    }
-    assert facts["allowances"] == [
-        {"charge": True, "amount": "10", "reason": "freight"},
-        {"charge": False, "amount": "5", "reason": None},
-    ]
-    assert facts["tax_subtotals"] == [
-        {
-            "category": "S",
-            "percent": "19.0",
-            "taxable_amount": "300.0",
-            "tax_amount": "36.9",
-        },
-        {"category": None, "percent": None, "taxable_amount": "0", "tax_amount": "0"},
-        {"category": "Z", "percent": "0.25", "taxable_amount": "10", "tax_amount": "0.25"},
-    ]
-    assert facts["lines"] == [
-        {
-            "id": "1",
-            "description": "Widget",
-            "quantity": "2",
-            "unit_code": "C62",
-            "line_extension": "100",
-            "price": "50",
-        },
-        {
-            "id": None,
-            "description": "Fallback item",
-            "quantity": "3",
-            "unit_code": None,
-            "line_extension": "200",
-            "price": "100",
-        },
-        {
-            "id": None,
-            "description": None,
-            "quantity": None,
-            "unit_code": None,
-            "line_extension": "0",
-            "price": "0",
-        },
-    ]
-    assert facts["totals"]["payable"] == "336.9"
-    assert facts["totals"]["payable"] != "336.90"
-    json.dumps(facts)
-
-
-@pytest.mark.parametrize(
-    ("lexical", "expected"),
-    [("true", True), ("1", True), ("false", False), ("0", False)],
-)
-def test_invoice_facts_understands_all_xml_schema_boolean_charge_forms(lexical, expected):
-    root = {
-        key(CAC, "AllowanceCharge"): {
-            key(CBC, "ChargeIndicator"): lexical,
-            key(CBC, "Amount"): "1",
-            key(CBC, "AllowanceChargeReason"): "test",
-        }
-    }
-    facts = invoice_facts(bound_document(root))
-    assert facts["allowances"] == [{"charge": expected, "amount": "1", "reason": "test"}]
+def test_canonical_operation_signatures_and_return_shapes():
+    for operation in (invoice_parties, monetary_total, tax_subtotals, invoice_lines):
+        signature = inspect.signature(operation)
+        assert list(signature.parameters) == ["document"]
+        parameter = signature.parameters["document"]
+        assert parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+        assert parameter.default is inspect.Parameter.empty
+    document = bound_document(invoice_root())
+    assert isinstance(invoice_parties(document), dict)
+    assert isinstance(monetary_total(document), dict)
+    assert isinstance(tax_subtotals(document), tuple)
+    assert isinstance(invoice_lines(document), tuple)
 
 
 def _counting_document(root: dict) -> tuple[Document, list[bool]]:
@@ -378,35 +305,3 @@ def test_canonical_invoice_operations_export_the_document_once(operation):
     document, calls = _counting_document(invoice_root())
     operation(document)
     assert calls == [False]
-
-
-def test_invoice_facts_reuses_one_document_export_for_all_views():
-    document, calls = _counting_document(invoice_root())
-    facts = invoice_facts(document)
-    assert set(facts) == {
-        "id",
-        "issue_date",
-        "due_date",
-        "type_code",
-        "currency",
-        "buyer_reference",
-        "notes",
-        "supplier",
-        "customer",
-        "totals",
-        "allowances",
-        "tax_subtotals",
-        "lines",
-    }
-    assert calls == [False]
-
-
-def test_adapter_aliases_point_at_projection_and_presentation_owners():
-    from pyxsd_catalog.adapters import xrechnung_reportlab as adapter
-    from pyxsd_catalog.ubl import projections
-    from pyxsd_catalog.xrechnung import reportlab as presentation
-
-    assert adapter._invoice_facts is projections.invoice_facts
-    assert adapter.render_pdf_bytes is presentation.render_pdf_bytes
-    assert adapter.render_facts_pdf_bytes is presentation.render_facts_pdf_bytes
-    assert adapter._load_reportlab is presentation._load_reportlab
