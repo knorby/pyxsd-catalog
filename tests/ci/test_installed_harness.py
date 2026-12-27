@@ -134,12 +134,21 @@ def test_split_svg_workflow_selections_cover_all_public_seams(harness):
     assert "tests/pandoc/test_integration.py" in harness["CROSS_FILES"]
     assert "tests/pandoc/test_adapter.py::test_real_pandoc_round_trip" in harness["CROSS_NODES"]
     assert not any("svg" in node for node in harness["DARWIN_SANDBOX_NODES"])
-    for svg_proof in (
-        "test_real_confined_resvg_renders_two_distinct_inputs_with_visible_pixels",
-        "test_real_svg_pdf_renders_two_drawings_on_all_modes_without_resvg",
+    svg_proofs = (
+        "tests/svg/test_real_renderers.py::test_real_resvg_png_changes_visible_content",
+        "tests/svg/test_real_renderers.py::test_real_svg_pdf_renders_two_drawings_on_all_modes_without_resvg",
+        "tests/svg/test_real_renderers.py::"
         "test_cli_only_and_runner_only_render_without_in_process_renderer_installed",
-    ):
-        assert all(svg_proof not in node for node in harness["DARWIN_SANDBOX_NODES"])
+        "tests/svg/test_resvg.py::"
+        "test_resvg_denied_confinement_and_missing_executable_make_one_confined_attempt",
+        "tests/svg/test_resvg.py::"
+        "test_resvg_render_stdin_curated_env_full_argv_and_workspace_cleanup",
+    )
+    for node in svg_proofs:
+        assert (ROOT / _file(node)).is_file(), node
+    collected = _collect(harness, svg_proofs)
+    for node in svg_proofs:
+        _assert_selected(node, collected)
 
 
 def test_node_selections_match_collected_tests(harness):
@@ -372,7 +381,7 @@ def test_configure_suite_env_sets_pandoc_resvg_and_confinement(tmp_path, monkeyp
     assert calls == ["pandoc", "confine"]
 
 
-@pytest.mark.parametrize("mode", ["lazy-base", "suite"])
+@pytest.mark.parametrize("mode", ["lazy-base", "clean-worker", "suite"])
 def test_base_gates_strip_ambient_renderer_cli_env(tmp_path, monkeypatch, mode):
     harness = _fresh_harness(f"t25_env_strip_{mode}")
     calls: list[list[str]] = []

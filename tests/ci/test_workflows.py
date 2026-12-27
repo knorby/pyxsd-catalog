@@ -233,3 +233,39 @@ def test_workflows_are_read_only_and_accept_paired_candidate_inputs(name):
             if action.startswith("actions/checkout@"):
                 assert not {"repository", "path"} & step.get("with", {}).keys()
                 assert step["with"]["persist-credentials"] == "false"
+
+
+def test_release_workflow_is_manual_read_only_and_dry_run_default():
+    workflow = read_workflow("release")
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["dry_run"]["type"] == "boolean"
+    assert inputs["dry_run"]["default"] == "true"
+    assert inputs["core_wheel_url"]["required"] == "true"
+    assert inputs["core_wheel_sha256"]["required"] == "true"
+    assert workflow["permissions"] == {"contents": "read"}
+    for job in workflow["jobs"].values():
+        assert "continue-on-error" not in job
+        run = "\n".join(command(step) for step in job["steps"])
+        assert "build_release_assets.py build" in run
+        assert run.count("build_release_assets.py build") >= 2
+        assert "build_release_assets.py verify" in run
+        for step in job["steps"]:
+            assert "continue-on-error" not in step
+            action = step.get("uses", "")
+            step_run = command(step)
+            assert not any(word in action for word in ("publish", "upload", "release", "deploy"))
+            assert not any(
+                forbidden in step_run
+                for forbidden in (
+                    "uv publish",
+                    "twine upload",
+                    "git tag",
+                    "git push",
+                    "gh release",
+                    "../pyxsd",
+                )
+            )
+            if action.startswith("actions/checkout@"):
+                assert not {"repository", "path"} & step.get("with", {}).keys()
+                assert step["with"]["persist-credentials"] == "false"

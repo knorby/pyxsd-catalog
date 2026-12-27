@@ -382,3 +382,51 @@ def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):
         ):
             member = files[name]
             assert archive.extractfile(member).read() == (ROOT / name).read_bytes()
+
+
+def test_project_metadata_notice_classifiers_and_ruff_config():
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    project = config["project"]
+    assert project["name"] == "pyxsd-catalog"
+    assert project["version"] == "0.1.0"
+    assert project["requires-python"] == ">=3.11"
+    assert project["dependencies"] == []
+    assert project["optional-dependencies"] == {
+        "html5lib": ["html5lib>=1.1"],
+        "reportlab": ["reportlab>=5,<6"],
+        "weasyprint": ["weasyprint>=70,<71"],
+    }
+    assert project["license"] == "Apache-2.0"
+    assert "BSD" not in project["license"] and "GPL" not in project["license"]
+    assert project["license-files"] == ["LICENSE", "NOTICE"]
+    assert not (ROOT / "licenses").exists()
+    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert "BSD" not in notice and "GPL" not in notice
+    assert "Apache-2.0" in notice
+    for phrase in (
+        "components/citygml/",
+        "components/musicxml/",
+        "components/ubl/",
+        "src/pyxsd_catalog/xrechnung/assets/",
+        "src/pyxsd_catalog/xhtml/assets/",
+        "copyright-documents",
+        "copyright-software",
+        "ipr-notice#Legal_Disclaimer",
+        "ipr-notice#W3C_Trademarks",
+        "by-sa/3.0",
+        "not bundled",
+    ):
+        assert phrase in notice, phrase
+    classifiers = {
+        item.removeprefix("Programming Language :: Python :: ")
+        for item in project["classifiers"]
+        if item.startswith("Programming Language :: Python :: 3.")
+    }
+    assert classifiers == {"3.11", "3.12", "3.13", "3.14", "3.15"}
+    ruff = config["tool"]["ruff"]
+    assert ruff["target-version"] == "py311"
+    assert ruff["line-length"] == 100
+    assert ruff["src"] == ["src", "tests"]
+    assert set(ruff["lint"]["select"]) == {"E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF"}
+    assert ruff["lint"]["ignore"] == ["E501"]
+    assert not config["tool"].get("uv", {}).get("sources")

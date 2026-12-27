@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import importlib.util
 import io
+import json
 import os
 import shutil
 import socket
@@ -486,6 +487,190 @@ def test_real_svg_pdf_renders_two_drawings_on_all_modes_without_resvg(
     assert green[1] > 240 and green[0] < 20
     assert rasters["shapes.svg"].pixel(90, 40)[2] > 240
     assert rasters["changed.svg"].pixel(90, 40)[2] > 240
+
+
+def test_cli_only_and_runner_only_render_without_in_process_renderer_installed(
+    catalog, svg_cache, tmp_path
+):
+    """Real CLI-only and runner-only renders with in-process WeasyPrint absent.
+
+    A fresh interpreter raises ImportError for every ``weasyprint`` import, so
+    the provider reports in-process unavailable and the discovered SVG-to-PDF
+    route selects the CLI or prepared-runner transport without monkeypatching
+    ``supports_transport``. Both drawings render visibly distinct plates with
+    no library markers and no blank success.
+    """
+    weasy_dir = _tool_dir(tmp_path, "subprocess-weasy-bin", _weasyprint_cli())
+    empty_dir = tmp_path / "empty-bin"
+    empty_dir.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    fixtures_b64 = {
+        name: base64.b64encode((FIXTURES / name).read_bytes()).decode("ascii")
+        for name in ("shapes.svg", "changed.svg")
+    }
+    script = r"""
+import base64, importlib.abc, io, json, os, sys
+
+class BlockWeasy(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "weasyprint" or fullname.startswith("weasyprint."):
+            raise ImportError("in-process weasyprint is intentionally absent")
+        return None
+
+sys.meta_path.insert(0, BlockWeasy())
+
+import pypdfium2 as pdfium
+from pypdf import PdfReader
+from pathlib import Path
+from pyxsd.catalog import (
+    Catalog, CatalogResourcePolicy, FetchMode, ResourceCache, ResourceLimits,
+    VerifiedResourceStore,
+)
+from pyxsd.pipeline import (
+    DocumentProvenance, FormatRef, Pipeline, PipelineDocument, SourceRef, Validity,
+)
+from pyxsd.providers import ProviderRegistry
+from pyxsd.remote import RemoteResourcePolicy
+from pyxsd.xdm import XdmDocument
+from pyxsd_catalog.xhtml.adapters import weasyprint as weasy_module
+
+mode, weasy_dir, empty_dir, cache_root, encoded_fixtures, prepared_python = sys.argv[1:7]
+assert "weasyprint" not in sys.modules
+provider = weasy_module.WeasyPrintProvider()
+assert provider.supports_transport("in-process") is False
+
+ns = "catalog:pyxsd-catalog"
+WEASY_ID = f"{ns}/provider/weasyprint@1"
+SVG_FORMAT = FormatRef(
+    "image/svg+xml", catalog_id=f"{ns}/format/svg@1", representation="xdm-document"
+)
+PDF_FORMAT = FormatRef(
+    "application/pdf", catalog_id=f"{ns}/format/pdf@1", representation="binary"
+)
+catalog = Catalog.discover()
+store = VerifiedResourceStore(
+    ResourceCache(Path(cache_root)), ResourceLimits(source_bytes=80 * 1024 * 1024)
+)
+policy = CatalogResourcePolicy(
+    catalog,
+    RemoteResourcePolicy(allowed_origins=("https://www.w3.org",)),
+    store=store,
+    fetch_mode=FetchMode.OFFLINE,
+)
+
+if mode == "cli":
+    paths = {
+        WEASY_ID: {
+            "weasyprint-cli": os.path.join(weasy_dir, "weasyprint"),
+            "runner-python": os.path.join(empty_dir, "missing-python"),
+        }
+    }
+    env = {WEASY_ID: {"PATH": weasy_dir}}
+    os.environ["PATH"] = weasy_dir
+else:
+    paths = {WEASY_ID: {"runner-python": prepared_python}}
+    env = {WEASY_ID: {"PATH": empty_dir}}
+    os.environ["PATH"] = empty_dir
+
+registry = ProviderRegistry(catalog=catalog, paths=paths, environment=env)
+pipeline = Pipeline(catalog=catalog, providers=registry, resource_policy=policy)
+out = {}
+for label, encoded in json.loads(encoded_fixtures).items():
+    document = PipelineDocument(
+        (XdmDocument.parse(base64.b64decode(encoded)),),
+        SVG_FORMAT,
+        provenance=DocumentProvenance(SourceRef(label)),
+    )
+    listed = pipeline.routes(
+        document, PDF_FORMAT, source=SVG_FORMAT, formula=f"{ns}/formula/svg-pdf@1"
+    )
+    if not listed.available:
+        raise SystemExit(
+            f"route blocked in {mode}: {[r.summary for route in listed.blocked for r in route.remediation]}"
+        )
+    (candidate,) = listed.available
+    if candidate.step_transports != ("in-process", mode):
+        raise SystemExit(f"unexpected transports in {mode}: {candidate.step_transports}")
+    result = pipeline.run_route(candidate, document)
+    if result.validity is not Validity.VALID:
+        raise SystemExit(f"route invalid in {mode}: {result.validity}")
+    final = result.final_document
+    pdf = base64.b64decode(final.xdm[0].lexical)
+    reader = PdfReader(io.BytesIO(pdf))
+    pdoc = pdfium.PdfDocument(pdf)
+    bmp = pdoc[0].render(scale=96 / 72, rev_byteorder=True)
+    raw = bytes(bmp.buffer)
+    stride, channels = bmp.stride, bmp.n_channels
+
+    def px(x, y):
+        offset = y * stride + x * channels
+        return list(raw[offset : offset + 3])
+
+    out[label] = {
+        "step_transports": list(result.provenance.step_transports),
+        "transform_ids": [str(t) for t in result.provenance.transform_ids],
+        "formula_id": str(result.provenance.formula_id),
+        "in_process_available": provider.supports_transport("in-process"),
+        "loaded_weasyprint": "weasyprint" in sys.modules,
+        "pages": len(reader.pages),
+        "size": [bmp.width, bmp.height],
+        "plate": px(20, 20),
+        "blue": px(90, 40),
+        "white": px(60, 10),
+        "producer": "/Producer" in (reader.metadata or {}),
+        "marker_bytes": b"weasyprint" in pdf.lower() or b"pyxsd" in pdf.lower(),
+    }
+print(json.dumps(out))
+"""
+    outputs = {}
+    for mode in ("cli", "runner"):
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                script,
+                mode,
+                str(weasy_dir),
+                str(empty_dir),
+                str(svg_cache),
+                json.dumps(fixtures_b64),
+                sys.executable,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=240,
+            check=False,
+            env={
+                "PATH": str(empty_dir),
+                "DYLD_FALLBACK_LIBRARY_PATH": os.environ.get(
+                    "DYLD_FALLBACK_LIBRARY_PATH", "/opt/homebrew/lib:/usr/local/lib"
+                ),
+                "HOME": str(home),
+            },
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        outputs[mode] = json.loads(completed.stdout.strip().splitlines()[-1])
+
+    for mode, transport in (("cli", "cli"), ("runner", "runner")):
+        red = outputs[mode]["shapes.svg"]
+        green = outputs[mode]["changed.svg"]
+        for entry, label in ((red, "shapes.svg"), (green, "changed.svg")):
+            assert entry["step_transports"] == ["in-process", transport], label
+            assert entry["transform_ids"] == [
+                SVG_XHTML_TRANSFORM_ID,
+                XHTML_PDF_TRANSFORM_ID,
+            ]
+            assert entry["formula_id"] == SVG_PDF_FORMULA_ID
+            assert entry["in_process_available"] is False
+            assert entry["loaded_weasyprint"] is False
+            assert entry["pages"] == 1 and entry["size"] == [120, 80]
+            assert entry["blue"][2] > 240
+            assert entry["white"] == [255, 255, 255]
+            assert entry["producer"] is False and entry["marker_bytes"] is False
+        assert red["plate"][0] > 240 and red["plate"][1] < 20
+        assert green["plate"][1] > 240 and green["plate"][0] < 20
 
 
 def _all_provenance(provenance):
