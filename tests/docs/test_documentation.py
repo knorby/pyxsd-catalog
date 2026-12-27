@@ -593,7 +593,9 @@ def readme_run(tmp_path_factory: pytest.TempPathFactory) -> dict:
             {"kind": kind, "body": body, "code": completed.returncode, "stdout": completed.stdout}
         )
     # The release guide's bundle, lock, and import commands run from the same
-    # seeded cache and must work offline exactly as documented.
+    # seeded cache and must work offline exactly as documented. They stage a
+    # manual selection under ``staging/``, never inside the builder's release
+    # asset directory, whose exact membership ``verify`` checks.
     releasing_blocks = _fences(_text("docs/releasing.md"), "sh")
     assert releasing_blocks
     for _kind, body in releasing_blocks:
@@ -603,6 +605,15 @@ def readme_run(tmp_path_factory: pytest.TempPathFactory) -> dict:
         if "pyxsd catalog lock" in body or "pyxsd catalog bundle" in body:
             assert "--offline" in body, body
         assert not _uses_confined_renderer(body), body
+    staged = [
+        target
+        for _kind, body in releasing_blocks
+        for target in re.findall(
+            r"(?:--output |lock create |lock verify |catalog import )(\S+)", body
+        )
+    ]
+    assert len(staged) == 7, staged
+    assert all(target.startswith("staging/") for target in staged), staged
     for index, (kind, body) in enumerate(releasing_blocks):
         completed = _run_block(kind, body, work, env, 1000 + index)
         assert completed.returncode == 0, (
@@ -640,10 +651,13 @@ def test_readme_blocks_execute_in_document_order(readme_run):
         "catalog:pyxsd-catalog/transform/xhtml-pdf@1",
     ]
     assert all("manifest_id" in item for item in lock["manifests"].values())
+    # The release guide's manual selection checks stage formula-named bundles
+    # and locks beside each other, outside the builder's release asset
+    # directory, and import them offline from the same seeded cache.
     for name in ("svg-png", "svg-pdf"):
-        bundle = work / "release" / f"pyxsd_catalog-{name}-1.tar.zst"
+        bundle = work / "staging" / f"pyxsd_catalog-{name}-1.tar.zst"
         assert bundle.stat().st_size > 1_000_000, "a selected bundle carries the verified archive"
-        assert (work / "release" / f"{name}.lock.json").is_file()
+        assert (work / "staging" / f"{name}.lock.json").is_file()
         notice = _bundle_notice(bundle)
         for phrase in (
             "catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22",

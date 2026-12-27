@@ -768,11 +768,24 @@ def test_verify_rejects_missing_and_extra_files(synthetic_release):
         release.verify_release_assets(directory, core_version="1.6.0")
 
 
-def test_verify_rejects_unlisted_extra_file(synthetic_release):
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "extra.txt",
+        "pyxsd_catalog-0.1.0.tar.gz",
+        "svg-png.lock.json",
+        "pyxsd_catalog-svg-png-1.tar.zst",
+    ],
+    ids=["other-file", "sdist", "lock", "formula-only-bundle"],
+)
+def test_verify_rejects_unlisted_extra_file(synthetic_release, extra):
     directory, _document = synthetic_release
-    (directory / "extra.txt").write_text("extra", encoding="utf-8")
-    with pytest.raises(ReleaseMetadataError, match="SHA256SUMS"):
+    (directory / extra).write_bytes(b"not part of the release asset directory\n")
+    with pytest.raises(
+        ReleaseMetadataError, match="unexpected files not listed in SHA256SUMS"
+    ) as caught:
         release.verify_release_assets(directory, core_version="1.6.0")
+    assert extra in str(caught.value)
 
 
 def test_verify_rejects_malformed_checksum_manifest(synthetic_release):
@@ -995,8 +1008,9 @@ def _fake_release_wheel(root, version, out_dir):
     return wheel
 
 
-def test_build_and_verify_synthetic_catalog_offline(builder, tmp_path, monkeypatch, capsys):
-    catalog, cache_root, _content = _synthetic_builder_catalog(tmp_path / "synthetic")
+def _install_synthetic_builder(builder, monkeypatch, directory: Path) -> tuple[Catalog, Path]:
+    """Point the real builder at the synthetic catalog; return it and its cache root."""
+    catalog, cache_root, _content = _synthetic_builder_catalog(directory)
     monkeypatch.setattr(builder.Catalog, "discover", lambda: catalog)
     monkeypatch.setattr(builder, "_verify_installed_snapshot", lambda root, version: None)
     monkeypatch.setattr(builder, "_build_wheel", _fake_release_wheel)
@@ -1008,6 +1022,11 @@ def test_build_and_verify_synthetic_catalog_offline(builder, tmp_path, monkeypat
             ["catalog:demo/resource/data@1"],
         ),
     )
+    return catalog, cache_root
+
+
+def test_build_and_verify_synthetic_catalog_offline(builder, tmp_path, monkeypatch, capsys):
+    catalog, cache_root = _install_synthetic_builder(builder, monkeypatch, tmp_path / "synthetic")
     out = tmp_path / "release-out"
     document = builder.build_release_assets(out, cache_root=cache_root)
     assert document["schema_version"] == 2
@@ -1050,19 +1069,10 @@ def test_build_and_verify_synthetic_catalog_offline(builder, tmp_path, monkeypat
 
 
 def test_cli_network_opt_in_requests_selected_resources(builder, monkeypatch, tmp_path, capsys):
-    catalog, cache_root, _content = _synthetic_builder_catalog(tmp_path / "synthetic-net")
-    calls = []
-    monkeypatch.setattr(builder.Catalog, "discover", lambda: catalog)
-    monkeypatch.setattr(builder, "_verify_installed_snapshot", lambda root, version: None)
-    monkeypatch.setattr(builder, "_build_wheel", _fake_release_wheel)
-    monkeypatch.setattr(
-        builder,
-        "_snapshot",
-        lambda discovered: (
-            sorted(str(record_id) for record_id in discovered.records),
-            ["catalog:demo/resource/data@1"],
-        ),
+    _catalog, cache_root = _install_synthetic_builder(
+        builder, monkeypatch, tmp_path / "synthetic-net"
     )
+    calls = []
 
     def fake_fetch(discovered, store, ids):
         calls.append(sorted(set(ids)))
@@ -1240,3 +1250,111 @@ def test_read_bundle_members_reports_missing_members(builder, tmp_path):
         writer.close()
     with pytest.raises(RuntimeError, match="missing members"):
         builder._read_bundle_members(path, {"bundle.json"})
+
+
+# ---------------------------------------------------------------------------
+# the release guide documents the builder's directory contract
+# ---------------------------------------------------------------------------
+
+GUIDE = ROOT / "docs" / "releasing.md"
+WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+LISTING_PLACEHOLDERS = {
+    "<version>": r"\d+\.\d+\.\d+",
+    "<formula>": r"[A-Za-z0-9][A-Za-z0-9._-]*",
+    "<revision>": r"[A-Za-z0-9][A-Za-z0-9._-]*",
+    "<route>": r"[0-9a-f]{12}",
+}
+
+
+def _guide_section(heading: str) -> str:
+    return GUIDE.read_text(encoding="utf-8").split(heading, 1)[1].split("\n## ", 1)[0]
+
+
+def _documented_directory() -> list[tuple[str, str]]:
+    """Each listed release asset directory entry with its file-name pattern."""
+    [listing] = re.findall(r"```text\n(.*?)```", _guide_section("## What a release contains"), re.S)
+    entries = []
+    for line in listing.splitlines():
+        if not line.strip():
+            continue
+        pattern = "".join(
+            LISTING_PLACEHOLDERS.get(part, re.escape(part))
+            for part in re.split(r"(<[a-z]+>)", line.strip())
+        )
+        entries.append((line.strip(), pattern))
+    return entries
+
+
+def test_release_guide_lists_exactly_the_builder_directory(builder, tmp_path, monkeypatch):
+    _catalog, cache_root = _install_synthetic_builder(builder, monkeypatch, tmp_path / "synthetic")
+    out = tmp_path / "release-out"
+    document = builder.build_release_assets(out, cache_root=cache_root)
+    (bundle,) = document["assets"]["bundles"].values()
+    names = {path.name for path in out.iterdir()}
+    assert names == {
+        WHEEL_NAME,
+        release.RELEASE_INDEX_NAME,
+        release.CORE_RELEASE_INDEX_NAME,
+        release.CHECKSUMS_NAME,
+        bundle["name"],
+    }
+    # Every listed entry matches at least one built file, no two entries share
+    # a file, and no built file falls outside the listing.
+    covered: set[str] = set()
+    for entry, pattern in _documented_directory():
+        matched = {name for name in names if re.fullmatch(pattern, name)}
+        assert matched, (entry, sorted(names))
+        assert not covered & matched, entry
+        covered |= matched
+    assert covered == names
+    # The listed bundle entry is the route-suffixed builder asset: it matches
+    # the deterministic route name and rejects the formula-only name the
+    # manual staging commands produce.
+    (bundle_pattern,) = [
+        pattern for entry, pattern in _documented_directory() if "<route>" in entry
+    ]
+    assert re.fullmatch(bundle_pattern, bundle["name"])
+    assert re.fullmatch(bundle_pattern, BUNDLE_NAME)
+    assert not re.fullmatch(bundle_pattern, release.release_asset_name(FORMULA, VERSION))
+    assert not re.fullmatch(bundle_pattern, WHEEL_NAME)
+
+
+def test_release_guide_separates_the_asset_directory_from_other_release_material():
+    text = " ".join(GUIDE.read_text(encoding="utf-8").split()).lower()
+    for phrase in (
+        "the two never share a directory, because the verifier checks an exact file list",
+        "`sha256sums`, covering exactly the wheel, every bundle, and both indexes",
+        "a source distribution, a lock file, "
+        "or any other file inside the directory is rejected as unexpected",
+        "that directory is not the release asset directory",
+        "the builder never writes them",
+        "release asset directory unchanged, then the separately built and",
+    ):
+        assert phrase in text, phrase
+    # The retired contract merged a manual staging directory (sdist, locks,
+    # formula-named bundles) into one checksum list; it must not return.
+    for retired in (
+        "covering the wheel, sdist, every bundle, and the locks",
+        "*.lock.json > sha256sums",
+        "selected bundles, locks, and sha256sums",
+    ):
+        assert retired not in text, retired
+
+
+def test_release_guide_build_procedure_mirrors_the_release_workflow():
+    procedure = "\n".join(
+        re.findall(
+            r"```console\n(.*?)```", _guide_section("## Build the release asset directory"), re.S
+        )
+    )
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    for step in (
+        "scripts/build_release_assets.py build",
+        "scripts/build_release_assets.py verify",
+        "diff -r",
+    ):
+        assert step in procedure, step
+        assert step in workflow, step
+    assert procedure.count("scripts/build_release_assets.py build") == 2
+    assert workflow.count("scripts/build_release_assets.py build") == 2
+    assert "release.yml" in _guide_section("## What a release contains")
