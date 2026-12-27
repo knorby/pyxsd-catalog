@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pandoc_fixtures import (
+from pandoc.fixtures import (
     AST,
     AST_BYTES,
     PANDOC_COMPONENT_ID,
@@ -23,7 +23,7 @@ from pandoc_fixtures import (
     PANDOC_GRAMMAR_SIZE,
     seed_pandoc_component,
 )
-from pandoc_fixtures import fake_pandoc as fake_pandoc
+from pandoc.fixtures import fake_pandoc as fake_pandoc
 from pyxsd import Base64Binary
 from pyxsd.catalog import (
     Catalog,

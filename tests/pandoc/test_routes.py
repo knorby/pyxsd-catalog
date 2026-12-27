@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from pandoc_fixtures import AST_BYTES, seed_pandoc_component
-from pandoc_fixtures import fake_pandoc as fake_pandoc
+from pandoc.fixtures import AST_BYTES, seed_pandoc_component
+from pandoc.fixtures import fake_pandoc as fake_pandoc
 from pyxsd.catalog import (
     Catalog,
     CatalogResourcePolicy,

@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from pandoc_fixtures import PANDOC_COMPONENT_ID, stored_pandoc_grammar
+from pandoc.fixtures import PANDOC_COMPONENT_ID, stored_pandoc_grammar
 from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
 from pyxsd.xdm import XdmDocument, as_xdm
 from pyxsd.xslt.runtime.builder import build_result_tree

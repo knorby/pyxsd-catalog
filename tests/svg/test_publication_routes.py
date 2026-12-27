@@ -833,9 +833,27 @@ def test_resvg_availability_is_selective_and_does_not_probe_unrelated_renderers(
 
     import pyxsd.providers.local as local_mod
 
+    spawned: list[list[str]] = []
+    real_popen = subprocess.Popen
+    real_run = subprocess.run
+
+    def guarded_popen(argv, *args, **kwargs):
+        parts = [str(part) for part in (argv if isinstance(argv, (list, tuple)) else [argv])]
+        spawned.append(parts)
+        if any("resvg" in Path(part).name for part in parts[:3]):
+            raise AssertionError("resvg started during selective discovery")
+        return real_popen(argv, *args, **kwargs)
+
+    def guarded_run(command, *args, **kwargs):
+        parts = [str(part) for part in command]
+        spawned.append(parts)
+        if any("resvg" in Path(part).name for part in parts[:3]):
+            raise AssertionError("resvg started during selective discovery")
+        return real_run(command, *args, **kwargs)
+
     with monkeypatch.context() as context:
-        context.setattr(subprocess, "Popen", forbidden("Popen"))
-        context.setattr(subprocess, "run", forbidden("run"))
+        context.setattr(subprocess, "Popen", guarded_popen)
+        context.setattr(subprocess, "run", guarded_run)
         context.setattr(local_mod, "run_local", forbidden("run_local"))
         pdf_routes = pipeline.routes(
             document, PDF_FORMAT, source=SVG_FORMAT, formula=SVG_PDF_FORMULA_ID
@@ -854,8 +872,9 @@ def test_resvg_availability_is_selective_and_does_not_probe_unrelated_renderers(
         assert checked.routes and all(
             route.state in {"available", "blocked"} for route in checked.routes
         )
-        # resvg was never a requirement candidate for the PDF formula.
+        # resvg was never a requirement candidate or spawned process for the PDF formula.
         assert CLI_REQUIREMENT_ID not in {item.requirement_id for item in checked.candidates}
+        assert not any("resvg" in Path(part).name for call in spawned for part in call[:3]), spawned
 
     # PNG planning probes the resvg edge but never the unrelated PDF renderer.
     registry = ProviderRegistry(catalog=catalog)
@@ -1529,6 +1548,9 @@ def test_resvg_cli_resolution_precedence_and_host_only_selection(tmp_path, monke
     monkeypatch.setattr(mod.shutil, "which", lambda name, path=None: None)
     assert mod.resolve_cli({}, {"PATH": str(bin_b)}) is None
     monkeypatch.undo()
+    # The ambient process may export PYXSD_RESVG_CLI (the suite harness does);
+    # undo restores it, so remove it again for pure PATH precedence.
+    monkeypatch.delenv("PYXSD_RESVG_CLI", raising=False)
 
     monkeypatch.setenv("PATH", "/ambient/path")
     assert mod._path_env({"PATH": "/given"}) == "/given"

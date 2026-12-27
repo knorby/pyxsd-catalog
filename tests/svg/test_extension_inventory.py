@@ -20,7 +20,7 @@ import pyxsd_catalog.svg as svg_pkg
 from pyxsd import Extensions
 from pyxsd.catalog import Catalog, ExtensionGrant, ManifestReader
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = ROOT / "src" / "pyxsd_catalog" / "svg" / "manifests" / "operations.toml"
 SCRIPT_PATH = ROOT / "scripts" / "generate_extension_inventory.py"
 SCHEMA_REF = "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1"

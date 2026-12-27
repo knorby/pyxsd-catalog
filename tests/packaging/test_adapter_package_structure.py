@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 # Provider entry points that target one concrete family-local module each.
 FAMILY_MODULES = {
     "html5lib": "pyxsd_catalog.html.adapters.html5lib",
@@ -200,3 +200,85 @@ def test_runner_package_root_points_at_the_import_root(module_name):
     runner = _module(module_name)
     expected = Path(catalog.__file__).resolve().parents[1]
     assert runner._runner_package_root().resolve() == expected
+
+
+FAMILY_MODULES_WITHOUT_OPTIONAL_RENDERERS = (
+    "pyxsd_catalog.bpmn",
+    "pyxsd_catalog.catalog",
+    "pyxsd_catalog.citygml",
+    "pyxsd_catalog.html",
+    "pyxsd_catalog.html.adapters",
+    "pyxsd_catalog.html.adapters.html5lib",
+    "pyxsd_catalog.html.recovery",
+    "pyxsd_catalog.musicxml",
+    "pyxsd_catalog.opendrive",
+    "pyxsd_catalog.pandoc",
+    "pyxsd_catalog.pandoc.adapters",
+    "pyxsd_catalog.pandoc.adapters.adapter",
+    "pyxsd_catalog.pandoc.adapters.conversion",
+    "pyxsd_catalog.pandoc.ast",
+    "pyxsd_catalog.pandoc.conversion",
+    "pyxsd_catalog.pandoc.extensions",
+    "pyxsd_catalog.pdf",
+    "pyxsd_catalog.png",
+    "pyxsd_catalog.runners",
+    "pyxsd_catalog.runners._protocol",
+    "pyxsd_catalog.svg",
+    "pyxsd_catalog.svg.adapters",
+    "pyxsd_catalog.svg.adapters.resvg",
+    "pyxsd_catalog.svg.adapters.xhtml",
+    "pyxsd_catalog.svg.extensions",
+    "pyxsd_catalog.svg.geometry",
+    "pyxsd_catalog.svg.publication",
+    "pyxsd_catalog.svg.references",
+    "pyxsd_catalog.svg.validation",
+    "pyxsd_catalog.ubl",
+    "pyxsd_catalog.ubl.extensions",
+    "pyxsd_catalog.ubl.invoice",
+    "pyxsd_catalog.ubl.projections",
+    "pyxsd_catalog.xhtml",
+    "pyxsd_catalog.xhtml.adapters",
+    "pyxsd_catalog.xhtml.adapters._cli",
+    "pyxsd_catalog.xhtml.adapters._cli_hook",
+    "pyxsd_catalog.xhtml.adapters._pdf",
+    "pyxsd_catalog.xhtml.adapters.fetch",
+    "pyxsd_catalog.xhtml.adapters.resources",
+    "pyxsd_catalog.xhtml.adapters.runner",
+    "pyxsd_catalog.xhtml.adapters.weasyprint",
+    "pyxsd_catalog.xhtml.composition",
+    "pyxsd_catalog.xhtml.runners",
+    "pyxsd_catalog.xhtml.runners.weasyprint",
+    "pyxsd_catalog.xrechnung",
+    "pyxsd_catalog.xrechnung.adapters",
+    "pyxsd_catalog.xrechnung.adapters.reportlab",
+    "pyxsd_catalog.xrechnung.presentation",
+    "pyxsd_catalog.xrechnung.runners",
+    "pyxsd_catalog.xrechnung.runners.reportlab",
+    "pyxsd_catalog.xslt",
+)
+
+
+def test_family_modules_import_without_optional_renderers():
+    import subprocess
+    import sys
+
+    script = (
+        "import importlib, json, sys\n"
+        f"for name in {FAMILY_MODULES_WITHOUT_OPTIONAL_RENDERERS!r}:\n"
+        "    importlib.import_module(name)\n"
+        "loaded = sorted(\n"
+        "    name\n"
+        "    for name in sys.modules\n"
+        "    if name.split('.')[0] in {'reportlab', 'weasyprint', 'html5lib', 'mcp', 'pypdfium2'}\n"
+        ")\n"
+        "print(json.dumps({'loaded': loaded}))\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert '"loaded": []' in completed.stdout, completed.stdout

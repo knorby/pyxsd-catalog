@@ -26,6 +26,7 @@ RESVG_BINARY_SHA256 = {
 }
 PRODUCTION = "src/pyxsd_catalog/"
 RENDERERS = ("html5lib", "reportlab", "weasyprint", "pypdfium2")
+WEASYPRINT_VERSION_PREFIX = "WeasyPrint version 70."
 # Backend extras installed for the suite; they mirror the distribution's
 # optional dependencies and never name a vocabulary or a system executable.
 CATALOG_EXTRAS = ("html5lib", "reportlab", "weasyprint")
@@ -33,14 +34,13 @@ CATALOG_EXTRAS = ("html5lib", "reportlab", "weasyprint")
 # Tests that need the explicit candidate wheels or launch their own isolated
 # distribution environment. Every path exists in the test tree.
 CROSS_FILES = (
+    "tests/integration/svg/test_installed_workflow.py",
     "tests/integration/test_clean_worker.py",
     "tests/integration/test_installed_wheel.py",
     "tests/integration/test_pandoc_routes.py",
-    "tests/integration/test_pipeline_uvx_catalog.py",
-    "tests/test_core_wheel_private_extension.py",
-    "tests/test_pandoc_integration.py",
+    "tests/pandoc/test_integration.py",
 )
-CROSS_NODES = ("tests/test_pandoc_adapter.py::test_real_pandoc_round_trip",)
+CROSS_NODES = ("tests/pandoc/test_adapter.py::test_real_pandoc_round_trip",)
 # Real sandbox-exec confinement proofs. Their modules skip them everywhere
 # else, so the Linux suite deselects them to keep every selected test running.
 DARWIN_SANDBOX_NODES = (
@@ -52,10 +52,15 @@ DARWIN_SANDBOX_NODES = (
 LAZY_TESTS = (
     "tests/packaging/test_wheel_contents.py",
     "tests/integration/test_installed_wheel.py",
+    "tests/integration/svg/test_installed_workflow.py::test_lazy_base_svg_metadata_discovery",
 )
 # The base distribution with external providers blocked: no renderer, extra,
 # or system converter may be installed, and trusted execution never retries.
-CLEAN_WORKER_TESTS = ("tests/integration/test_clean_worker.py",)
+CLEAN_WORKER_TESTS = (
+    "tests/integration/test_clean_worker.py",
+    "tests/integration/svg/test_installed_workflow.py::test_clean_worker_svg_metadata_and_offline_blockers",
+    "tests/integration/svg/test_installed_workflow.py::test_clean_worker_svg_mcp_disabled_blocks_without_trusted_retry",
+)
 
 
 def core_wheel(work, env):
@@ -200,11 +205,73 @@ def require_resvg(env):
     return resolved
 
 
+def require_weasyprint(env):
+    """Verify a WeasyPrint 70.x CLI on the suite environment and return its path."""
+    if sys.platform == "darwin":
+        env.setdefault("DYLD_FALLBACK_LIBRARY_PATH", "/opt/homebrew/lib:/usr/local/lib")
+    candidate = (
+        env.get("PYXSD_WEASYPRINT_CLI")
+        or shutil.which("weasyprint", path=env.get("PATH"))
+        or str(Path(sys.executable).with_name("weasyprint"))
+    )
+    if not candidate or not os.path.isfile(candidate) or not os.access(candidate, os.X_OK):
+        raise ValueError("WeasyPrint CLI is required on PATH or via PYXSD_WEASYPRINT_CLI")
+    resolved = os.path.abspath(candidate)
+    version = subprocess.check_output(
+        [resolved, "--version"], text=True, env=env, timeout=30
+    ).strip()
+    if not version.startswith(WEASYPRINT_VERSION_PREFIX):
+        raise ValueError(f"WeasyPrint 70.x is required (found {version!r})")
+    print(f"{version} ({resolved})", flush=True)
+    return resolved
+
+
+def require_confinement(env):
+    """Verify sandbox-exec (darwin) or a working bubblewrap (linux) and return its path."""
+    if sys.platform == "darwin":
+        sandbox = "/usr/bin/sandbox-exec"
+        if not os.path.isfile(sandbox) or not os.access(sandbox, os.X_OK):
+            raise ValueError("darwin sandbox-exec is required for confined rendering")
+        print(f"confinement: {sandbox}", flush=True)
+        return sandbox
+    if sys.platform == "linux":
+        bwrap = shutil.which("bwrap", path=env.get("PATH"))
+        if not bwrap:
+            raise ValueError("linux bubblewrap (bwrap) is required on PATH for confined rendering")
+        probe = subprocess.run(
+            [
+                bwrap,
+                "--unshare-all",
+                "--ro-bind",
+                "/",
+                "/",
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--",
+                "/bin/true",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if probe.returncode != 0:
+            detail = (probe.stderr or probe.stdout).strip()
+            raise ValueError(f"bwrap confinement capability probe failed: {detail}")
+        print(f"confinement: {bwrap} (bubblewrap probe ok)", flush=True)
+        return os.path.abspath(bwrap)
+    raise ValueError(f"unsupported confinement platform: {sys.platform}")
+
+
 def configure_suite_env(env):
-    """Configure verified Pandoc and resvg executables for the suite environment."""
+    """Configure verified Pandoc, resvg and OS confinement for the suite environment."""
     require_pandoc(env)
     env["PYXSD_REQUIRE_PANDOC"] = "1"
     env["PYXSD_RESVG_CLI"] = require_resvg(env)
+    require_confinement(env)
 
 
 def export_constraints(work, env):
@@ -242,6 +309,9 @@ def run_gates(args, work):
         not in {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "COVERAGE_FILE", "COVERAGE_RCFILE"}
     }
     mode = args.mode
+    if mode != "suite":
+        env.pop("PYXSD_RESVG_CLI", None)
+        env.pop("PYXSD_WEASYPRINT_CLI", None)
     if mode != "core-only":
         catalog = Path(env.get("PYXSD_CATALOG_WHEEL", "")).resolve()
         if not catalog.is_file() or not re.fullmatch(
@@ -294,6 +364,8 @@ def run_gates(args, work):
         env=env,
         check=True,
     )
+    if mode == "suite":
+        require_weasyprint(env)
 
     def run(*command):
         subprocess.run([str(python), "-I", *command], cwd=work, env=env, check=True)
@@ -380,6 +452,49 @@ assert not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wro
 print(f"lazy-base catalog metadata discovery OK ({len(records)} records from {len(catalog.sources)} manifests; no extras, no processes, no network, no cache writes)")
 """,
             str(ROOT),
+        )
+        run(
+            "-c",
+            """
+import subprocess, sys
+from importlib.util import find_spec
+from pathlib import Path
+
+def forbidden(*args, **kwargs):
+    raise AssertionError("lazy-base SVG metadata discovery spawned a process or fetched")
+
+subprocess.Popen = forbidden
+for name in ("weasyprint", "reportlab", "html5lib", "pypdfium2", "mcp"):
+    assert find_spec(name) is None, (name, find_spec(name))
+
+from pyxsd import HttpClientTransport
+from pyxsd.catalog import Catalog, FormulaPreflight, ResourceCache, VerifiedResourceStore
+
+HttpClientTransport.fetch = forbidden
+base = Path("lazy-svg-cache")
+catalog = Catalog.discover()
+assert "installed:pyxsd-catalog:pyxsd-catalog:svg/operations" in catalog.sources
+assert "installed:pyxsd-catalog:pyxsd-catalog:svg/publication" in catalog.sources
+assert "installed:pyxsd-catalog:pyxsd-catalog:svg/schema" in catalog.sources
+methods = catalog.methods_for("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1")
+assert len(methods.operations) == 9 and len(methods.rules) == 4
+store = VerifiedResourceStore(ResourceCache(base))
+preflight = FormulaPreflight(catalog, store)
+assert preflight.describe("catalog:pyxsd-catalog/formula/svg-png@1").candidates
+assert preflight.describe("catalog:pyxsd-catalog/formula/svg-pdf@1").candidates
+for module in (
+    "pyxsd_catalog.svg.geometry",
+    "pyxsd_catalog.svg.extensions",
+    "pyxsd_catalog.svg.publication",
+    "pyxsd_catalog.svg.adapters",
+    "pyxsd_catalog.svg.adapters.resvg",
+    "pyxsd_catalog.svg.adapters.xhtml",
+    "weasyprint",
+):
+    assert module not in sys.modules, module
+assert not base.exists() or not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
+print("lazy-base SVG metadata discovery OK (no extras, no processes, no cache writes)")
+""",
         )
     elif mode == "clean-worker":
         pytest_gate(run, work, "cross-distribution-clean-worker", CLEAN_WORKER_TESTS)

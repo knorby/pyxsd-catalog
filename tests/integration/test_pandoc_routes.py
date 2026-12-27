@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from pandoc_fixtures import AST
-from pandoc_fixtures import fake_pandoc as fake_pandoc
+from pandoc.fixtures import AST
+from pandoc.fixtures import fake_pandoc as fake_pandoc
 from pyxsd.catalog import (
     Catalog,
     CatalogId,

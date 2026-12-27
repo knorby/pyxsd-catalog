@@ -9,9 +9,11 @@ CI unnoticed.
 from __future__ import annotations
 
 import re
+import runpy
 import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -143,3 +145,91 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
     # A system executable is provisioned by the operator; no Python
     # distribution is locked for Pandoc or resvg.
     assert not {"pandoc", "pandocfilters", "resvg"} & locked
+
+
+def test_quality_job_pins_coverage_and_pre_commit_hook_set():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert project["project"]["dependencies"] == []
+    assert not project["tool"].get("uv", {}).get("sources")
+    assert project["tool"]["coverage"]["run"] == {"branch": True, "source": ["pyxsd_catalog"]}
+    hooks = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    enabled = {hook["id"] for repo in hooks["repos"] for hook in repo["hooks"]}
+    assert {
+        "ruff-check",
+        "ruff-format",
+        "detect-aws-credentials",
+        "detect-private-key",
+        "gitleaks-system",
+        "trufflehog",
+        "shellcheck",
+        "python-no-eval",
+    } <= enabled
+    job = read_workflow("ci")["jobs"]["quality"]
+    assert "pre-commit validate-config" in "\n".join(command(step) for step in job["steps"])
+
+
+def test_real_tools_job_installs_pinned_pandoc_and_resvg_and_native_libraries():
+    job = read_workflow("integration")["jobs"]["real-tools"]
+    run = "\n".join(command(step) for step in job["steps"])
+    assert "brew install pango" in run
+    assert "libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b bubblewrap" in run
+    assert "brew install pandoc" not in run
+    for token in (
+        "pandoc_version=3.14",
+        "shasum -a 256 -c",
+        "pandoc-3.14-linux-amd64.tar.gz",
+        "pandoc-3.14-arm64-macOS.zip",
+        "pandoc-3.14-x86_64-macOS.zip",
+        "resvg_tag=v0.51.0",
+        "resvg-linux-x86_64.tar.gz",
+        "resvg-macos-aarch64.zip",
+        "resvg-macos-x86_64.zip",
+    ):
+        assert token in run, token
+    patch_steps = [
+        step for step in job["steps"] if "test_installed_wheel.py patch" in command(step)
+    ]
+    assert len(patch_steps) == 1 and patch_steps[0]["if"] == "runner.os == 'macOS'"
+    assert "github.event.pull_request.base.sha" in str(job)
+
+
+def test_resvg_provisioning_pins_match_the_harness():
+    harness = runpy.run_path(str(ROOT / "scripts" / "test_installed_wheel.py"))
+    expected = {
+        "darwin-arm64": "83b83a7cceeb6266d4915d9af3062c228bdd4a0234715ac7cd06bd702c9cf9d6",
+        "darwin-x86_64": "a77189b151dfbe9ad7f6df94592828661482b97445b3e84b2222b8091177640e",
+        "linux-x86_64": "fa6d8b1fb091c23cb1528fb42a2f747a0d406887dca199d1d31e216aed0550ce",
+    }
+    assert harness["RESVG_BINARY_SHA256"] == expected
+    assert harness["RESVG_VERSION"] == "0.51.0"
+    text = workflow_text("integration")
+    for digest in expected.values():
+        assert digest in text, digest
+    for archive_digest in (
+        "e2a3e1fd663fe4d1bb9569b8080dd86115194a47cdf3462c98bdcb2f1c453bb8",
+        "6720c6c1cea5ea65297571a49f765183c3074977a9e84554cdc036296c5c7b57",
+        "7456793302f49bafba1f7438c4e6d23e86c9596d1d3fa017c9b0e6afc4c25b1b",
+    ):
+        assert archive_digest in text, archive_digest
+
+
+@pytest.mark.parametrize("name", ["ci", "integration"])
+def test_workflows_are_read_only_and_accept_paired_candidate_inputs(name):
+    workflow = read_workflow(name)
+    inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["core_wheel_url"]["required"] == inputs["core_wheel_sha256"]["required"] == "true"
+    assert workflow["permissions"] == {"contents": "read"}
+    for job in workflow["jobs"].values():
+        assert "continue-on-error" not in job
+        for step in job["steps"]:
+            assert "continue-on-error" not in step
+            action = step.get("uses", "")
+            run = step.get("run", "")
+            assert not any(word in action for word in ("publish", "upload", "release", "deploy"))
+            assert not any(
+                command in run
+                for command in ("uv publish", "twine upload", "git tag", "git push", "../pyxsd")
+            )
+            if action.startswith("actions/checkout@"):
+                assert not {"repository", "path"} & step.get("with", {}).keys()
+                assert step["with"]["persist-credentials"] == "false"

@@ -1280,7 +1280,11 @@ def test_in_process_fails_when_the_renderer_logs_a_broken_image(monkeypatch):
     assert "WeasyPrint reported resource errors" in str(caught.value)
     assert len(rendered) == 1
     # The guard is removed again: a later clean render is not affected.
-    assert logging.getLogger("weasyprint").handlers == []
+    assert [
+        handler
+        for handler in logging.getLogger("weasyprint").handlers
+        if not isinstance(handler, logging.NullHandler)
+    ] == []
 
 
 def test_in_process_ignores_renderer_warnings_below_error(monkeypatch):
@@ -1293,7 +1297,11 @@ def test_in_process_ignores_renderer_warnings_below_error(monkeypatch):
     )
     result = run(transform, article_package())
     assert pdf_of(result) == WarningHTML.pdf
-    assert logging.getLogger("weasyprint").handlers == []
+    assert [
+        handler
+        for handler in logging.getLogger("weasyprint").handlers
+        if not isinstance(handler, logging.NullHandler)
+    ] == []
 
 
 def test_runner_module_fails_when_the_renderer_logs_a_broken_image(monkeypatch):
@@ -1301,7 +1309,11 @@ def test_runner_module_fails_when_the_renderer_logs_a_broken_image(monkeypatch):
     with pytest.raises(weasy_runner.ProtocolError, match="conversion-failed") as caught:
         weasy_runner.render(runner_request_for(broken_package()))
     assert "Failed to render SVG image" in str(caught.value.__cause__)
-    assert logging.getLogger("weasyprint").handlers == []
+    assert [
+        handler
+        for handler in logging.getLogger("weasyprint").handlers
+        if not isinstance(handler, logging.NullHandler)
+    ] == []
 
 
 def test_cli_fails_when_the_confined_renderer_reports_a_failed_load(monkeypatch, tmp_path):

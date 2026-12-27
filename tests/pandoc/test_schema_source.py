@@ -28,7 +28,7 @@ from types import SimpleNamespace
 import pytest
 
 import pyxsd_catalog
-from pandoc_fixtures import (
+from pandoc.fixtures import (
     PANDOC_COMPONENT_ENV,
     PANDOC_COMPONENT_SHA256,
     PANDOC_COMPONENT_SIZE,

@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from pandoc_fixtures import AST_BYTES
-from pandoc_fixtures import fake_pandoc as fake_pandoc
+from pandoc.fixtures import AST_BYTES
+from pandoc.fixtures import fake_pandoc as fake_pandoc
 from pyxsd_catalog.pandoc import (
     PandocConversionError,
     PandocError,

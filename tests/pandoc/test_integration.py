@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from pandoc_fixtures import (
+from pandoc.fixtures import (
     PANDOC_COMPONENT_ID,
     PANDOC_GRAMMAR_SHA256,
     cached_pandoc_grammar,

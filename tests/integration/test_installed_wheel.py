@@ -9,6 +9,8 @@ resource cache.
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -150,9 +152,32 @@ def installed(tmp_path_factory):
     home = tmp_path_factory.mktemp("installed-catalog")
     venv = home / "venv"
 
+    clean_env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"PYXSD_WEASYPRINT_CLI", "PYXSD_RESVG_CLI", "PYXSD_RUNNER_PYTHON"}
+    }
+    tools = home / "tools"
+    tools.mkdir()
+    for name in ("uv", "uvx", "dirname", "realpath"):
+        found = shutil.which(name)
+        if found:
+            (tools / name).symlink_to(Path(found).resolve())
+    entries = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry and any(
+            (Path(entry) / name).is_file() and os.access(Path(entry) / name, os.X_OK)
+            for name in ("pandoc", "resvg", "weasyprint")
+        ):
+            continue
+        entries.append(entry)
+    clean_env["PATH"] = os.pathsep.join(
+        (str(tools), *[entry for entry in entries if entry and entry != str(tools)])
+    )
+
     def run(*argv, check=True):
         completed = subprocess.run(
-            argv, cwd=home, capture_output=True, text=True, timeout=300, check=False
+            argv, cwd=home, env=clean_env, capture_output=True, text=True, timeout=300, check=False
         )
         if check:
             assert completed.returncode == 0, completed.stdout + completed.stderr

@@ -65,7 +65,7 @@ include = [
     "/CONTRIBUTING.md",
     "/uv.lock",
 ]
-exclude = ["/tests/test_ci_contract.py", "/tests/ci"]
+exclude = ["/tests/ci"]
 
 [dependency-groups]
 dev = [
