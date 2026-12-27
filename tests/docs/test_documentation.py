@@ -6,10 +6,12 @@ describe the declarative model exactly: logical manifest identities, recursive
 routes, display-only setup, backend-only extras, and family ownership. Every
 executable documentation block—``sh``/``python`` fences in the top-level
 README and ``examples/svg/README.md`` and the ``sh`` fences in the release
-guide—runs as written against the installed candidate wheels with network
-access denied except for the documented explicit acquisition steps. All other
-documented commands are prompt-prefixed ``console`` operator procedures that no
-test executes, and no other document may carry an executable ``sh``/``python``
+guide—runs as written against the installed candidate wheels. Non-renderer
+blocks run under an outer OS network-denial wrapper; renderer-invoking blocks
+rely on their provider's network-denying confinement profile, and only the
+documented explicit acquisition steps may use network. All other documented
+commands are prompt-prefixed ``console`` operator procedures that no test
+executes, and no other document may carry an executable ``sh``/``python``
 block. Retired identities, selectors, wrappers, and flat layouts stay retired.
 """
 
@@ -748,10 +750,12 @@ def test_svg_rights_and_offline_bundle_documentation_agree():
         assert phrase in releasing, phrase
     notice = _lower(_text("NOTICE"))
     for phrase in (
+        "referenced upstream material (not in the wheel or sdist)",
         "selected-route content bundle carries the complete verified archive",
         "separate clearance",
     ):
         assert phrase in notice, phrase
+    assert "referenced upstream material (not bundled)" not in notice
     architecture = _lower(_text("docs/architecture.md"))
     for phrase in (
         "external components are never in the wheel",
@@ -786,6 +790,8 @@ def test_guidance_documents_share_the_family_rules():
         "manifests/",
         "tests/svg/test_examples.py",
         "tests/docs/test_documentation.py",
+        "outer os network-denial wrapper",
+        "network-denying confinement profile",
     ):
         assert phrase in contributing, phrase
     agents = _lower(_text("AGENTS.md"))

@@ -47,8 +47,8 @@ each component archive carries its complete attribution and terms, and the
 manifest records the exact immutable URL, archive digest, member digest, and
 license.
 
-Referenced upstream material (not bundled)
------------------------------------------
+Referenced upstream material (not in the wheel or sdist)
+--------------------------------------------------------
 
 The manifest license fields identify the terms for each pinned upstream
 resource. These files are not included in the Python wheel or source

@@ -95,11 +95,16 @@ The documentation scanner (`tests/docs/test_documentation.py`) executes every
 `sh` and `python` block of the top-level README, `docs/releasing.md` (its `sh`
 blocks), and—through the SVG example tests—every block of
 `examples/svg/README.md` with real resvg PNG and WeasyPrint PDF pixel checks;
-all three run inside the `catalog-only` gate with the real tools and with
-network denied to every block except the documented explicit acquisition
-steps. The scanner also asserts that no other documentation file carries a
-`sh` or `python` block; operator command procedures are prompt-prefixed
-`console` fences that no test executes. `patch` measures changed production
+all three run inside the `catalog-only` gate with the real tools. Non-renderer
+blocks run under an outer OS network-denial wrapper (macOS `sandbox-exec` or
+Linux `bubblewrap`), while renderer-invoking blocks (`render.py`,
+`pyxsd pipeline run`, and MCP `pyxsd_pipeline_run`) rely on the renderer
+provider's own network-denying confinement profile because macOS refuses
+nested `sandbox-exec`; every block except the documented explicit acquisition
+steps therefore denies network access, and the structural assertions still
+require offline flags and the seeded cache root. The scanner also asserts that
+no other documentation file carries a `sh` or `python` block; operator command
+procedures are prompt-prefixed `console` fences that no test executes. `patch` measures changed production
 `pyxsd_catalog` lines from the suite coverage data. The executable
 `examples/svg/*.py` scripts are measured separately: `coverage run --branch
 --include='examples/svg/*' -m pytest tests/svg/test_example_scripts.py -q`

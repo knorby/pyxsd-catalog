@@ -4,8 +4,10 @@ Every ``sh`` and ``python`` block in ``examples/svg/README.md`` runs as written
 against the installed candidate wheels (the interpreter's site-packages, never
 the checkout ``src/`` tree), in document order, from a scratch copy of the
 example. Only the explicit download command and the MCP fetch call may use the
-network; every other block runs offline from the verified cache, and the
-failure, cache-reuse, and portability contracts are pinned separately.
+network; every other non-renderer block runs under outer OS network denial and
+renderer blocks rely on their provider's network-denying confinement profile,
+all from the verified cache. The failure, cache-reuse, and portability
+contracts are pinned separately.
 """
 
 from __future__ import annotations
