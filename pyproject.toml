@@ -59,6 +59,7 @@ include = [
     "/scripts/generate_extension_inventory.py",
     "/src",
     "/tests",
+    "/examples/svg",
     "/docs/architecture.md",
     "/docs/releasing.md",
     "/CHANGELOG.md",
@@ -69,6 +70,7 @@ exclude = ["/tests/ci"]
 
 [dependency-groups]
 dev = [
+    "mcp>=2.3,<3",
     "pre-commit>=4.6",
     "pypdf>=6",
     "pypdfium2>=5.16,<6",

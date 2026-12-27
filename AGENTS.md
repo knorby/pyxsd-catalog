@@ -19,6 +19,11 @@ money preserving unreleased mistakes. This replacement rule applies only until
 the first `pyxsd-catalog` release; afterwards normal compatibility, deprecation,
 and test-preservation discipline applies.
 
+The only grammars are `catalog_version = 1` manifests with a required clean
+logical `manifest_id` and `lock_version = 1` locks. Every other version, the
+retired implementation records and selectors, family schema wrappers, and flat
+manifest-ID aliases are rejected rather than read.
+
 ## Product identity
 
 `pyxsd-catalog` has three first-class deliverables:
@@ -65,12 +70,21 @@ declarative records or demote formulas to convenience integrations.
 - A new family may contribute schemas and resources alone, declarative formulas
   alone, Python operations alone, or any combination. Contributing one must not
   require an unrelated adapter, provider, runner, or registry edit.
+- **Manifest-only onboarding:** a new XML language needs only
+  `<family>/manifests/schema.toml` with a clean logical `manifest_id` and its
+  declarative schema record. The single `pyxsd-catalog` entry point is a
+  zero-argument recursive source factory that reads only
+  `manifests/**/*.toml`; it lists no families and imports none, so adding a
+  family edits no entry point, factory, or existing family.
 
 ## Declarative formulas and private authoring
 
 - Schema closure, binding, acquisition, resolver, and extension defaults live
   directly on `[schemas.*]`; do not introduce a separate schema-source record
-  kind or family `schemas.py` wrappers.
+  kind or family `schemas.py` wrappers. Callers use core's public
+  `Catalog.schema_source(...)`: inspection without I/O, explicit `fetch()` of
+  the declared closure, and offline `compile()` that is grammar-only by
+  default (`extensions="declared"` only under an explicit host grant).
 - A TOML manifest plus a stylesheet or other existing-provider resource is a
   complete formula contribution: **no Python module or wrapper** is required.
   Preserve cross-vocabulary composition, typed intermediates, validation gates,
@@ -124,9 +138,10 @@ declarative records or demote formulas to convenience integrations.
   provision prerequisites.
 - **Extras name backends, not formats or vocabularies.** Keep backend-only
   extras such as `html5lib`, `reportlab`, and `weasyprint`; do not add aggregate
-  extras such as `xrechnung` or fake Python extras for system tools such as
-  Pandoc and resvg. Provider entry points target family-local adapter modules,
-  not the old flat `pyxsd_catalog.adapters.*` layout.
+  extras such as an invoice bundle or fake Python extras for system tools such
+  as Pandoc and resvg. Provider entry points target family-local adapter
+  modules under `pyxsd_catalog.<family>.adapters`, never a flat adapters
+  package.
 - **Installation and configuration are explicit operator actions.** Setup
   records supply structured, display-only notes for operators and agents through
   core's setup/preflight models and `catalog info`/`catalog check`: platform
@@ -141,8 +156,12 @@ declarative records or demote formulas to convenience integrations.
 
 - Once released, preserve manifest, provider, and resource IDs. Publish a new
   record revision for changed semantics or bytes. Preserve pins, provenance, and upstream
-  notices. Prefer schema-backed XML for new document representations when the
-  upstream format provides a grammar. Validate at the boundary.
+  notices. Version-1 locks record the selected formula or profile, the ordered
+  discovered transforms, each contributing manifest's logical `manifest_id`
+  and digest, and the selected resource closure; they never record a provider
+  release, an executable, or an environment. Prefer schema-backed XML for new
+  document representations when the upstream format provides a grammar.
+  Validate at the boundary.
 - **Licensing evidence is required, not assumed.** Keep the Python
   distribution's license expression and notices separate from independently
   distributed component licenses and notices. Audit inherited code and notices

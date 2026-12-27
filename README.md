@@ -1,605 +1,415 @@
 # pyxsd-catalog
 
-`pyxsd-catalog` provides three first-class deliverables for
-[pyxsd](https://github.com/knorby/pyxsd):
+`pyxsd-catalog` contributes XML vocabulary records to
+[pyxsd](https://github.com/knorby/pyxsd) through three first-class deliverables:
 
 1. **Schema and resource collections** with versioned identities, verified
-   acquisition, and direct schema consumption through supported public
-   `pyxsd.Schema` interfaces.
+   acquisition, and direct schema consumption through public `pyxsd` schema
+   interfaces.
 2. **Vocabulary-specific Python operations and extensions** owned by each
-   family, reusable by ordinary applications and future binding extensions.
-3. **Declarative transformation formulas** with independently selectable
-   implementations, including TOML-plus-stylesheet formulas with no Python
-   module or wrapper.
+   family and reusable by ordinary applications.
+3. **Declarative goals and atomic transform edges** that core `pyxsd`
+   composes into discovered routes, including TOML-plus-stylesheet
+   contributions with no Python module or wrapper.
 
-The official [TOML manifests](src/pyxsd_catalog/manifests/) include UBL schemas,
-an XRechnung validation profile, PDF conversion formulas for XHTML and
-XRechnung invoices, verified MusicXML 4.0, BPMN 2.0, CityGML 2.0/GML 3.1.1, and
-OpenDRIVE 1.4/1.5/1.7 resources with OASIS mappings, and optional HTML recovery
-and Pandoc provider records. The MusicXML, BPMN, CityGML, OpenDRIVE, and
-XRechnung example families select pinned records through their `sources.toml`
-files. The base distribution has no dependencies of its own; optional tools
-belong to extras or external executables and are never installed automatically.
+A new XML language needs only its family directory and declarative records to
+become discoverable, explicitly provisionable, and compilable. The installed
+distribution keeps one `pyxsd-catalog` entry point; adding a family edits no
+entry point, Python registry, provider, or existing family. An external
+distribution extends the same seam through the public `pyxsd.catalog` entry-point
+group and composes with these records by canonical ID. The base distribution has
+no dependencies of its own; optional tools belong to backend extras or external
+executables and are never installed automatically.
+
+## Contribution levels
+
+| Level | What a family contributes | What core provides |
+| --- | --- | --- |
+| 0. Schema and resource | A manifest with pinned resources and a declarative schema, optionally formats | Discovery, verified acquisition, offline compilation, native parsing, process caching |
+| 1. Validation and formulas | Profiles, requirements, goal formulas, atomic transform edges over existing providers, in TOML | Route discovery, preflight, setup projection, locks, bundles |
+| 2. Vocabulary operations | Ordinary Python operations and extension builders over the authoritative document | Public extension, binding, and operation contracts |
+| 3. Custom providers | Thin adapters only where no existing provider can express the job | Provider contracts, probes, transports, confinement |
+
+A lower level never requires a higher-level contribution.
 
 ## Product model
 
-Family ownership gives each vocabulary family its manifests, canonical
-references, reusable Python operations, concrete tests, and component sources
-beside its records. Reusable behavior is written as ordinary Python operations
-over the authoritative `pyxsd` document or schema view and ordinary arguments,
-using only supported public core interfaces and independent of adapter contexts
-and renderer mappings. Providers, adapters, and runners stay thin translation,
-transport, and invocation layers for discovery and execution; they delegate to
-family operations or declarative transforms and do not own vocabulary
-semantics. See [Architecture](docs/architecture.md) and
+Each family owns its manifests, canonical references, reusable Python
+operations, concrete tests, and component sources under
+`src/pyxsd_catalog/<family>/`: `bpmn`, `citygml`, `musicxml`, `opendrive`,
+`ubl`, `xrechnung`, `pandoc`, `svg`, `xhtml`, `html`, `pdf`, `png`, and
+`xslt`. Shared representations such as `xhtml` own only reusable records for
+that representation; generic binary nodes live in `pdf` and `png`; there is no
+cross-family formula or provider bucket. Reusable behavior is ordinary Python
+over the authoritative `pyxsd` document or schema view, written against public
+core interfaces and independent of adapter contexts and renderer mappings.
+Providers, adapters, and runners stay thin translation, transport, and
+invocation layers. See [Architecture](docs/architecture.md) and
 [AGENTS](AGENTS.md) for the full contract.
 
-- **Schemas and resources:** consumers select a family revision, provision its
-  pinned components, and use ordinary supported `pyxsd.Schema` objects directly;
-  schema consumption does not require a pipeline.
-- **Vocabulary operations:** canonical document interpretation preserves
-  structure, order, repetition, and exact lexical values over the authoritative
-  bound document. Presentation, report layout, and summary projections remain
-  separately named so their choices do not leak into other vocabulary consumers.
-- **Declarative formulas:** TOML with a stylesheet or existing-provider resource
-  needs no Python module or wrapper. Cross-vocabulary composition, nested
-  implementations, typed intermediates, validation gates, explicit
-  implementation selection, provider independence, private exact-ID overrides,
-  and private local `path=` resources remain first-class.
-- **Future extensions:** keep operations delegation-ready. Actual binding-mixin
-  and extension-collection mechanics depend on the future core extension
-  framework; this catalog does not invent or claim a binding framework.
+The installed records include UBL 2.3 invoice schemas and invoice operations,
+an XRechnung validation profile and PDF publication, verified MusicXML 4.0,
+BPMN 2.0, CityGML 2.0/GML 3.1.1, and OpenDRIVE 1.4/1.5/1.7 resources with OASIS
+mappings, optional HTML recovery and Pandoc reader/writer edges, the dated W3C
+SVG Tiny 1.2 grammar with local geometry operations, and independent SVG PNG
+(`resvg`) and PDF (XHTML package plus WeasyPrint) publication goals. The
+runnable [SVG example family](examples/svg/README.md) exercises schema-only
+use, operations, discovered routes, locks, and the Python, CLI, and MCP
+surfaces end to end.
 
-Cached family schema compilers return shared process-cached `pyxsd.Schema`
-instances. A `Schema` must not be parsed concurrently or reentrantly;
-applications that parse from multiple threads or tasks request `fresh=True`
-or compile separate instances for each concurrent parser.
+`SchemaSource.compile` caches successful compilations per process. A `Schema`
+must not be parsed concurrently or reentrantly; applications that parse from
+multiple threads or tasks request `fresh=True` or compile separate instances
+for each concurrent parser.
 
 ## Install the candidate
 
 Use Python 3.11–3.15 and a candidate pyxsd wheel built with the catalog,
-pipeline, and provider interfaces used here. The public pyxsd 1.5.0 wheel
+pipeline, and provider interfaces used here; the public pyxsd 1.5.0 wheel
 predates those interfaces. Set `PYXSD_WHEEL` to the candidate wheel file and
 run these commands in an isolated environment from this repository:
 
-```sh
-uv build
-uv pip install "$PYXSD_WHEEL" dist/pyxsd_catalog-0.1.0-py3-none-any.whl
+```console
+$ uv build
+$ uv pip install "$PYXSD_WHEEL" dist/pyxsd_catalog-0.1.0-py3-none-any.whl
 ```
 
-The base wheel registers records without importing optional renderers.
-Choose `html5lib` for HTML recovery, `reportlab` for direct invoice PDF,
-`weasyprint` for XHTML PDF, or `xrechnung` for both invoice renderers.
-Pandoc is an external executable. See [Contributing](CONTRIBUTING.md) for
-candidate tests and [Architecture](docs/architecture.md) for the API and
-provisioning boundaries.
-
-## Provision components and work offline
-
-Official components (stylesheets, grammars, schemas, and other external
-payloads) are independently managed downloadable artifacts or offline-bundleable
-data packs outside the Python distributions. They carry their own revision,
-digest, rights, and notices; private local components remain supported, and
-`src/pyxsd_catalog` is reserved for Python and TOML. Licensing evidence for
-components stays separate from the Python package metadata and notices; see
-[NOTICE](NOTICE).
-
-Discovery, inspection, `pyxsd pipeline routes`, and offline preflight are
-side-effect-free and never fetch. Both acquisition modes populate the same
-verified store:
-
-- **Ahead-of-time:** fetch pinned resources with `pyxsd catalog fetch` or import
-  a verified offline bundle with `pyxsd catalog import`. Later runs work
-  offline.
-- **On-demand:** an execution or schema operation explicitly authorized for
-  on-demand acquisition fetches the missing selected resources once and leaves
-  them verified for later offline runs. Acquisition is never implicit, and
-  `OFFLINE` execution never fetches.
-
-The catalog-owned component URLs under `raw.githubusercontent.com` and the
-external Pandoc validation archive URL are publication gates. Until those
-pinned locations are published, provision their verified bytes from a local
-component checkout or an offline bundle as shown in the examples below; the
-test and pre-publication commands never claim those URLs are live.
-
-Selected dependency scope follows the selected resource closure across runtime
-preflight, selected locks, acquisition, and bundles. Selecting one
-implementation provisions only its resources and requirements and never
-provisions another implementation's resources or requirements. Python extras,
-runners, executables, native libraries, and extensions are required only by
-the operation, implementation, or mode that uses them.
+The base wheel registers records without importing optional renderers. The
+extras name installable Python backends only: `html5lib` for HTML recovery,
+`reportlab` for direct invoice PDF, and `weasyprint` for XHTML package PDF.
+Pandoc and resvg are external executables that you provision yourself; see
+[Contributing](CONTRIBUTING.md) for candidate tests and
+[Architecture](docs/architecture.md) for the API and provisioning boundaries.
 
 ## Inspect the collection
 
-With both wheels installed, list the official formulas:
+With both wheels installed, list the goals and read the declared setup of one
+of them without probing the environment:
 
 ```sh
-pyxsd catalog list --kind formula
+pyxsd catalog list --kind formula --installed-catalogs
+pyxsd catalog info catalog:pyxsd-catalog/formula/svg-pdf@1 --installed-catalogs
 ```
 
-Pass a listed formula ID to `pyxsd catalog info` to read its declared setup. Use `pyxsd catalog check` to see which
-modes are ready where the formula will run. The check reports missing
-prerequisites and setup instructions for the operator.
+`catalog info` works with every provider absent: it projects the requirement
+records and their display-only setup notes, names the discovered route and its
+steps, and never fetches, installs, probes, or converts. `catalog check`
+reports available, missing, incompatible, and unverified requirements in the
+actual execution environment and exits `1` when something the goal needs is
+missing, with the same setup guidance:
 
-Both XRechnung invoice-to-PDF implementations use the profile's
-`invoice-valid` gate before their first transform. It requires the UBL XSD,
-EN 16931, and XRechnung checks to pass. If the invoice fails a required
-check, rendering is blocked and the native validation reports remain
-available.
+```sh
+pyxsd catalog check catalog:pyxsd-catalog/formula/xhtml-docx@1 --installed-catalogs --transport cli --json
+```
 
-## Publish an XHTML article
+Every setup command in that output (for example `brew install pandoc` for the
+Pandoc XML reader/writer requirement, or a Tectonic PDF engine for Pandoc's PDF
+writer) is presentation data for an operator or agent. Nothing in `pyxsd` or
+this catalog evaluates it: no package manager, installer, or provider
+installation runs as a side effect of `info`, `check`, `routes`, preflight, or
+`run`, and a missing tool blocks only the routes that need it.
 
-Compose a package from strict XHTML and a stylesheet, then use the installed
-catalog's `xhtml-pdf@2` transform with the `weasyprint` extra. Member paths
-belong to the package; the logical URL resolves relative references without
-reading a checkout or fetching anything from `pyxsd.invalid`.
+## Consume a declarative schema
+
+Schema closure, binding, acquisition, resolver, and extension defaults live
+directly on `[schemas.*]`. Callers use one public interface,
+`Catalog.schema_source(...)`, for inspection, explicit fetch, offline compile,
+and cache control; there is no family schema wrapper. The block below runs
+from the repository root after `python -I examples/svg/download_sources.py
+--cache-root .cache` has provisioned the pinned W3C archive:
 
 ```python
-from base64 import b64decode
-from pathlib import Path
-
-from pyxsd.catalog import Catalog
-from pyxsd.formats.xhtml import compose_xhtml, inspect_xhtml_package
-from pyxsd.pipeline import (
-    DocumentProvenance,
-    FormatRef,
-    Pipeline,
-    PipelineDocument,
-    PipelineResource,
-    SourceRef,
-)
-
-ns = "catalog:pyxsd.official"
-source = SourceRef("clouds")
-xhtml = PipelineResource.from_bytes(
-    "article.xhtml",
-    b'<html xmlns="http://www.w3.org/1999/xhtml">'
-    b"<head><title>Clouds</title></head>"
-    b"<body><h1>A field guide to clouds</h1></body></html>",
-    media_type="application/xhtml+xml",
-    origin=source,
-)
-stylesheet = PipelineResource.from_bytes(
-    "styles/site.css",
-    b"@page { size: 8cm 8cm; margin: 1cm; } h1 { color: #004488; }",
-    media_type="text/css",
-    origin=source,
-)
-document = PipelineDocument(
-    (xhtml.to_xdm(),),
-    FormatRef("application/xhtml+xml", representation="xdm-document"),
-    provenance=DocumentProvenance(source),
-)
-package_format = FormatRef(
-    "application/vnd.pyxsd.xhtml-package",
-    catalog_id=f"{ns}/format/xhtml-package@2",
-    representation="resource-package",
-)
-package = compose_xhtml(
-    document,
-    document_uri="articles/clouds/index.xhtml",
-    stylesheet=stylesheet,
-    output_format=package_format,
-)
-inspection = inspect_xhtml_package(package)
-assert inspection.base_uri == "https://pyxsd.invalid/articles/clouds/index.xhtml"
-assert inspection.primary_bytes == inspection.resources.get(inspection.member_path).read_bytes()
-
-pipeline = Pipeline(catalog=Catalog.discover())
-result = pipeline.run_transforms(package, [f"{ns}/transform/xhtml-pdf@2"], source=package.format)
-Path("article.pdf").write_bytes(b64decode(result.final_document.xdm[0].lexical))
-```
-
-To verify the article and both XHTML invoice revisions against candidate
-wheels, run this from the catalog repository root. The check installs both
-wheels with the `xrechnung` extra in a fresh environment, runs the example,
-and fetches the pinned invoice fixtures before running the invoice routes
-offline. WeasyPrint's native libraries must be available.
-
-```sh
-uv build
-PYXSD_CATALOG_WHEEL="$PWD/dist/pyxsd_catalog-0.1.0-py3-none-any.whl" \
-  uv run --with "$PYXSD_WHEEL" pytest tests/test_core_wheel_xhtml.py -q
-```
-
-## Run the XRechnung invoice formula
-
-With the `xrechnung` extra installed and a provisioned verified cache, list and
-run either PDF implementation with the installed CLI. Each selection has one
-complete resource closure: the three pinned validation archives are common to
-both, the direct ReportLab selection additionally needs the OASIS catalog, and
-the XHTML/WeasyPrint selections also need the XSL stylesheet and CSS.
-
-The pinned UBL 2.3 archive is 69,739,001 bytes, larger than both the default
-source-byte budget and the default 16 MiB response budget;
-`--max-source-bytes 70000000` and `--max-response-bytes 70000000` raise those
-budgets for the verified content. The EN 16931 GitHub release redirects to
-`https://release-assets.githubusercontent.com`, which must be authorized with
-`--allow-origin`; OASIS, KoSIT, and `raw.githubusercontent.com` component URLs
-are direct. Fetch the complete ReportLab selection closure into a fresh cache
-with:
-
-```sh
-pyxsd catalog fetch \
-  catalog:pyxsd.official/resource/ubl-invoice-2.3-xsd@2021-06-15 \
-  catalog:pyxsd.official/resource/en16931-ubl-validation@validation-1.3.16 \
-  catalog:pyxsd.official/resource/xrechnung-ubl-validation@2.6.0 \
-  catalog:pyxsd.official/resource/ubl-oasis-catalog@1 \
-  --cache-root .cache --allow-network --max-source-bytes 70000000 \
-  --max-response-bytes 70000000 \
-  --allow-origin https://release-assets.githubusercontent.com
-```
-
-The complete XHTML/WeasyPrint selection closure also includes the stylesheet
-and CSS:
-
-```sh
-pyxsd catalog fetch \
-  catalog:pyxsd.official/resource/ubl-invoice-2.3-xsd@2021-06-15 \
-  catalog:pyxsd.official/resource/en16931-ubl-validation@validation-1.3.16 \
-  catalog:pyxsd.official/resource/xrechnung-ubl-validation@2.6.0 \
-  catalog:pyxsd.official/resource/ubl-oasis-catalog@1 \
-  catalog:pyxsd.official/resource/ubl-invoice-xhtml-xsl@1 \
-  catalog:pyxsd.official/resource/xrechnung-invoice-css@1 \
-  --cache-root .cache --allow-network --max-source-bytes 70000000 \
-  --max-response-bytes 70000000 \
-  --allow-origin https://release-assets.githubusercontent.com
-```
-
-The catalog-owned component URLs pin the component publication commit. Until
-that commit is published, provision the selected verified component bytes from
-a checkout's `components/` directory with the public verified-store API, or
-import an offline bundle built for the selection. For the ReportLab selection
-provision `ubl-oasis-catalog@1`:
-
-```python
-from pathlib import Path
-
-from pyxsd.catalog import Catalog, ResourceCache, ResourceLimits, VerifiedResourceStore
-from pyxsd.resource_policy import ResourceData
+from pyxsd.catalog import Catalog, ExtensionGrant
 
 catalog = Catalog.discover()
-store = VerifiedResourceStore(ResourceCache(".cache"), ResourceLimits(source_bytes=70000000))
-record = catalog.get("catalog:pyxsd.official/resource/ubl-oasis-catalog@1")
-assert record.url is not None
-store.put(
-    record,
-    ResourceData(record.url, Path("components/ubl/catalog.xml").read_bytes()),
-    provenance=record.provenance,
-)
-```
-
-For either XHTML/WeasyPrint selection provision the OASIS catalog, XSL
-stylesheet, and CSS:
-
-```python
-from pathlib import Path
-
-from pyxsd.catalog import Catalog, ResourceCache, ResourceLimits, VerifiedResourceStore
-from pyxsd.resource_policy import ResourceData
-
-catalog = Catalog.discover()
-store = VerifiedResourceStore(ResourceCache(".cache"), ResourceLimits(source_bytes=70000000))
-for resource_id, relative in (
-    ("catalog:pyxsd.official/resource/ubl-oasis-catalog@1", "components/ubl/catalog.xml"),
-    (
-        "catalog:pyxsd.official/resource/ubl-invoice-xhtml-xsl@1",
-        "components/xrechnung/invoice-xhtml.xsl",
-    ),
-    (
-        "catalog:pyxsd.official/resource/xrechnung-invoice-css@1",
-        "components/xrechnung/invoice.css",
-    ),
-):
-    record = catalog.get(resource_id)
-    assert record.url is not None
-    store.put(
-        record,
-        ResourceData(record.url, Path(relative).read_bytes()),
-        provenance=record.provenance,
-    )
-```
-
-List and run the direct ReportLab route offline with a concrete transform:
-
-```sh
-pyxsd pipeline routes invoice.xml \
-  --to catalog:pyxsd.official/format/pdf@1 \
-  --format catalog:pyxsd.official/format/ubl-invoice@1 \
-  --profile catalog:pyxsd.official/profile/xrechnung-invoice@1 \
-  --formula catalog:pyxsd.official/formula/xrechnung-invoice-pdf@1 \
-  --implementation catalog:pyxsd.official/implementation/xrechnung-reportlab@1 \
-  --cache-root .cache --offline --max-source-bytes 70000000 \
-  --allow-origin https://release-assets.githubusercontent.com
-
-pyxsd pipeline run invoice.xml \
-  --to catalog:pyxsd.official/format/pdf@1 \
-  --format catalog:pyxsd.official/format/ubl-invoice@1 \
-  --profile catalog:pyxsd.official/profile/xrechnung-invoice@1 \
-  --transform catalog:pyxsd.official/transform/xrechnung-reportlab-pdf@1 \
-  --cache-root .cache --offline --max-source-bytes 70000000 \
-  --allow-origin https://release-assets.githubusercontent.com \
-  --output invoice=invoice.pdf
-```
-
-List and run the concrete chained XHTML/WeasyPrint route offline from the
-XHTML/WeasyPrint cache:
-
-```sh
-pyxsd pipeline routes invoice.xml \
-  --to catalog:pyxsd.official/format/pdf@1 \
-  --format catalog:pyxsd.official/format/ubl-invoice@1 \
-  --profile catalog:pyxsd.official/profile/xrechnung-invoice@1 \
-  --formula catalog:pyxsd.official/formula/xrechnung-invoice-pdf@1 \
-  --implementation catalog:pyxsd.official/implementation/xrechnung-xhtml-weasyprint@1 \
-  --cache-root .cache --offline --max-source-bytes 70000000 \
-  --allow-origin https://release-assets.githubusercontent.com
-
-pyxsd pipeline run invoice.xml \
-  --to catalog:pyxsd.official/format/pdf@1 \
-  --format catalog:pyxsd.official/format/ubl-invoice@1 \
-  --profile catalog:pyxsd.official/profile/xrechnung-invoice@1 \
-  --transform catalog:pyxsd.official/transform/ubl-invoice-xhtml@1 \
-  --transform catalog:pyxsd.official/transform/xhtml-resources@1 \
-  --transform catalog:pyxsd.official/transform/xhtml-pdf@1 \
-  --cache-root .cache --offline --max-source-bytes 70000000 \
-  --allow-origin https://release-assets.githubusercontent.com \
-  --output invoice=invoice-xhtml.pdf
-```
-
-Pass a route ID returned by `pipeline routes` to `pipeline run --route` instead
-of repeated `--transform` options when preferred. Offline commands keep the
-source budget and origin authorization because cached views reauthorize their
-recorded origins.
-
-## HTML recovery
-
-`html5lib.toml` declares format
-`catalog:pyxsd.official/format/html@1` (`xdm-document`, media type
-`text/html`, extensions `html` and `htm`), provider
-`catalog:pyxsd.official/provider/html5lib@adapter-1` (distribution
-`pyxsd-catalog`, entry point `html5lib`, capability `parse.html5.xdm`), and
-requirement `catalog:pyxsd.official/requirement/html5lib-python@1` (Python
-extra `html5lib` on `pyxsd-catalog`, setup remediation naming
-`pyxsd-catalog[html5lib]`). Its provider entry point is
-`pyxsd_catalog.adapters.html5lib:provider` and its public adapter classes are
-`HtmlImportAdapter` and `Html5libProvider`. `HTML_FORMAT` describes the output;
-`HtmlImportReport` and `HtmlImportIssue` carry recovery evidence.
-`HtmlImportAdapter` (`import.html5.xdm`) imports HTML
-text into XHTML-namespaced XDM with parser-version, encoding, and located
-recovery evidence. The optional extra installs `html5lib>=1.1`; importing the
-catalog package, the adapter module, or either class never imports html5lib
-or renderers. Missing or broken html5lib yields an unavailable probe with
-remediation naming `pyxsd-catalog[html5lib]` and a `CapabilityUnavailable`
-error on import. During recovery, no script is executed. The adapter does
-not fetch subresources or validate DTDs. HTML elements use the XHTML namespace; SVG and MathML
-elements and XLink attributes retain their own namespaces.
-
-```python
-from pyxsd.pipeline import AdapterContext, DocumentProvenance, Occurrence, SourceRef
-from pyxsd.xdm import XdmAtomic
-from pyxsd_catalog.adapters.html5lib import HtmlImportAdapter
-
-origin = DocumentProvenance(SourceRef("page.html"))
-occurrence = Occurrence(
-    XdmAtomic.string("<!DOCTYPE html><p>Recovered <b>HTML"),
-    "select",
-    origin,
-    0,
-    None,
-    None,
-)
-html_outcome = HtmlImportAdapter().import_occurrence(occurrence, AdapterContext("import"))
-assert html_outcome.document.format.media_type == "text/html"
-assert html_outcome.document.tree.root_element.name == "{http://www.w3.org/1999/xhtml}html"
-assert html_outcome.native.issues
-```
-
-```sh
-pyxsd catalog show catalog:pyxsd.official/provider/html5lib@adapter-1
-pyxsd catalog show catalog:pyxsd.official/requirement/html5lib-python@1
-```
-
-## Sandboxed Pandoc conversions
-
-`pandoc.toml` declares format
-`catalog:pyxsd.official/format/pandoc-ast@1` (representation `xdm-map`,
-media type `application/vnd.pandoc.ast+json`), provider
-`catalog:pyxsd.official/provider/pandoc@adapter-1` (distribution
-`pyxsd-catalog`, entry point `pandoc`, capability `transform.pandoc`), and
-requirement `catalog:pyxsd.official/requirement/pandoc@1` (non-Python
-executable `pandoc`, version `>=3`). The provider entry point is
-`pyxsd_catalog.adapters.pandoc:provider`; `PandocProvider`, `PandocLimits`,
-`PandocImportAdapter`, and `PandocExportAdapter` implement the capability.
-`PANDOC_AST_FORMAT` and `PANDOC_XML_AST_FORMAT` describe the JSON and XML
-intermediates respectively.
-The provider probes explicit absolute `paths["pandoc"]` or `pandoc` on `PATH`
-with bounded `--version`, `--list-input-formats`, and `--list-output-formats`
-commands, requires Pandoc 3 or later, and supports only explicit `cli`
-transport. Import produces a strict JSON Pandoc AST map; export requires a
-validated AST and an explicit output format.
-
-| Representation | Output |
-| --- | --- |
-| `xdm-sequence` or unspecified | One `xs:string` atomic decoded from UTF-8 |
-| `binary` | One `xs:base64Binary` atomic |
-| `xdm-document` | One parsed `XdmDocument`; XML fragments are rejected |
-
-`application/xhtml+xml` document targets require an `html` root in the XHTML namespace.
-Conversions use
-only `--sandbox`, `--from=...`, `--to=...`, `-o -`, and optional
-`--standalone`, with allowlisted `from`, `to`, `standalone`, `extensions`, and
-`limits` settings and bounded `PandocLimits` bytes and time. Filters, Lua,
-templates, defaults, includes, `extract-media`, resource paths, URLs, extra arguments, and PDF
-or `chunkedhtml` outputs are rejected before a process starts. This manifest
-ships no formula or transform of its own, and the catalog never installs
-tools or Python extras. The schema-backed Pandoc XML AST formula
-`catalog:pyxsd.official/formula/xhtml-docx@2` chains
-`catalog:pyxsd.official/transform/xhtml-to-pandoc-ast@2` and
-`catalog:pyxsd.official/transform/pandoc-ast-to-docx@2`. The latter writes
-`catalog:pyxsd.official/format/docx@1` (`binary`, extension `docx`).
-The two steps use the validation grammar from the separately distributed
-component archive `catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2`
-(`application/zip`, member `pandoc-xml-validation.rnc`), a derivative of
-`catalog:pyxsd.official/resource/pandoc-xml-rnc@3.8`
-(`application/relax-ng-compact-syntax`). Both grammar records are licensed
-`GPL-2.0-or-later`; their component archives carry upstream attribution,
-modification notice, and license text, and are fetched separately instead of
-being packaged.
-The private project below nests the formula's implementation.
-
-| `PandocLimits` field | Default |
-| --- | --- |
-| `max_stdin_bytes` | 16 MiB (16,777,216 bytes) |
-| `max_stdout_bytes` | 64 MiB (67,108,864 bytes) |
-| `max_stderr_bytes` | 1 MiB (1,048,576 bytes) |
-| `max_time_seconds` | 30.0 seconds |
-
-To inspect the provider without running a conversion:
-
-```python
-from pyxsd.catalog import Catalog
-from pyxsd.providers import ProviderRegistry
-
-registry = ProviderRegistry(catalog=Catalog.discover())
-probe = registry.probe("catalog:pyxsd.official/provider/pandoc@adapter-1")
-if probe.available:
-    assert probe.capabilities == {"transform.pandoc"}
-    assert probe.observed_version
-else:
-    assert probe.remediation is not None
-    assert "Pandoc 3" in probe.remediation.summary
-```
-
-```sh
-pyxsd catalog show catalog:pyxsd.official/provider/pandoc@adapter-1
-pyxsd catalog show catalog:pyxsd.official/requirement/pandoc@1
-```
-
-## Extend the catalog with a private project
-
-An application author keeps the installed official catalog, adds one local
-manifest and its stylesheets, and reuses the official XHTML-to-DOCX
-implementation. A TOML-plus-stylesheet formula needs no Python module or
-wrapper, provider code, fork, or hosted component; its stylesheets are
-manifest-anchored `path=` resources. The synthetic project in
-[`tests/fixtures/private-ingredient`](tests/fixtures/private-ingredient/catalog.toml)
-is the worked example. It declares a private format, two XSLT transforms to
-the official `catalog:pyxsd.official/format/xhtml@1`, one formula, and two
-implementations. Its standard implementation nests the installed Pandoc
-implementation by its full catalog ID:
-
-```toml
-catalog_version = 2
-namespace = "example.ingredients"
-manifest_revision = "1"
-
-[transforms.ingredient-xhtml]
-revision = "1"
-input = "format/ingredient@1"
-output = "catalog:pyxsd.official/format/xhtml@1"
-provider = "catalog:pyxsd.official/provider/xslt@builtin-1"
-capability = "transform.xslt"
-settings = { stylesheet = "resource/ingredient-xhtml-xsl@1" }
-
-[formulas.ingredient-docx]
-revision = "1"
-input = "format/ingredient@1"
-output = "catalog:pyxsd.official/format/docx@1"
-
-[implementations.ingredient-docx-standard]
-revision = "1"
-formula = "formula/ingredient-docx@1"
-steps = ["transform/ingredient-xhtml@1", "catalog:pyxsd.official/implementation/xhtml-docx-pandoc@2"]
-modes = [{ transport = "in-process" }]
-```
-
-The manifest copies no Pandoc record. The nested
-`catalog:pyxsd.official/implementation/xhtml-docx-pandoc@2` brings its two
-transforms, the Pandoc XML AST intermediate, its `cli` transport, and
-`catalog:pyxsd.official/requirement/pandoc-xml@1`. That intermediate is
-`catalog:pyxsd.official/format/pandoc-ast@2`, an XDM document with media type
-`application/vnd.pandoc.ast+xml` that each transform validates against the
-pinned `.rnc` grammar entry
-`catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2`. The parent
-declares a transport only for its own XSLT step and may not restate a
-transport or requirement of what it nests. The second implementation,
-`ingredient-docx-editorial@1`, differs only in its stylesheet. Both satisfy
-the same formula contract, so each is an explicit choice: an available
-implementation is never selected for a caller that did not name it.
-
-### Local records plus installed records
-
-A local source supplies the private records. Installed distributions supply
-the official ones only when discovery is requested. Each choice applies to
-that one call and is stored nowhere.
-
-```python
-from pyxsd.catalog import Catalog, FileCatalogSource, resolve_formula
-
-project = FileCatalogSource("tests/fixtures/private-ingredient")
-catalog = Catalog.discover(sources=[project], installed=True)
-resolved = resolve_formula(catalog, "catalog:example.ingredients/formula/ingredient-docx@1")
-assert [str(item.id) for item in resolved.implementations] == [
-    "catalog:example.ingredients/implementation/ingredient-docx-editorial@1",
-    "catalog:example.ingredients/implementation/ingredient-docx-standard@1",
+source = catalog.schema_source("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1", cache_root=".cache")
+assert str(source.record.id) == "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1"
+assert source.schema.language == "rng" and source.schema.extensions == "declared"
+assert [str(record.id) for record in source.closure] == [
+    "catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22"
 ]
-```
-
-Pass `formula` and `implementation` to `Pipeline.routes` to plan one chain
-and run the route it returns. The built-in XSLT provider ships inside pyxsd
-rather than as an entry point, so it is bound explicitly.
-
-Provision the pinned Pandoc validation grammar into `.cache`. Once the external
-component archive is published, this command fetches it through the authorized
-GitHub release redirect:
-
-```sh
-pyxsd catalog fetch catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2 \
-  --cache-root .cache --allow-network \
-  --allow-origin https://release-assets.githubusercontent.com
-```
-
-That archive URL is deliberately unpublished until maintainer publication
-review; the test suite never treats it as live. In a pre-publication checkout,
-provision the verified grammar once from a locally received
-`pandoc-xml-validation-rnc-2.zip` with the public store API. This separate step
-is only for the unpublished archive; the cached offline example below needs
-only `.cache` and no local ZIP:
-
-```python
-from pathlib import Path
-
-from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
-from pyxsd.resource_policy import ResourceData
-
-official = Catalog.discover()
-store = VerifiedResourceStore(ResourceCache(".cache"))
-grammar = official.get("catalog:pyxsd.official/resource/pandoc-xml-validation-rnc@2")
-assert grammar.url is not None
-store.put(
-    grammar,
-    ResourceData(
-        grammar.url,
-        Path("pandoc-xml-validation-rnc-2.zip").read_bytes(),
-    ),
-    provenance=grammar.provenance,
+assert source.acquisition.origins == ("https://www.w3.org",) and source.resolver is None
+views = source.fetch()  # explicit acquisition; verified bytes are reused offline
+schema = source.compile()  # offline and grammar-only by default, cached per process
+document = schema.parse("examples/svg/drawing.svg")
+assert document.validation.base_valid and document.validation.status == "disabled"
+base = Catalog.discover()
+grant = ExtensionGrant(
+    base, "pyxsd-catalog:svg@1", entry_point_value="pyxsd_catalog.svg.extensions:svg_extensions"
+)
+granted = Catalog.discover(extension_grants=(grant,))
+family = granted.schema_source(
+    "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1", cache_root=".cache"
+).compile(extensions="declared", fresh=True)
+shapes = family.parse("examples/svg/drawing.svg")
+assert (
+    shapes.view_at(
+        "/{http://www.w3.org/2000/svg}svg[1]/{http://www.w3.org/2000/svg}circle[1]"
+    ).node.area()
+    > 0
 )
 ```
 
-With the grammar in the verified cache, the common offline example reads only
-`.cache` and authorizes the cached redirect origin:
+Inspecting `record`, `schema`, `closure`, `binding`, `acquisition`, and
+`resolver` performs no I/O and imports no supplier. `fetch(refresh=False)`
+acquires the declared closure in order through the verified store, verifying
+every digest and size; declared origins narrow the pinned locations and are
+never a grant for arbitrary URLs. `compile(allow_network=False, fresh=False,
+extensions=None, extension_policy=None)` is grammar-only by default;
+`extensions="declared"` opts into the catalog's declared selection under an
+explicit host grant, and `extension_policy="off"` forces grammar-only
+compilation without importing a supplier. Compilation never downloads
+implicitly, and a changed resolver, binding, cache root, or extension identity
+selects a different cached compilation. The same declarative source drives
+`pyxsd validate`, `pyxsd operations`, and the MCP validation and operation
+tools.
+
+## Discover routes and run one
+
+A transform record describes one atomic format edge: its input and output
+formats, provider and capability, required bindings, named resources,
+guarantees, and per-transport requirements. A formula describes a goal and
+route-wide constraints (ports, profile, bindings, resources, guarantees); it
+names no chain. `Pipeline.routes(..., formula=...)` resolves the formula and
+runs the same bounded graph search as ordinary format discovery, returning
+every direct and indirect candidate that satisfies the request, each with its
+discovered transform IDs, intermediate formats, gates, and per-step
+transports. Ranking orders candidates; it never removes one, and no format
+is a privileged hub. The caller selects a route by its returned ID, and the
+run rechecks requirements and resources immediately before execution without
+fallback:
+
+```sh
+mkdir -p out
+ROUTE=$(pyxsd pipeline routes examples/svg/drawing.svg --format catalog:pyxsd-catalog/format/svg@1 --to catalog:pyxsd-catalog/format/pdf@1 --formula catalog:pyxsd-catalog/formula/svg-pdf@1 --installed-catalogs --cache-root .cache --offline --allow-origin https://www.w3.org --extension-validation off --operations off --json | python -I -c "import json,sys; print(json.load(sys.stdin)['available'][0]['id'])")
+pyxsd pipeline run examples/svg/drawing.svg --format catalog:pyxsd-catalog/format/svg@1 --to catalog:pyxsd-catalog/format/pdf@1 --formula catalog:pyxsd-catalog/formula/svg-pdf@1 --installed-catalogs --cache-root .cache --offline --allow-origin https://www.w3.org --extension-validation off --operations off --route "$ROUTE" --output pdf=out/drawing.pdf --json
+```
+
+The PDF goal is satisfied by the discovered two-edge chain
+`transform/svg-xhtml-package@1` (SVG to the shared `format/xhtml-package@1`
+node) and `transform/xhtml-pdf@1`; the PNG goal by the single confined resvg
+edge. A missing renderer blocks only its own goal, the other stays available,
+and a failed gate writes no output. The [SVG example](examples/svg/README.md)
+covers locks, batch operations, real pixel checks, and the MCP surface.
+
+An installed shared node serves any family. XHTML documents compose into a
+package and render to PDF through the same two atomic edges without any SVG
+record; a vocabulary whose pages need their own presentation declares its own
+`format/xhtml@1 -> format/xhtml-package@1` edge through the same
+`xhtml-resources` provider:
 
 ```python
 from base64 import b64decode
-from hashlib import sha256
 from pathlib import Path
 
 from pyxsd.catalog import (
+    Catalog,
     CatalogResourcePolicy,
     FetchMode,
     ResourceCache,
     VerifiedResourceStore,
+)
+from pyxsd.pipeline import DocumentProvenance, FormatRef, Pipeline, PipelineDocument, SourceRef
+from pyxsd.providers import ProviderRegistry
+from pyxsd.remote import RemoteResourcePolicy
+from pyxsd.xdm import XdmDocument
+
+NS = "catalog:pyxsd-catalog"
+catalog = Catalog.discover()
+policy = CatalogResourcePolicy(
+    catalog,
+    RemoteResourcePolicy(),
+    store=VerifiedResourceStore(ResourceCache(".cache")),
+    fetch_mode=FetchMode.OFFLINE,
+)
+pipeline = Pipeline(
+    catalog=catalog, providers=ProviderRegistry(catalog=catalog), resource_policy=policy
+)
+xhtml = FormatRef(
+    "application/xhtml+xml", catalog_id=f"{NS}/format/xhtml@1", representation="xdm-document"
+)
+article = (
+    b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Clouds</title></head>'
+    b"<body><h1>A field guide to clouds</h1></body></html>"
+)
+document = PipelineDocument(
+    (XdmDocument.parse(article),), xhtml, provenance=DocumentProvenance(SourceRef("article.xhtml"))
+)
+pdf = FormatRef("application/pdf", catalog_id=f"{NS}/format/pdf@1", representation="binary")
+listed = pipeline.routes(document, pdf, source=xhtml)
+chains = {tuple(str(step.transform_id) for step in route.steps) for route in listed.available}
+# Both installed composition edges read `format/xhtml@1`: the shared one and the
+# XRechnung family's own package edge. Every candidate is returned; the caller
+# selects the shared chain by its discovered transform IDs.
+assert chains == {
+    (f"{NS}/transform/xhtml-resources@1", f"{NS}/transform/xhtml-pdf@1"),
+    (f"{NS}/transform/xrechnung-invoice-xhtml-package@1", f"{NS}/transform/xhtml-pdf@1"),
+}
+(candidate,) = [
+    route
+    for route in listed.available
+    if str(route.steps[0].transform_id) == f"{NS}/transform/xhtml-resources@1"
+]
+result = pipeline.run_route(candidate, document)
+data = b64decode(result.final_document.xdm[0].lexical)
+assert (
+    data.startswith(b"%PDF") and b"pyxsd" not in data.lower() and b"weasyprint" not in data.lower()
+)
+Path("out").mkdir(exist_ok=True)
+Path("out/article.pdf").write_bytes(data)
+```
+
+## Declare records in native TOML
+
+A manifest declares `catalog_version = 1`, a clean package-relative
+`manifest_id`, its record namespace, and `manifest_revision`. Installed
+discovery reads only `manifests/**/*.toml` below the package anchor, in POSIX
+codepoint order, with bounded depth and count; assets and other TOML outside
+`manifests/` are never catalog manifests. The physical path is location
+evidence, while the logical `manifest_id` is the installed identity
+(`installed:<distribution>:<entry_point>:<manifest_id>`) recorded in locks and
+provenance, so a later path-only move keeps both the identity and the bytes.
+The following schema-only family is an entire contribution; it needs no Python
+module, entry-point edit, provider record, or registry:
+
+```toml
+catalog_version = 1
+manifest_id = "example/schema"
+namespace = "acme"
+manifest_revision = "1"
+
+[resources.example-1-0-xsd]
+revision = "2026-12-24"
+url = "https://schemas.example.org/example/1.0/example.xsd"
+sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+byte_size = 12345
+media_type = "application/xml"
+license = "Example upstream license and notice reference"
+role = "Example 1.0 entry schema"
+
+[schemas.example-1-0]
+revision = "1"
+language = "xsd"
+resource = "resource/example-1-0-xsd@2026-12-24"
+namespaces = ["urn:example:1.0"]
+suggested_for = ["format/example@1"]
+closure = ["resource/example-1-0-xsd@2026-12-24"]
+binding = { preset = "namespaced" }
+acquisition = { origins = ["https://schemas.example.org"], max_response_bytes = 1048576 }
+
+[formats.example]
+revision = "1"
+representation = "xdm-document"
+media_type = "application/xml"
+root_namespaces = ["urn:example:1.0"]
+root_local_names = ["example"]
+suggested_schemas = ["schema/example-1-0@1"]
+```
+
+`closure` is the ordered complete resource closure (the entry resource exactly
+once), `binding` selects a preset or per-field policy, `acquisition` names the
+approved HTTPS origins and response-byte limit for explicit fetch, `resolver`
+may name a pinned `oasis-xml-catalog` resource, and `extensions` may reference
+the declared default extension selection. Unknown fields, duplicate closure
+entries, unresolved references, and language/binding mismatches fail at load
+with an exact manifest pointer. Variants are separate schema records.
+
+Small stable assets may ship inside the family: an XSLT stylesheet or CSS file
+under `assets/` is declared as a `ResourceRecord` with a package-root-relative
+`path`, SHA-256, byte size, media type, license, and role, is read lazily
+through `importlib.resources` (including zip importers), is verified on every
+read, and is referenced by canonical resource ID. Larger or separately
+licensed grammars stay externally managed pinned resources that are fetched
+explicitly or imported from an offline bundle; see [NOTICE](NOTICE) and each
+family `SOURCES.md`.
+
+## Extend the catalog with a private project
+
+An application author keeps the installed catalog, adds one local manifest and
+a stylesheet, and composes with installed records by canonical ID. The
+manifest-anchored `path=` resource needs no hosted component, Python package,
+provider code, fork, or release. The project declares a private format, one
+atomic edge to the installed `format/xhtml@1` node through the built-in XSLT
+provider record, and a goal formula:
+
+```toml
+catalog_version = 1
+manifest_id = "example.ingredients/catalog"
+namespace = "example.ingredients"
+manifest_revision = "1"
+
+[formats.ingredient]
+revision = "1"
+representation = "xdm-document"
+media_type = "application/xml"
+root_namespaces = ["urn:example:ingredients"]
+root_local_names = ["ingredient"]
+
+[resources.ingredient-xhtml-xsl]
+revision = "1"
+path = "ingredient-xhtml.xsl"
+sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+media_type = "application/xslt+xml"
+license = "Apache-2.0"
+
+[transforms.ingredient-xhtml]
+revision = "1"
+description = "Present one ingredient record as XHTML through the built-in XSLT provider."
+input = "format/ingredient@1"
+output = "catalog:pyxsd-catalog/format/xhtml@1"
+provider = "catalog:pyxsd-catalog/provider/xslt@builtin-1"
+capability = "transform.xslt"
+settings = { stylesheet = "resource/ingredient-xhtml-xsl@1" }
+
+[formulas.ingredient-xhtml]
+revision = "1"
+description = "Present one ingredient record as a self-contained XHTML page."
+input = "format/ingredient@1"
+output = "catalog:pyxsd-catalog/format/xhtml@1"
+```
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:e="urn:example:ingredients" xmlns="http://www.w3.org/1999/xhtml"
+  exclude-result-prefixes="e">
+  <xsl:template match="/e:ingredient">
+    <html><head><title><xsl:value-of select="e:name"/></title></head>
+    <body><h1><xsl:value-of select="e:name"/></h1>
+    <p><xsl:value-of select="e:quantity"/> <xsl:value-of select="e:unit"/></p></body></html>
+  </xsl:template>
+</xsl:stylesheet>
+```
+
+Save the manifest as `private/catalog.toml`, the stylesheet as
+`private/ingredient-xhtml.xsl` (its `sha256` is the digest of the saved
+bytes), and this record as `private/ingredient.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ingredient xmlns="urn:example:ingredients"><name>Flour</name><quantity>500</quantity><unit>g</unit></ingredient>
+```
+
+The private formula copies no installed record: its edge references the
+installed XHTML node and the built-in XSLT provider by full canonical ID, and
+`resolve_formula` checks the ports without an installed provider. Listing and
+execution are offline; the manifest-anchored stylesheet is verified against its
+digest on read. Asking for PDF without a formula discovers every chain the new
+edge unlocks through installed nodes, including the shared XHTML package edge
+and the XRechnung family's own package edge, and returns them all:
+
+```python
+import base64
+from pathlib import Path
+
+from pyxsd.catalog import (
+    Catalog,
+    CatalogResourcePolicy,
+    FetchMode,
+    FileCatalogSource,
+    ResourceCache,
+    VerifiedResourceStore,
+    resolve_formula,
 )
 from pyxsd.pipeline import (
     DocumentProvenance,
@@ -613,207 +423,156 @@ from pyxsd.providers import ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.xdm import XdmDocument
 
-providers = ProviderRegistry(catalog=catalog)
-providers.register(catalog.get("catalog:pyxsd.official/provider/xslt@builtin-1"), XsltProvider)
-store = VerifiedResourceStore(ResourceCache(".cache"))
-pipeline = Pipeline(
-    catalog=catalog,
-    providers=providers,
-    resource_policy=CatalogResourcePolicy(
-        catalog,
-        RemoteResourcePolicy(allowed_origins=("https://release-assets.githubusercontent.com",)),
-        store=store,
-        fetch_mode=FetchMode.OFFLINE,
-    ),
-)
-data = Path("tests/fixtures/private-ingredient/ingredient.xml").read_bytes()
+NS = "catalog:pyxsd-catalog"
+FORMULA = "catalog:example.ingredients/formula/ingredient-xhtml@1"
+catalog = Catalog.discover(sources=[FileCatalogSource("private")])
+assert catalog.overrides == {} and str(catalog.get(FORMULA).id) == FORMULA
+assert str(resolve_formula(catalog, FORMULA).formula.id) == FORMULA
+
 source = FormatRef(
     "application/xml",
     catalog_id="catalog:example.ingredients/format/ingredient@1",
     representation="xdm-document",
 )
-target = FormatRef(
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    catalog_id="catalog:pyxsd.official/format/docx@1",
-    representation="binary",
+xhtml = FormatRef(
+    "application/xhtml+xml", catalog_id=f"{NS}/format/xhtml@1", representation="xdm-document"
 )
+pdf = FormatRef("application/pdf", catalog_id=f"{NS}/format/pdf@1", representation="binary")
+providers = ProviderRegistry(catalog=catalog)
+providers.register(
+    catalog.get(f"{NS}/provider/xslt@builtin-1"), XsltProvider
+)  # core's built-in provider is bound explicitly
+store = VerifiedResourceStore(ResourceCache(".cache"))
+policy = CatalogResourcePolicy(
+    catalog, RemoteResourcePolicy(), store=store, fetch_mode=FetchMode.OFFLINE
+)
+pipeline = Pipeline(catalog=catalog, providers=providers, resource_policy=policy)
+data = Path("private/ingredient.xml").read_bytes()
 document = PipelineDocument(
-    (XdmDocument.parse(data),),
-    source,
-    provenance=DocumentProvenance(SourceRef("ingredient.xml", sha256=sha256(data).hexdigest())),
+    (XdmDocument.parse(data),), source, provenance=DocumentProvenance(SourceRef("ingredient.xml"))
 )
-(candidate,) = pipeline.routes(
-    document,
-    target,
-    source=source,
-    formula="catalog:example.ingredients/formula/ingredient-docx@1",
-    implementation="catalog:example.ingredients/implementation/ingredient-docx-standard@1",
-).available
-result = pipeline.run_route(candidate, document)
-Path("ingredient.docx").write_bytes(b64decode(result.final_document.xdm[0].lexical))
+
+(listed,) = pipeline.routes(document, xhtml, source=source, formula=FORMULA).available
+page = pipeline.run_route(listed, document).final_document
+assert page.format == xhtml and "Flour" in page.tree.root_element.string_value
+
+chains = sorted(
+    [str(step.transform_id) for step in route.steps]
+    for route in pipeline.routes(document, pdf, source=source).available
+)
+assert chains == [
+    [
+        "catalog:example.ingredients/transform/ingredient-xhtml@1",
+        f"{NS}/transform/xhtml-resources@1",
+        f"{NS}/transform/xhtml-pdf@1",
+    ],
+    [
+        "catalog:example.ingredients/transform/ingredient-xhtml@1",
+        f"{NS}/transform/xrechnung-invoice-xhtml-package@1",
+        f"{NS}/transform/xhtml-pdf@1",
+    ],
+]
+result = pipeline.run_route(pipeline.routes(document, pdf, source=source).available[0], document)
+rendered = base64.b64decode(result.final_document.xdm[0].lexical)
+assert rendered.startswith(b"%PDF") and b"pyxsd" not in rendered.lower()
+Path("out").mkdir(exist_ok=True)
+Path("out/ingredient.pdf").write_bytes(rendered)
 ```
 
-The CLI lists the same chain under the same two IDs offline from that cache,
-authorizing the cached redirect origin as well:
+### Local records plus installed records
 
-```sh
-pyxsd pipeline routes tests/fixtures/private-ingredient/ingredient.xml \
-  --to catalog:pyxsd.official/format/docx@1 \
-  --format catalog:example.ingredients/format/ingredient@1 \
-  --formula catalog:example.ingredients/formula/ingredient-docx@1 \
-  --implementation catalog:example.ingredients/implementation/ingredient-docx-standard@1 \
-  --catalog tests/fixtures/private-ingredient --installed-catalogs \
-  --cache-root .cache --offline \
-  --allow-origin https://release-assets.githubusercontent.com
-```
-
-Pass one returned ID to `pyxsd pipeline run` with the same options and
-`--route ID --output ingredient=ingredient.docx`. Without
-`--installed-catalogs` the official records stay out of the catalog and the
-private formula does not resolve. Without Pandoc 3.8 or later the route is
-listed as blocked with the setup declared by `requirement/pandoc-xml@1`,
-`pyxsd catalog check` shows which modes are ready, and nothing is installed or
-substituted.
-
-MCP takes the same `formula` and `implementation` IDs on
-`pyxsd_pipeline_routes` and `pyxsd_pipeline_run`, with the manifest and its
-stylesheets uploaded as workspace files in `catalog_manifests`. Workspace
-manifests supply the private records and installed discovery supplies the
-official ones. A clean worker lists the route as blocked with the declared
-setup and loads no provider; only the enabled `trusted-local` backend runs
-the nested Pandoc steps.
-
-### Verify with Pandoc and candidate wheels
-
-The [real Pandoc proof](tests/test_pandoc_integration.py) runs both private
-implementations, validates the XML intermediate against the pinned RELAX NG
-validation grammar, then checks the DOCX text. It records the Pandoc release,
-AST API version, and schema ID and digest. The test checks that Pandoc uses
-the XML reader and writer and that no installer runs.
-
-The [wheel proof](tests/test_core_wheel_private_extension.py) installs the
-core and catalog candidates into a fresh environment outside the checkout.
-It runs the Python example, the CLI, and trusted-local MCP against the same
-records, verifies their DOCX output, and checks that a second project without
-the local source cannot resolve the private formula.
-
-From the repository root, with Pandoc 3.8 or later on `PATH`:
-
-```sh
-PYXSD_REQUIRE_PANDOC=1 uv run --with "$PYXSD_WHEEL" pytest tests/test_pandoc_integration.py -q
-uv build
-PYXSD_CATALOG_WHEEL="$PWD/dist/pyxsd_catalog-0.1.0-py3-none-any.whl" \
-  uv run --with "$PYXSD_WHEEL" pytest tests/test_core_wheel_private_extension.py -q
-```
+`Catalog.discover(sources=[...])` appends the installed entry points after the
+explicit sources; `discover(sources=[...], installed=False)` reads only the
+explicit ones. Each choice applies to that one call and is stored nowhere. Two
+sources that define one canonical ID fail with both source identities:
+enumeration order, alphabetical order, dependency order, and installation
+order never choose a winner, and an installed entry point can never override a
+bundled record.
 
 ### Replace one record for one project
 
 An exact override replaces the whole definition of one full versioned ID for
-one explicit source. The caller authorizes that ID for that call, the source
-must define it, and an installed source can never override.
+one explicit local source. The caller authorizes that ID for that call, the
+source must define it, and dependent contracts are rechecked. Installation or
+entry-point registration alone never activates a replacement:
 
 ```python
+from pathlib import Path
+
 from pyxsd.catalog import Catalog, FileCatalogSource
 
-transform = "catalog:example.ingredients/transform/ingredient-xhtml@1"
-baseline = FileCatalogSource("tests/fixtures/private-ingredient")
-project = FileCatalogSource("tests/fixtures/private-ingredient-override", overrides=(transform,))
-catalog = Catalog.discover(sources=[baseline, project], installed=True)
-assert catalog.get(transform).provenance.source_id == (
-    "tests/fixtures/private-ingredient-override/catalog.toml"
+NS = "catalog:pyxsd-catalog"
+GOAL = f"{NS}/formula/svg-png@1"
+override = Path("private/override")
+override.mkdir(exist_ok=True)
+(override / "catalog.toml").write_text(
+    'catalog_version = 1\nmanifest_id = "example.ingredients/override"\nnamespace = "pyxsd-catalog"\n'
+    'manifest_revision = "1"\n\n[formulas."svg-png"]\nrevision = "1"\n'
+    'description = "Project-local wording of the PNG goal; ports, profile, and constraints are unchanged."\n'
+    'input = "format/svg@1"\noutput = "format/png@1"\nprofile = "profile/svg-tiny-1.2@1"\n'
+    'required_bindings = ["svg"]\nrequirements = ["requirement/svg-tiny-1.2@1"]\nguarantees = ["valid-svg"]\n',
+    encoding="utf-8",
 )
+baseline = FileCatalogSource("private")
+project = FileCatalogSource(override, overrides=(GOAL,))
+catalog = Catalog.discover(sources=[baseline, project])
+assert catalog.overrides == {GOAL: str(override / "catalog.toml")}
+assert catalog.get(GOAL).description.startswith("Project-local")
+other = Catalog.discover(sources=[baseline])
+assert other.overrides == {} and other.get(GOAL).description != catalog.get(GOAL).description
 ```
 
-`catalog.overrides` names the winning manifest of each overridden ID. The
-replacement keeps the ports, provider, and capability of the step, so every
-implementation that nests it resolves again against the project's stylesheet.
-A different meaning needs a new formula: the chain check rejects a step that
-no longer connects.
-
-On the CLI and in MCP the explicit manifests form one source, so the baseline
-there has to come from an installed distribution, such as an internal
-`ingredient-catalog` release. A second definition of one ID in another
-explicit manifest is a conflict, not an override. With that baseline
-installed, one invocation opts in, and the next invocation without the option
-sees the baseline again:
-
-```sh
-pyxsd catalog show catalog:example.ingredients/transform/ingredient-xhtml@1 \
-  --catalog tests/fixtures/private-ingredient-override/catalog.toml \
-  --installed-catalogs \
-  --catalog-override catalog:example.ingredients/transform/ingredient-xhtml@1
-```
-
-MCP takes the same ID in `catalog_overrides` beside `catalog_manifests`.
-Without the option or the field, the two definitions are reported as
-competing. Another project that uses the same installed distributions is
-untouched, and an override of one revision never extends to the next.
+Exactly one explicit local winner is allowed per ID; competing replacements
+and override chains fail closed. The replacement is confined to that
+`Catalog` instance, is recorded in lock provenance, and never inherits the
+replaced record's supplier grant. A different meaning needs a new record: a
+replacement that breaks a dependent contract (for example a transform whose
+ports no longer connect, or a schema whose language contradicts its binding)
+is a definition error, not a silent reroute. The CLI and MCP forms take the
+same explicit source with `--catalog-override FULL_ID` and `catalog_overrides`;
+a second definition of one ID in another explicit manifest is a conflict, not
+an override.
 
 ### Locks follow the selection
 
-A lock records the formula, an optional implementation, and the selection's
-records, steps, formula-declared resources, and contributing manifests.
-It never records a provider release, an executable, or an environment.
-Pass the same catalog options to every lock command:
+A version-1 lock records the selected formula or profile, the ordered
+discovered transforms of the selected route, the selection's records and
+resource pins, and each contributing manifest's logical `manifest_id`,
+revision, and SHA-256. It never records a provider release, an executable, or
+an environment, and there is no implementation field. Pass the same catalog
+options to every lock command:
 
 ```sh
-pyxsd catalog lock create ingredient.lock.json \
-  catalog:example.ingredients/formula/ingredient-docx@1 \
-  --implementation catalog:example.ingredients/implementation/ingredient-docx-standard@1 \
-  --catalog tests/fixtures/private-ingredient --installed-catalogs
-
-pyxsd catalog lock verify ingredient.lock.json \
-  --catalog tests/fixtures/private-ingredient --installed-catalogs
+pyxsd catalog lock create out/svg-pdf.lock.json catalog:pyxsd-catalog/formula/svg-pdf@1 --transform catalog:pyxsd-catalog/transform/svg-xhtml-package@1 --transform catalog:pyxsd-catalog/transform/xhtml-pdf@1 --installed-catalogs --offline --cache-root .cache
+pyxsd catalog lock verify out/svg-pdf.lock.json --installed-catalogs --offline --cache-root .cache
 ```
 
-Python uses `CatalogLock.create(catalog, formula, implementation=...)`,
+Python uses `CatalogLock.create(catalog, formula, transforms=[...])`,
 `lock.verify(catalog)`, and `lock.update(catalog, resources=views)` with the
-current resource views from `Catalog.fetch`. MCP uses `pyxsd_catalog_lock`
-with action `create`, `verify`, or `update`, passing `formula`,
-`implementation`, `lock_json`, and the resource `refs` an update needs. All
-three record the same lock for the same selection and manifest identities.
-Lock verification checks the resource records in that selection. Resources
-named only by transform settings, including stylesheets in nested
-implementations, belong to the selected resource closure just as
-formula-declared resources do; runtime preflight, selected locks, acquisition,
-and bundles resolve that same selected resource closure.
-
-Verification never rewrites the lock:
-
-- A new distribution version of a contributing manifest is informational.
-  `verify` reports the `distribution_version` change and `update` records it.
-- Changed bytes or `manifest_revision` of a contributing manifest, a changed
-  record (including a formula-declared resource record), reordered steps, a
-  removed override, or a removed implementation makes the lock stale
-  (`lock-stale`; exit 3 on the CLI). Review the change, then run
-  `pyxsd catalog lock update LOCK REF...` or the matching Python and MCP
-  calls. An update keeps the locked formula and
-  implementation: it never selects another implementation, and a lock whose
-  implementation is gone cannot be updated.
-- A manifest that contributes nothing to the selection is not recorded and
-  changes nothing.
-
-Lock the selected implementation to stay independent of later alternatives. A
-lock without an implementation spans every implementation, so adding one is a
-reported change. Adding an alternative in a new manifest leaves a locked
-implementation untouched; editing a manifest the lock recorded changes that
-manifest's recorded digest, as any edit does.
+current resource views from `Catalog.fetch`; MCP uses `pyxsd_catalog_lock` with
+action `create`, `verify`, or `update`, passing `formula`, `transform_ids`,
+`lock_json`, and the resource `refs` an update needs. Verification never
+rewrites the lock: a changed manifest digest or logical identity, a changed or
+removed transform, or a removed override makes it stale and fails closed
+(`lock-stale`; exit 3 on the CLI) instead of selecting another route. A
+distribution version change is informational, and a manifest that contributes
+nothing to the selection changes nothing.
 
 ## Entry points
 
 pyxsd discovers the installed manifests through this entry point:
 
-- group: `pyxsd.catalog`
-- name: `official`
-- value: `pyxsd_catalog.manifests`
+| Group | Name | Value | Role |
+| --- | --- | --- | --- |
+| `pyxsd.catalog` | `pyxsd-catalog` | `pyxsd_catalog.catalog:source` | Zero-argument factory returning the recursive package source for `pyxsd_catalog`; no family list or family import |
+| `pyxsd.providers` | `html5lib`, `pandoc`, `resvg`, `svg-xhtml`, `xhtml-resources`, `weasyprint`, `xrechnung-reportlab` | family-local `pyxsd_catalog.<family>.adapters[...]` modules | Adapter factories that pyxsd loads only when it probes that provider |
+| `pyxsd.bindings` | `pandoc`, `svg`, `ubl` | `pyxsd_catalog.<family>.extensions` factories | `Extensions` builders used only after host authorization |
 
-The value names the package that holds the manifests; every immediate `*.toml`
-resource in that package is one manifest.
-
-The `pyxsd.providers` group registers adapter factories separately. pyxsd
-loads the relevant factory when it probes that provider. See the
-[package metadata](pyproject.toml) for available extras and the formula's
-setup report for the requirements of the selected implementation.
+An external distribution registers its own name in the `pyxsd.catalog` group,
+either a module whose immediate `*.toml` children are manifests or a
+zero-argument factory returning the same bounded recursive package source.
+Importing entry-point metadata never imports a factory. See the
+[package metadata](pyproject.toml) for the exact extras and entry-point sets.
 
 ## Configure provider launch environment
 
@@ -821,81 +580,45 @@ MCP forwards provider settings only when the operator grants each environment
 variable to a canonical installed provider record with the repeatable
 `--provider-env PROVIDER_ID=NAME` server option. `NAME` is read from the
 server's launch environment and delivered only to that provider in trusted
-pipeline execution; clean workers and other providers do not receive it. Repeat
-the option for the same `PROVIDER_ID` to grant that provider several variables;
-each variable may be granted only once per provider.
+pipeline execution; clean workers and other providers do not receive it. Each
+variable may be granted only once per provider. The catalog providers read:
 
-The catalog providers use these settings:
+| Provider record | Settings |
+| --- | --- |
+| `catalog:pyxsd-catalog/provider/resvg@1` | `PYXSD_RESVG_CLI` for the explicit resvg `0.51.0` executable path, and `PATH` so Linux `bwrap` confinement can be resolved |
+| `catalog:pyxsd-catalog/provider/weasyprint@1` | `PYXSD_WEASYPRINT_CLI` for a confinement-ready CLI wrapper, `PYXSD_WEASYPRINT_SANDBOX_PROFILE` for its profile, or `PYXSD_RUNNER_PYTHON` for a prepared runner interpreter |
+| `catalog:pyxsd-catalog/provider/xrechnung-reportlab@1` | `PYXSD_RUNNER_PYTHON` for a prepared runner interpreter |
 
-- `catalog:pyxsd.official/provider/weasyprint@adapter-1`:
-  `PYXSD_RUNNER_PYTHON` for a prepared Python runner, or
-  `PYXSD_WEASYPRINT_CLI` for a confinement-ready CLI wrapper, optionally with
-  `PYXSD_WEASYPRINT_SANDBOX_PROFILE`.
-- `catalog:pyxsd.official/provider/xrechnung-reportlab@adapter-1`:
-  `PYXSD_RUNNER_PYTHON` for a prepared Python runner.
-
-For example, to use one prepared Python environment for both providers:
-
-```bash
-PYXSD_RUNNER_PYTHON=/path/to/prepared/python \
-pyxsd-mcp --execution-backend trusted-local \
-  --provider-env catalog:pyxsd.official/provider/weasyprint@adapter-1=PYXSD_RUNNER_PYTHON \
-  --provider-env catalog:pyxsd.official/provider/xrechnung-reportlab@adapter-1=PYXSD_RUNNER_PYTHON
-```
-
-The WeasyPrint CLI transport can receive several settings at once:
-
-```bash
-PYXSD_WEASYPRINT_CLI=/path/to/weasyprint-wrapper \
-PYXSD_WEASYPRINT_SANDBOX_PROFILE=/path/to/profile.sb \
-pyxsd-mcp --execution-backend trusted-local \
-  --provider-env catalog:pyxsd.official/provider/weasyprint@adapter-1=PYXSD_WEASYPRINT_CLI \
-  --provider-env catalog:pyxsd.official/provider/weasyprint@adapter-1=PYXSD_WEASYPRINT_SANDBOX_PROFILE
-```
-
-In-process rendering uses the catalog extras installed alongside the candidate
-core with its `mcp` extra and needs no provider environment grant. The WeasyPrint CLI transport also
-requires the configured executable to be available through `PYXSD_WEASYPRINT_CLI`
-or the executor `PATH`; grant `PYXSD_WEASYPRINT_CLI` or `PATH` to that provider.
+For example, `pyxsd-mcp --execution-backend trusted-local --provider-env
+catalog:pyxsd-catalog/provider/resvg@1=PYXSD_RESVG_CLI --provider-env
+catalog:pyxsd-catalog/provider/resvg@1=PATH` forwards those two variables to
+the resvg provider only. In-process rendering uses the backend extras
+installed alongside pyxsd and needs no provider environment grant. Workspace
+manifests cannot add or change a grant.
 
 ## Release assets
 
-Release assets are built from one installed catalog snapshot. The same-tag
-wheel is a Python and TOML-only package that does not embed `release.json`.
-The standalone strict version-1 `release.json` release asset maps each formula
-to exactly one default selected bundle, the first resolved implementation with
-declared content. `pyxsd catalog import <selected bundle>` is the supported
-install path today; package-based `pyxsd catalog install` discovery is blocked
-because the wheel embeds no release index. Both package-based release discovery
-and the actual release-host redirect gate are blocked. Each selected
-implementation with declared content has its own deterministic bundle and
-matching selected lock; the ReportLab invoice bundle excludes XSL, CSS, and
-WeasyPrint-only content, and XHTML/WeasyPrint bundles include those nested
-implementation resources. The rich
-`release-index.json` uses schema version 2, is keyed by selected implementation
-ID, includes `implementation`, and lists every default and alternative
-selection for explicit manual installation, along with the tested core range
-`>=1.6.0,<1.7`, manifest/provider compatibility, exact record and resource
-identities, asset names, SHA-256 digests, and NOTICE digests; the standalone
-`release.json` projection remains strict version 1.
-Component notices and upstream license files travel with their offline bundles,
-not the wheel. Released pyxsd `1.5.0` is excluded because it predates the
-required interfaces. See [Releasing](docs/releasing.md) for deterministic
-build, verification, offline import, manual tag/publish commands, the external
-Pandoc component publication gate, and the blocked package-based discovery and
-release-host redirect gates.
+Release assets are assembled from one installed catalog snapshot: the
+Python, TOML, and embedded-asset wheel, one deterministic selected-route
+content bundle per locked selection, and checksums. Component notices and
+upstream license files travel with their offline bundles, not with the wheel.
+See [Releasing](docs/releasing.md) for the build, verification, offline import,
+and manual publication steps.
 
 ## Compatibility contract
 
-`catalog_version`, `namespace`, and `manifest_revision` in each manifest are
-the compatibility contract. References can pin individual record revisions
-using `catalog:<namespace>/<kind>/<name>@<revision>`. The distribution
-version is informational provenance.
+`pyxsd-catalog` 0.1.0 is unreleased. Manifests use `catalog_version = 1` with
+a required `manifest_id`; locks use `lock_version = 1`; both readers reject
+every other version, and there is no legacy reader. References pin individual
+record revisions with `catalog:<namespace>/<kind>/<name>@<revision>`; the
+distribution version is informational provenance.
 
-See the [catalog reference](https://pyxsd.knorby.com/catalog.html) for the
-catalog model, source loading, verified resources, locks, and bundles.
+See the [catalog reference](https://pyxsd.knorby.com/catalog.html) and the
+[pipeline reference](https://pyxsd.knorby.com/pipelines.html) for the record
+model, source loading, verified resources, schema sources, locks, bundles,
+routes, and setup reports.
 
 Catalog-owned code and published components are Apache-2.0. See
 [NOTICE](NOTICE) for component provenance and upstream terms; the external
-Pandoc grammar component archive carries its upstream attribution,
-modification notice, and license text.
+Pandoc grammar component carries its upstream attribution, modification
+notice, and license text.

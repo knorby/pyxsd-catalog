@@ -23,10 +23,11 @@ The CI run omits only the local protected-branch commit guard.
 
 The harness exports the locked development group and extras from `uv.lock`
 and supplies them as `UV_CONSTRAINT` to its `uv pip` installs and test
-`uvx` subprocesses. This pins test tooling and optional library versions
-without installing optional extras into the base gates. The released-core
-download uses a pinned pip version. CI installs Pandoc 3.14 from a
-SHA-256-verified release archive for its OS/architecture and requires that
+`uvx` subprocesses. This pins test tooling (including the locked `mcp` client
+used by the MCP workflow tests and launched `uvx` servers) and optional
+library versions without installing optional extras into the base gates. The
+released-core download uses a pinned pip version. CI installs Pandoc 3.14 from
+a SHA-256-verified release archive for its OS/architecture and requires that
 exact version with XML input and output.
 
 For GitHub Actions, dispatch **Catalog CI** and **Catalog real-tool integration**
@@ -57,16 +58,60 @@ python -I scripts/test_installed_wheel.py patch --base "$BASE_REV" \
 
 The harness installs artifacts into fresh environments outside the checkouts.
 `core-only` checks installed core in the absence of the catalog and renderers.
-`lazy-base` verifies the wheel and sdist contents, and installed discovery and
-preflight with no optional providers. `clean-worker` installs MCP without
-renderer extras and proves both blocked routes. These gates exclude
-provider executables from `PATH`. `suite` enables the catalog HTML and
-PDF extras and core `mcp` and `bundles` extras. It reports catalog-owned
-coverage and cross-distribution CLI, runner and MCP tests separately,
-including the clean MCP worker cases that must refuse external routes.
+`lazy-base` verifies the wheel and sdist contents, installed discovery and
+preflight with no optional providers, and dependency-free SVG metadata
+discovery (`methods_for`, `FormulaPreflight.describe`, no supplier or geometry
+import, no subprocess or network, no cache writes and no optional packages).
+`clean-worker` installs MCP without renderer extras and proves both the base
+external routes blocked and the clean-worker SVG cases (base metadata and
+offline blockers, and disabled-backend MCP calls/runs returning structured
+`execution_unavailable` and `route-blocked` blockers without trusted retry or
+artifacts; the clean-worker SVG tests build their own clean venvs from the
+explicit wheels so they also pass when run from a renderer-equipped test
+interpreter). These gates exclude `pandoc`, `weasyprint` and `resvg` executables
+from `PATH`.
+
+`suite` enables the catalog `html5lib`, `reportlab`, and `weasyprint` extras
+and core `mcp` and `bundles` extras, plus test-only `pypdfium2` raster
+verification (never a package extra). Before running tests it requires exact
+Pandoc `3.14` with XML input/output formats (`PYXSD_REQUIRE_PANDOC=1`), `resvg`
+`0.51.0` with a platform-pinned binary SHA-256 (`PYXSD_RESVG_CLI`), a working OS
+confinement facility (`require_confinement`: `/usr/bin/sandbox-exec` on macOS or
+a namespace-capable `bwrap` on Linux), and after installing the venv it verifies
+a WeasyPrint `70.x` CLI (`require_weasyprint` on `PATH` — the suite prepends the
+venv `bin` directory — or an explicit `PYXSD_WEASYPRINT_CLI` operator override,
+which is never injected implicitly because ambient overrides change provider
+probe semantics; `DYLD_FALLBACK_LIBRARY_PATH` defaults to Homebrew library
+paths on macOS when unset). Explicit `PYXSD_RESVG_CLI` and
+`PYXSD_WEASYPRINT_CLI` environment paths win over `PATH` lookups, and those
+directories should also be on `PATH` for provider child environments.
+
+It reports catalog-owned coverage (`catalog-only`) and cross-distribution
+CLI, runner and MCP tests (`cross-distribution`) separately. `CROSS_FILES`
+holds the installed-wheel, clean-worker, and split SVG workflow proofs
+(`tests/integration/svg/test_installed_workflow.py`) plus the real Pandoc
+route and integration proofs; `CROSS_NODES` is the real Pandoc round trip.
+The documentation scanner (`tests/docs/test_documentation.py`) executes every
+`sh` and `python` block of the top-level README, and the SVG example tests
+(`tests/svg/test_examples.py`) execute every block of
+`examples/svg/README.md` with real resvg PNG and WeasyPrint PDF pixel checks;
+both run inside the `catalog-only` gate with the real tools. The resvg PNG and
+WeasyPrint PDF real-renderer proofs run on both `ubuntu-latest` (`bubblewrap`)
+and `macos-15` (`sandbox-exec`) because none are in `DARWIN_SANDBOX_NODES`.
+`patch` checks changed production package lines, and changed script lines are
+also measured explicitly under branch coverage. Every selected gate fails on a
+missing prerequisite or a skipped test (`pytest_gate` inspects JUnit XML).
 
 Run the full suite with Pandoc 3.14 (XML reader and writer), native
-WeasyPrint libraries, and network access to the pinned invoice archives.
+WeasyPrint libraries, `resvg` 0.51.0, and network access to the pinned
+W3C SVG archive and invoice archives. While the external Pandoc validation
+component archive URL is deliberately unpublished, set
+`PYXSD_PANDOC_COMPONENT_ARCHIVE` to the absolute path of the locally received,
+digest-verified `pandoc-xml-validation-rnc-2.zip` (10,590 bytes, SHA-256
+`10b95866d62c5844eec903221460ca5d9ff1cca67901812029bb6e12587154f9`); the
+override is passed through to the installed suite environment. Do not unset
+that override and claim the unpublished URL works, and never substitute fake
+bytes or skip the Pandoc proofs.
 macOS exercises confined CLI cases through `sandbox-exec`; Linux runs the
 same suite through bubblewrap. On Linux, install
 `libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b bubblewrap` and pass
@@ -95,41 +140,38 @@ uv export --locked --all-extras --no-emit-project --no-hashes \
 export UV_CONSTRAINT="$TEST_ENV.constraints"
 uv venv --python 3.13 "$TEST_ENV"
 uv pip install --python "$TEST_ENV/bin/python" "$PYXSD_WHEEL[mcp,bundles]" \
-  "$PYXSD_CATALOG_WHEEL[html5lib,xrechnung]" pytest pypdf
+  "$PYXSD_CATALOG_WHEEL[html5lib,reportlab,weasyprint]" pytest pypdf pypdfium2 mcp
 export PATH="$TEST_ENV/bin:$PATH"
 ```
 
 **Installed wheels, real Pandoc, and MCP.** From the catalog checkout:
 
 ```sh
-python -m pytest -q -rs tests/integration tests/test_core_wheel_*.py \
-  tests/test_pandoc_integration.py
-python -m pytest -q -rs tests/test_pandoc_adapter.py::test_real_pandoc_round_trip
+python -m pytest -q -rs tests/integration tests/pandoc/test_integration.py
+python -m pytest -q -rs tests/pandoc/test_adapter.py::test_real_pandoc_round_trip
+# Documentation scanner and SVG example family (rebuild/reinstall the catalog
+# wheel into TEST_ENV before running after source changes):
+python -m pytest -q -rs tests/docs tests/svg/test_examples.py
 ```
 
-From the core checkout, run these official-only MCP cases while their test
-files remain in core:
+These focused modules never skip when selected through the harness: provide
+`PYXSD_WHEEL`, `PYXSD_WHEEL_SHA256`, `PYXSD_CATALOG_WHEEL`, `PYXSD_RESVG_CLI`
+(0.51.0 on `PATH` too), WeasyPrint native libraries and `PYXSD_PANDOC_COMPONENT_ARCHIVE`
+(if pre-publication). Point `TMPDIR` at an existing directory outside both
+checkouts (the harness refuses a `TMPDIR` inside a checkout).
 
-```sh
-python -m pytest -q -rs \
-  tests/mcp/test_pipeline_tools.py::test_mcp_discovers_installed_catalog_without_uploaded_manifests \
-  tests/mcp/test_pipeline_tools.py::test_mcp_rejects_duplicate_catalog_id_across_sources \
-  tests/mcp/test_pipeline_uvx_catalog.py::test_worker_executor_environment_is_only_operator_provider_slices
-```
-
-**Official example families** (from the core checkout, using the same
-installed wheels, plus `fastapi`, `httpx`, and `matplotlib`). The examples
-live in core. This command includes their official pin, cached asset, and
-rendering checks alongside family-local tests in the same files.
-Point `TMPDIR` at an existing scratch directory before fetching and testing.
+**Example families that live in core** (from the core checkout, using the same
+installed wheels, plus `fastapi`, `httpx`, and `matplotlib`). The BPMN,
+CityGML, MusicXML, OpenDRIVE, and XRechnung examples select `pyxsd-catalog`
+records through their `sources.toml` pins. Point `TMPDIR` at an existing
+scratch directory before fetching and testing.
 
 ```sh
 for family in bpmn citygml musicxml opendrive xrechnung; do
   python -m "examples.$family.download_sources" || exit
 done
 python -m pytest -q -rs tests/test_{bpmn,citygml,musicxml,opendrive,xrechnung}_examples.py \
-  tests/test_example_sources.py tests/test_xrechnung_server.py \
-  tests/catalog/test_xrechnung_example_sources.py
+  tests/test_example_sources.py tests/test_xrechnung_server.py
 ```
 
 ## What you can contribute
@@ -137,32 +179,44 @@ python -m pytest -q -rs tests/test_{bpmn,citygml,musicxml,opendrive,xrechnung}_e
 A vocabulary family can contribute schemas and resources alone, declarative
 formulas alone, Python operations alone, or any combination. Every deliverable
 is first-class; contributing one must not require an unrelated adapter,
-provider, runner, or registry edit.
+provider, runner, or registry edit. Every manifest declares `catalog_version = 1`
+with a required clean logical `manifest_id` (the installed identity that locks
+and provenance record), the `pyxsd-catalog` namespace, and `manifest_revision`;
+newly authored records start at revision `1`, and requirement records carry
+display-only setup notes.
 
-- **Schemas and resources:** add versioned records and verified references.
-  Schema consumers use supported public core interfaces and ordinary supported
-  `pyxsd.Schema` objects directly; do not add family-local resolver workarounds.
-- **Python operations:** write ordinary Python operations over the authoritative
-  `pyxsd` document or schema view and ordinary arguments, independent of adapter
-  contexts and renderer mappings. Keep canonical document interpretation
-  separate from presentation and projections, and preserve structure, order,
-  repetition, and exact lexical values. Keep extension requirements selective;
-  actual binding-mixin mechanics depend on the future core extension framework.
-- **Declarative formulas:** TOML-plus-stylesheet or existing-provider
-  declarations with no Python module or wrapper are complete formula
-  contributions. Preserve nested implementations, validation gates, explicit
-  selection, and exact-ID overrides.
-- **Private local authoring:** a private contributor can use local manifests and
-  manifest-anchored `path=` resources or exact-ID overrides without a hosted
-  resource, package, provider, fork, or release.
+- **Schemas and resources:** add `manifests/schema.toml` under the family
+  directory with pinned resources and a declarative schema (closure, binding,
+  acquisition, resolver, and extension defaults on `[schemas.*]`). No Python
+  module, entry-point edit, or registry change is needed; consumers use
+  `Catalog.schema_source(...)` and ordinary `pyxsd.Schema` objects.
+- **Python operations:** write ordinary Python operations over the
+  authoritative `pyxsd` document or schema view and ordinary arguments,
+  independent of adapter contexts and renderer mappings. Keep canonical
+  document interpretation separate from presentation and projections, and
+  preserve structure, order, repetition, and exact lexical values. Expose
+  selected methods and additive checks through core's `pyxsd.Extensions`,
+  `@operation`, and `@validation_rule`, and keep extension requirements
+  selective.
+- **Declarative formulas:** declare atomic format edges and goal/constraint
+  formulas in TOML, with existing-provider resources such as stylesheets. No
+  Python module or wrapper is required, and chains are discovered rather than
+  authored. Preserve validation gates, explicit selection, and exact-ID
+  overrides.
+- **Private local authoring:** a private contributor can use local manifests
+  and manifest-anchored `path=` resources or exact-ID overrides without a
+  hosted resource, package, provider, fork, or release.
 
-Official components are independently managed downloadable artifacts or
-offline-bundleable packs outside Python distributions. Keep component notices
-and licensing evidence separate from the Python distribution, preserve inherited
-code attribution, and retain upstream pins and notices. Do not put component
-payloads in `src/pyxsd_catalog`. Probe and execution paths never install tools
-or packages; an explicitly authorized on-demand operation or ahead-of-time
-verified fetch/bundle import populates the same verified store.
+Components are pinned `ResourceRecord`s whichever origin they use. Small
+catalog-owned assets may ship under the family `assets/` directory with
+package-relative paths; larger or separately licensed material stays an
+externally managed downloadable artifact or offline-bundleable pack outside
+the Python distribution. Keep component notices and licensing evidence
+separate from the Python distribution, preserve inherited code attribution,
+and retain upstream pins and notices. Do not put external component payloads
+in `src/pyxsd_catalog`. Probe and execution paths never install tools or
+packages; an explicit verified fetch or bundle import populates the verified
+store that later offline runs read.
 
 For design constraints and public import paths, see
 [Architecture](docs/architecture.md). For bundled and upstream terms, see

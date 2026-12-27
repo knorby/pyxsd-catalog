@@ -1,0 +1,62 @@
+# SVG example sources and rights evidence
+
+The SVG example family uses one pinned upstream grammar archive and one
+catalog-authored drawing. Neither third-party schema bytes nor upstream sample
+payloads are committed to this repository.
+
+## Selected upstream grammar archive
+
+- Resource ID: `catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22`
+- Schema ID: `catalog:pyxsd-catalog/schema/svg-tiny-1.2@1`
+- URL: <https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/REC-SVGTiny12-20081222.zip>
+- Archive bytes: `6,331,910`
+- Archive SHA-256: `658fc2ba70f56bc342276f229473944f2b0780e8cf0af41564b685261c22ae52`
+- RELAX NG driver member: `REC-SVGTiny12-20081222/relaxng/Tiny-1.2.rng`
+- Driver bytes: `2,051`
+- Driver SHA-256: `e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7`
+- Driver includes: `36` direct relative includes (the full archive closure
+  resolves inside verified archive bytes; all compilation after fetch is
+  offline).
+
+`download_sources.py` checks every pin in [`sources.toml`](sources.toml)
+against the installed catalog record, then calls the public
+`Catalog.schema_source(...).fetch()` interface over the closure declared by the
+family manifest `src/pyxsd_catalog/svg/manifests/schema.toml`. Fetched bytes are
+verified by SHA-256 and byte budget in the verified store before admission. A
+digest mismatch fails closed and is never cached as valid.
+
+## Rights and redistribution stance
+
+The dated W3C SVG Tiny 1.2 Recommendation was published 2008-12-22. Its status
+and rights document is <https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/Overview.html>
+with W3C document use rules <https://www.w3.org/Consortium/Legal/copyright-documents>,
+liability terms, and trademark rules.
+
+Whole-archive review (all `824` members; the `40` RELAX NG grammar modules carry
+no license headers) is recorded in the repository `NOTICE`:
+
+- Dated Overview document: Copyright (c) 2008 W3C (MIT, ERCIM, Keio) under W3C
+  document use rules and liability/trademark policies.
+- `style/W3C-WD.css`: W3C copyright-software notice
+  (<https://www.w3.org/Consortium/Legal/copyright-software>).
+- Test examples `paint-opacity-201-t.svg` and `struct-image-201-t.svg`: inline
+  W3C copyright comments citing <https://www.w3.org/Consortium/Legal/>.
+- `examples/metadata-license.svg`: embedded CC BY-SA 3.0 declaration
+  (<http://creativecommons.org/licenses/by-sa/3.0/>) recorded at face value as
+  a CC BY-SA 3.0 self-declaration for that one example file.
+
+Redistribution stance: the archive is downloaded from its pinned W3C origin
+into the user's local verified store and is **not bundled** in the wheel, sdist,
+repository, or release content packs. Selected version-1 locks and the SVG
+formulas' data requirement pin its identity and digest for verified fetch.
+Redistributing the archive in packs would require separate clearance and would
+have to carry all notices above, including the CC BY-SA 3.0 attribution and
+share-alike terms for `metadata-license.svg`.
+
+## Example drawing provenance
+
+`drawing.svg` is an original, catalog-owned synthetic geometry drawing authored
+for this example (not derived from any W3C test example file). It is covered by
+the repository's Apache-2.0 license for catalog-owned code and examples, is
+small and self-contained (no external images, fonts, stylesheets, scripts or
+links), and renders without library branding, generator comments or metadata.

@@ -3,131 +3,256 @@
 `pyxsd-catalog` has three first-class deliverables: **schema and resource
 collections** with versioned identities and verified acquisition,
 **vocabulary-specific Python operations and extensions**, and **declarative
-transformation formulas** with independently selectable implementations. None
-is a wrapper around another. The durable contribution rules are in
-[AGENTS.md](../AGENTS.md); this page describes how the pieces fit.
+goals and atomic transform edges** that core `pyxsd` composes into discovered
+routes. None is a wrapper around another. The durable contribution rules are in
+[AGENTS.md](../AGENTS.md); this page describes how the pieces fit together.
 
-The base wheel publishes the `official` entry point in `pyxsd.catalog`. It names
-`pyxsd_catalog.manifests`, whose top-level TOML files declare the records in
-`catalog:pyxsd.official`. Resource records pin external components by identity,
-origin, and digest; private local manifests may declare manifest-anchored
-`path=` resources. Official component bytes live outside the Python
-distributions and are provisioned into the verified store under the caller's
-resource policy.
+## One entry point, family-owned manifests
+
+The base wheel publishes one `pyxsd.catalog` entry point, `pyxsd-catalog`,
+whose value `pyxsd_catalog.catalog:source` is a zero-argument factory. It
+returns the bounded recursive package source for `pyxsd_catalog`; it contains
+no family list and imports no family module. Core enumerates only
+`manifests/**/*.toml` below the package anchor, in POSIX codepoint order, with
+a maximum depth of 8 and at most 1,024 manifests, through
+`importlib.resources` so zip importers behave like filesystem installs. Assets
+and other TOML outside `manifests/` are never catalog manifests. Adding
+`foo/manifests/schema.toml` therefore requires no `pyproject.toml` or factory
+edit.
+
+Each manifest declares `catalog_version = 1`, a required clean `manifest_id`
+(such as `svg/schema` or `ubl/operations`), its record namespace
+`pyxsd-catalog`, and `manifest_revision`. The physical path is location
+evidence only; the logical `manifest_id` forms the installed source identity
+`installed:pyxsd-catalog:pyxsd-catalog:<manifest_id>` that locks and provenance
+record, so a path-only move keeps both the identity and the bytes while a
+content change still advances `manifest_revision` and the manifest digest.
+Duplicate logical IDs fail deterministically regardless of their physical
+paths.
+
+The family layout under `src/pyxsd_catalog/` is:
+
+```text
+bpmn/ citygml/ musicxml/ opendrive/      manifests/schema.toml
+ubl/                                    manifests/{schema,operations}.toml, invoice.py, projections.py, extensions.py
+xrechnung/                              manifests/{validation,publication}.toml, assets/, adapters/, runners/
+pandoc/                                 manifests/{conversion,xml,operations}.toml, ast.py, conversion.py, adapters/
+svg/                                    manifests/{schema,operations,publication}.toml, geometry.py, validation.py, publication.py, adapters/
+xhtml/                                  manifests/{format,publication}.toml, composition.py, assets/, adapters/, runners/
+html/                                   manifests/{format,provider}.toml, recovery.py, adapters/
+pdf/ png/                               manifests/format.toml
+xslt/                                   manifests/provider.toml
+runners/                                the shared runner protocol only
+```
+
+Generic binary and provider records live in the smallest owning representation
+package (`pdf`, `png`, `xslt`); shared XHTML records live under `xhtml`; there
+is no `common/`, `misc/`, or cross-family formula registry. Bundled examples
+live under `examples/<family>/` and ship in the source distribution only;
+externally managed component payloads stay outside the Python distribution.
 
 ## Core and catalog responsibilities
 
-pyxsd owns generic schema engines, XDM, serialization, catalog loading,
-verification, caching, policy, planning, and execution. The catalog provides
-official records, family-owned vocabulary knowledge, provider factories, and
-component sources. Factories are registered separately in `pyxsd.providers`:
-`html5lib`, `pandoc`, `xhtml-resources`, `weasyprint`, and
-`xrechnung-reportlab`. Discovery does not import factories or install tools.
-Selection, probing, and execution use the caller's provider and resource
-policies; missing prerequisites produce setup instructions.
+pyxsd owns generic schema engines, XDM, serialization, manifest and lock
+models, recursive discovery, verified acquisition, schema compilation, policy,
+planning, preflight, and execution. The catalog contributes family records,
+family-owned vocabulary knowledge, thin provider factories, and component
+sources. Factories are registered separately in `pyxsd.providers`
+(`html5lib`, `pandoc`, `resvg`, `svg-xhtml`, `xhtml-resources`, `weasyprint`,
+`xrechnung-reportlab`) and extension builders in `pyxsd.bindings` (`pandoc`,
+`svg`, `ubl`); discovery and metadata inspection import neither. Selection,
+probing, and execution use the caller's provider and resource policies; missing
+prerequisites produce setup instructions.
 
 **Family ownership** means each vocabulary family owns its manifests, canonical
 references, reusable Python operations, concrete tests, and component sources
-beside its records. Reusable behavior is implemented as **ordinary Python
-operations** over the authoritative `pyxsd` document or schema view and
-ordinary arguments. Functions must not depend on adapter contexts, pipeline
-values, or renderer mappings so applications, providers, runners, and future
-binding mixins can share the same implementation. Family operations use only
-**supported public core interfaces**; private imports, family-local resolver
-workarounds, and catalog-local execution or binding frameworks are out of
-scope.
-
+beside its records. Reusable behavior is **ordinary Python** over the
+authoritative `pyxsd` document or schema view and ordinary arguments, never
+dependent on adapter contexts, pipeline values, or renderer mappings.
 **Thin providers, adapters, and runners** own discovery, pipeline translation,
-transport, and invocation. They delegate to family operations or declarative
-transforms rather than holding vocabulary semantics. Renderer layout,
-serialization, and summary projections remain separately named presentation
-concerns: **canonical document interpretation** preserves structure, order,
-repetition, and exact lexical values, and its projection choices never leak
-into other vocabulary consumers. UBL's bound `pyxsd.Document` stays
-authoritative; do not introduce a parallel document model.
+transport, and invocation and delegate to family operations or declarative
+transforms. **Canonical document interpretation** preserves structure, order,
+repetition, and exact lexical values; presentation, report layout, and summary
+projections remain separately named so their choices never leak into other
+consumers. UBL's bound `pyxsd.Document` stays authoritative.
 
-Applications normally consume `pyxsd.catalog.Catalog`,
-`pyxsd.providers.ProviderRegistry`, `pyxsd.pipeline.Pipeline`, and ordinary
-`pyxsd.Schema` objects. Direct schema consumption uses the supported
-`pyxsd.Schema` interfaces after verified provisioning; it does not require a
-pipeline or renderer. Family compile helpers return process-cached `pyxsd.Schema`
-instances shared across calls. A `Schema` must not be parsed concurrently or
-reentrantly; callers that parse concurrently request `fresh=True` or compile
-separate instances for each parser. Use `pyxsd.formats.xhtml` for XHTML composition and
-inspection. `pyxsd_catalog.adapters.html5lib.HtmlImportAdapter` and
-`Html5libProvider` also support direct HTML import. The [pyxsd API
-reference](https://pyxsd.knorby.com/api.html) describes the core modules; the
-catalog uses their public exports, including `pyxsd.xdm`,
-`pyxsd.schemaless`, `pyxsd.relaxng`, `pyxsd.xslt`, `pyxsd.source_spans`,
-`pyxsd.resource_policy`, and `pyxsd.providers.local`.
+Applications consume `pyxsd.catalog.Catalog`, `pyxsd.providers.ProviderRegistry`,
+`pyxsd.pipeline.Pipeline`, and ordinary `pyxsd.Schema` objects. The [pyxsd API
+reference](https://pyxsd.knorby.com/api.html) describes the core modules.
 
-## Declarative formulas and vocabulary extensions
+## Contribution levels and declarative schemas
 
-A formula contributor can declare a resource, formats, transform, formula,
-implementation, requirements, and guarantees using only TOML and an
-existing-provider resource. A **TOML-plus-stylesheet** formula with **no Python
-module or wrapper** is a complete first-class contribution. Cross-vocabulary
-composition, nested implementations, typed intermediates, validation gates,
-explicit implementation selection, provider independence, and **exact-ID
-override** behavior remain available. **Private local** authors can declare
-manifest-anchored `path=` resources or exact overrides without hosting a
-component, publishing a provider or package, or forking the catalog.
+A contribution may stop at any level: schema and resource records alone;
+profiles, requirements, goal formulas, and atomic transform edges in TOML;
+ordinary Python operations and extension builders; or a custom thin provider
+where no existing provider can express the job. A lower level never requires a
+higher-level one, and a TOML manifest plus a stylesheet is a complete formula
+contribution with no Python module or wrapper.
 
-Actual binding-mixin and extension-collection mechanics depend on the **future
-core extension framework**; do not invent a catalog binding or extension
-framework or present those mechanics as existing. Keep vocabulary operations
-delegation-ready and extension requirements selective: an implementation or
-schema operation that needs an extension declares it, while another
-implementation for the same vocabulary does not inherit it.
+Schema closure, binding, acquisition, resolver, and extension defaults live
+directly on `[schemas.*]`; there is no separate schema-source record kind and
+no family schema wrapper. Callers use `Catalog.schema_source(ref, ...)` to
+inspect the declarative record without I/O, `fetch()` the declared closure
+explicitly through the verified store, and `compile()` it offline. Compilation
+is grammar-only by default; `extensions="declared"` opts into the catalog's
+declared selection under an existing host grant, and `extension_policy="off"`
+forces grammar-only compilation without importing a supplier. Variants are
+separate schema records. Successful compilations are cached per process under
+an identity that includes the catalog, manifest, cache root, binding, resolver,
+and extension selection; a `Schema` must not be parsed concurrently or
+reentrantly, so concurrent parsers request `fresh=True` or separate instances.
+
+Binding and extension mechanics are core's `pyxsd.Extensions` builder,
+`@operation` and `@validation_rule` decorators, and `pyxsd.bindings`
+activation; the catalog invents no framework on top of them. Family
+collections (`pandoc`, `svg`, `ubl`) are declared with a static generated
+inventory in `pyxsd.bindings.v1` that is verified against the installed factory
+before activation. Host `ExtensionGrant` objects (or the `--trust-extension`
+launch flag) authorize a collection and entry-point identity, while
+`ExtensionPolicy` independently selects operations (`off`/`auto`/`selected`) and
+extension validation (`off`/`report`/`enforce`). Stable RELAX NG routes bind
+direct node methods; generic routes or explicit occurrence selectors use
+`XmlView` receivers. Extension requirements stay selective: the transform,
+route, or schema operation that needs an extension declares it.
+
+## Atomic edges and discovered routes
+
+A transform record describes one reusable format edge: input and output
+formats, provider and capability, required bindings, named resources,
+guarantees, and per-transport requirements. A formula describes a semantic goal
+and route-wide constraints (input/output, profile, required bindings,
+resources, guarantees); it names no implementation and no steps. There is no
+implementation record and no authored end-to-end chain anywhere in the
+catalog.
+
+`Pipeline.routes(..., formula=...)` resolves the formula's ports and
+constraints and then runs the same bounded simple-path planner as ordinary
+format discovery. Every format is an ordinary, unprivileged node: Pandoc's XML
+AST, XHTML, and the XHTML package are useful interchange points, never
+designated hubs, and no code branch or record ordering prefers a route because
+it passes through one. Route enumeration returns every direct and indirect
+candidate that satisfies the request; ranking affects presentation order only.
+Each candidate exposes its discovered transform IDs, intermediate formats,
+gates, per-step transports, requirements, fidelity, loss, and cost. Blocked
+candidates stay listed with structured remediation.
+
+The catalog illustrates these rules without special-casing them. The Pandoc
+family declares one reader edge per source format and one writer edge per
+target format around the XML AST node, so adding one reader makes its source
+reachable through every compatible writer without N-by-M workflow records. The
+SVG PDF goal is satisfied by the discovered chain SVG to the shared
+`format/xhtml-package@1` node and the shared `transform/xhtml-pdf@1` edge; the
+same two XHTML edges serve any XHTML document, and the XRechnung family
+declares its own `format/xhtml@1 -> format/xhtml-package@1` edge through the
+shared `xhtml-resources` provider for its own stylesheet. A private manifest
+that adds one edge to an installed node immediately composes with every
+compatible installed edge.
+
+Execution rechecks the selected route's identity and requirements immediately
+before running and never installs a prerequisite, falls back to another
+provider, or starts a service implicitly. A failed gate or broken asset affects
+only the selected route and writes no output.
+
+## External catalog modules and local replacements
+
+The `pyxsd.catalog` entry-point group is the public module seam. A separate
+distribution registers its own name there, either a module whose immediate
+`*.toml` children are manifests or a zero-argument factory returning the same
+bounded recursive package source, and `Catalog.discover()` finds it without
+importing any provider or vocabulary operation. Its records use its own
+namespace and reference `pyxsd-catalog` records by canonical ID, so
+composition needs no copying or patching of bundled manifests. Two different
+records with one canonical ID fail closed regardless of enumeration or
+installation order; the `pyxsd-catalog` namespace is owned by this
+distribution.
+
+Version 0.1 keeps the existing explicit local replacement mechanism and adds
+no installed-override grant model: an application loads an alternative
+manifest as a `FileCatalogSource(path, overrides=(FULL_ID, ...))` and names the
+exact ID it may replace. Exactly one explicit local winner is allowed per ID;
+competing replacements and override chains fail closed. The replacement is
+checked against dependent formats and constraints, recorded in lock
+provenance, confined to that `Catalog` instance, and never inherits the
+replaced record's supplier grant. Installation or entry-point registration
+alone never activates a replacement.
 
 ## Components, acquisition, and selected dependency scope
 
-Official components are independently managed, versioned, verified artifacts
-outside `src/pyxsd_catalog` and outside the Python distributions. They are
-downloadable HTTPS payloads or **offline-bundleable** data packs carrying their
-own revision, digest, rights, and notices; private local components remain
-supported. `src/pyxsd_catalog` contains Python and TOML only. The catalog-owned
-component URLs and the external Pandoc validation archive URL are publication
-gates; until they are published, local component sources or offline bundles
-supply their verified bytes.
+Every schema, grammar, stylesheet, image, font, and template is a pinned
+`ResourceRecord`. **Package-embedded assets** (the XRechnung presentation
+stylesheet and print stylesheet, the default XHTML package stylesheet) live in
+a family `assets/` directory, are declared with a package-root-relative `path`,
+SHA-256, byte size, media type, license, and role, are read lazily through
+`importlib.resources`, and are verified on every read. They ship deliberately in
+the wheel and source distribution and never require network access.
+**Externally managed components** (the dated W3C SVG archive, the OASIS and
+KoSIT validation archives, the Pandoc grammar component, and the catalog-owned
+OASIS catalog mappings under `components/`) remain verified external artifacts
+with their own revision, digest, rights, and notices; private local components
+remain supported. The choice is documented per asset and does not change the
+resource ID that dependent records reference.
 
-Both acquisition modes populate the same **verified store**:
+Discovery, inspection, `Pipeline.routes()`, and offline preflight are
+side-effect-free: they fetch nothing, import no supplier, and execute no
+provider. Acquisition is explicit: `SchemaSource.fetch()`, `Catalog.fetch()`,
+`pyxsd catalog fetch`, or an offline bundle import provisions the verified
+store, and later execution, validation, and compilation work offline. A route
+whose selected resources are missing is listed as blocked with the fetch
+command in its remediation; running it never fetches.
 
-- **Ahead-of-time:** fetch pinned components with an explicit
-  `pyxsd catalog fetch` or import an offline bundle with `pyxsd catalog import`;
-  later execution, validation, and schema compilation work offline.
-- **On-demand:** an operation that is **explicitly authorized** for on-demand
-  acquisition fetches missing selected resources once for that call. Acquisition
-  is **never implicit**: discovery, inspection, `Pipeline.routes()`, and offline
-  preflight are side-effect-free and make no transport requests, and `OFFLINE`
-  execution never fetches. Pre-provisioned and on-demand components then behave
-  identically offline.
-
-**Selected dependency scope** follows one **selected resource closure** across
+**Selected dependency scope** follows one selected resource closure across
 runtime preflight, selected locks, explicit acquisition, and bundles. Selecting
-one implementation provisions only its resources and requirements and never
-provisions another implementation's resources or requirements. Python extras,
+one route provisions only its resources and requirements. Python extras,
 runners, executables, native libraries, and extensions belong only to the
-operation, implementation, or mode that uses them. The base distribution stays
-dependency-free and providers stay lazy; probes report missing capabilities and
-remediation without installing anything.
+transform or mode that uses them. The base distribution stays dependency-free
+and providers stay lazy; probes report missing capabilities and remediation
+without installing anything.
+
+## Setup, preflight, and the Python, CLI, and MCP surfaces
+
+Core owns the requirement and provider models, setup presentation, probes,
+preflight, and remediation (`RequirementRecord`, `SetupInstruction`,
+`SetupCandidate`, `SetupMode`, `SetupProvider`, `SetupReport`,
+`FormulaPreflight`). The catalog and external modules contribute requirement
+records with display-only setup notes and thin provider adapters; they build no
+parallel installer, preflight framework, or platform selector.
+
+System-tool requirements declare a summary, platform channels (Homebrew, apt,
+dnf, winget where applicable), and manual links. Python requirements use a
+different layer: distribution and PEP 440 compatibility, import and native
+probes, catalog extras, the launch interpreter, and explicitly prepared
+runners. A command in a `SetupInstruction` is presentation data for an
+operator or agent; no code path evaluates it. `catalog info` presents declared
+requirements without the tool installed, `catalog check` reports requirement
+states in the actual execution environment (running only the declared bounded
+probe), `catalog install` and bundle import provision content resources only,
+and a selected route run rechecks requirements before execution. This behavior
+is uniform across local Python, the CLI, MCP, clean workers, trusted execution,
+and external modules: the agent-visible response uses the same core setup
+models as the CLI and Python API. A clean worker lists external routes as
+blocked with their setup and executes no provider; only the operator-enabled
+`trusted-local` backend runs them, under the same route ID.
 
 ## Compatibility, representations, and licensing
 
-A catalog ID pins the namespace, record kind, name, and revision. Keep that
-record's meaning stable. `catalog_version` identifies the manifest grammar;
-`manifest_revision` and the manifest digest provide contributor provenance.
-The distribution version identifies the release, separately from each record.
+A catalog ID pins the namespace, record kind, name, and revision; keep that
+record's meaning stable and publish a new revision for changed semantics or
+bytes. `catalog_version` identifies the manifest grammar and
+`manifest_revision` plus the manifest digest provide contributor provenance.
+The distribution version identifies the release separately. The unreleased
+catalog uses `catalog_version = 1` and `lock_version = 1` only; older
+development grammars, implementation records, and flat manifest aliases are
+rejected rather than read.
 
 Use schema-backed XML for new representations when the upstream format has a
-grammar. In particular, the XHTML-to-DOCX route uses Pandoc's XML reader and
-writer and validates the intermediate against a pinned RELAX NG grammar. The
-existing version-1 JSON AST contract remains available. The XRechnung invoice
-formula gates PDF rendering on UBL, EN 16931, and XRechnung validation. Both
-PDF routes produce the user's document without library branding.
+grammar. Pandoc conversions use Pandoc's XML reader and writer and validate the
+intermediate against a pinned RELAX NG grammar; the existing version-1 JSON AST
+contract remains available as a distinct format with an explicit conversion
+edge. Rendered outputs carry no library branding, generator comments, or
+generator metadata.
 
 Licensing is **licensing evidence**, not an assumption. Audit inherited code
-before declaring the package's license expression, and keep that Python
+before declaring the package's license expression, and keep the Python
 distribution metadata and its notices separate from independently distributed
 component licenses and notices. Carry applicable component notices with
 components and offline packs; external resources retain their upstream terms.
