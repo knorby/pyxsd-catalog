@@ -97,13 +97,14 @@ def test_pyproject_entry_points_match_the_installed_metadata():
     assert "xrechnung" not in points["pyxsd.bindings"]
 
 
-def test_wheel_build_config_keeps_the_transitional_flat_exclusion():
+def test_wheel_build_config_ships_the_whole_family_package():
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     wheel = config["tool"]["hatch"]["build"]["targets"]["wheel"]
-    assert wheel["packages"] == ["src/pyxsd_catalog"]
-    # Unmigrated flat v2 manifests stay out of the installed package until the
-    # remaining families move; family assets and manifests ship with the package.
-    assert wheel["exclude"] == ["/src/pyxsd_catalog/manifests/*.toml"]
+    # No transitional exclusion remains: every family ships its own manifests
+    # and assets, and the flat packages are gone from the source tree.
+    assert wheel == {"packages": ["src/pyxsd_catalog"]}
+    assert not (ROOT / "src" / "pyxsd_catalog" / "manifests").exists()
+    assert not (ROOT / "src" / "pyxsd_catalog" / "adapters").exists()
 
 
 def test_base_distribution_imports_and_discovers_without_any_backend(tmp_path):

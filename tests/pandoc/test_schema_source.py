@@ -450,7 +450,7 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
 
 def test_pandoc_schema_wrappers_and_old_flat_manifests_are_absent():
     assert importlib.util.find_spec("pyxsd_catalog.pandoc.schemas") is None
-    assert importlib.util.find_spec("pyxsd_catalog.adapters.pandoc") is None
+    assert importlib.util.find_spec("pyxsd_catalog.adapters") is None
     assert not hasattr(pandoc, "compile_schema")
     assert not hasattr(pandoc, "fetch_schema")
     root = PACKAGE / "pandoc"

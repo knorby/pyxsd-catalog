@@ -521,7 +521,7 @@ def test_no_implementation_records_or_old_namespace_remain(catalog: Catalog):
 def test_old_xrechnung_files_and_flat_adapter_layout_are_absent():
     assert importlib.util.find_spec("pyxsd_catalog.xrechnung.schemas") is None
     assert importlib.util.find_spec("pyxsd_catalog.xrechnung.reportlab") is None
-    assert importlib.util.find_spec("pyxsd_catalog.adapters.xrechnung_reportlab") is None
+    assert importlib.util.find_spec("pyxsd_catalog.adapters") is None
     assert importlib.util.find_spec("pyxsd_catalog.runners.reportlab") is None
     assert importlib.util.find_spec("pyxsd_catalog.xrechnung.adapters.reportlab") is not None
     assert importlib.util.find_spec("pyxsd_catalog.xrechnung.runners.reportlab") is not None
@@ -539,32 +539,29 @@ def test_old_xrechnung_files_and_flat_adapter_layout_are_absent():
     assert (ROOT / "examples" / "xrechnung" / "SOURCES.md").is_file()
 
 
-def test_flat_manifests_carry_no_xrechnung_records():
-    flat = ROOT / "src" / "pyxsd_catalog" / "manifests"
-    assert not (flat / "xrechnung.toml").exists()
-    assert not (flat / "profiles.toml").exists()
+def test_xrechnung_records_live_only_in_the_family_manifests():
+    package = ROOT / "src" / "pyxsd_catalog"
+    assert not (package / "manifests").exists()
     headers = [
-        line
-        for path in sorted(flat.glob("*.toml"))
+        (path, line)
+        for path in sorted(package.glob("*/manifests/*.toml"))
         for line in path.read_text(encoding="utf-8").splitlines()
         if line.startswith("[")
     ]
     assert headers
-    for header in headers:
-        assert not any(
-            token in header
-            for token in ("xrechnung-invoice", "xrechnung-reportlab", "xrechnung-validation")
-        ), header
-        assert not any(
-            token in header for token in ("reportlab", "en16931", "ubl-invoice-xhtml", "kosit")
-        ), header
-    # No flat manifest names the family's embedded print stylesheet any more:
-    # the family's own package edge references it by canonical resource ID.
+    for path, header in headers:
+        if path.parent.parent.name == "xrechnung":
+            continue
+        for token in ("xrechnung", "reportlab", "en16931", "ubl-invoice-xhtml", "kosit"):
+            assert token not in header, (path.name, header)
+    # Only the family's own package edge names its embedded print stylesheet,
+    # by canonical resource ID; no other family manifest references it.
     publication = (MANIFESTS / "publication.toml").read_text(encoding="utf-8")
     assert publication.count("resource/xrechnung-invoice-css@1") == 1
     assert not any(
         "resource/xrechnung-invoice-css@1" in path.read_text(encoding="utf-8")
-        for path in sorted(flat.glob("*.toml"))
+        for path in sorted(package.glob("*/manifests/*.toml"))
+        if path.parent.parent.name != "xrechnung"
     )
 
 

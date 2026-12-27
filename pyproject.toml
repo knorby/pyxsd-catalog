@@ -22,6 +22,8 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 
+# Optional extras name installable Python backends only, never vocabularies,
+# output formats, or system executables such as Pandoc and resvg.
 [project.optional-dependencies]
 html5lib = ["html5lib>=1.1"]
 reportlab = ["reportlab>=5,<6"]
@@ -36,7 +38,7 @@ Issues = "https://github.com/knorby/pyxsd-catalog/issues"
 pyxsd-catalog = "pyxsd_catalog.catalog:source"
 
 [project.entry-points."pyxsd.providers"]
-html5lib = "pyxsd_catalog.adapters.html5lib:provider"
+html5lib = "pyxsd_catalog.html.adapters.html5lib:provider"
 pandoc = "pyxsd_catalog.pandoc.adapters:provider"
 resvg = "pyxsd_catalog.svg.adapters.resvg:provider"
 svg-xhtml = "pyxsd_catalog.svg.adapters.xhtml:provider"
@@ -51,9 +53,6 @@ ubl = "pyxsd_catalog.ubl.extensions:ubl_extensions"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyxsd_catalog"]
-# Legacy flat manifests remain in the source tree during staged family
-# migration but are not discoverable package records; only manifests/**/*.toml ships.
-exclude = ["/src/pyxsd_catalog/manifests/*.toml"]
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -66,7 +65,7 @@ include = [
     "/CONTRIBUTING.md",
     "/uv.lock",
 ]
-exclude = ["/tests/test_ci_contract.py"]
+exclude = ["/tests/test_ci_contract.py", "/tests/ci"]
 
 [dependency-groups]
 dev = [

@@ -371,12 +371,8 @@ def test_no_authored_chains_or_implementation_records(catalog: Catalog):
 
 
 def test_old_flat_xhtml_files_and_layout_are_absent():
-    for module in (
-        "pyxsd_catalog.adapters.xhtml",
-        "pyxsd_catalog.adapters.weasyprint",
-        "pyxsd_catalog.runners.weasyprint",
-    ):
-        assert importlib.util.find_spec(module) is None
+    assert importlib.util.find_spec("pyxsd_catalog.adapters") is None
+    assert importlib.util.find_spec("pyxsd_catalog.runners.weasyprint") is None
     for relative in (
         "adapters/xhtml",
         "adapters/weasyprint",
@@ -390,13 +386,8 @@ def test_old_flat_xhtml_files_and_layout_are_absent():
         "manifests/xhtml-publication.toml",
     ):
         assert not (PACKAGE / relative).exists(), relative
-    assert not (ROOT / "src" / "pyxsd_catalog" / "manifests" / "xhtml-publication.toml").exists()
-    # The remaining flat format bucket carries no migrated XHTML or PDF record.
-    # (Flat manifests are excluded from the wheel, so read the source tree.)
-    flat_formats = tomllib.loads(
-        (ROOT / "src" / "pyxsd_catalog" / "manifests" / "formats.toml").read_text(encoding="utf-8")
-    )
-    assert set(flat_formats["formats"]) == {"ubl-invoice"}
+    # No flat manifest bucket remains: every record is owned by a family.
+    assert not (ROOT / "src" / "pyxsd_catalog" / "manifests").exists()
     for path in sorted((PACKAGE / "xhtml").rglob("*.py")):
         text = path.read_text(encoding="utf-8")
         assert "pyxsd.official" not in text, path.name

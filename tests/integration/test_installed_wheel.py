@@ -1,86 +1,270 @@
-"""Discover installed records and preflight without either source checkout."""
+"""Discover the installed family catalog and preflight it without a source checkout.
+
+Both candidate wheels are supplied explicitly and installed into a fresh
+interpreter that has no backend extra, renderer, or MCP dependency. The proofs
+read the installed package only: metadata discovery and preflight never import
+a family module, start a process, open a network connection, or write to the
+resource cache.
+"""
+
+from __future__ import annotations
 
 import subprocess
 import sys
-from importlib.resources import files
+import tomllib
+from pathlib import Path
 
 import pytest
 
 from candidate_wheels import candidate_wheels
-from pyxsd.catalog import CatalogCompatibilityError, CatalogDefinitionError, ManifestReader
 
+ROOT = Path(__file__).resolve().parents[2]
+PACKAGE = ROOT / "src" / "pyxsd_catalog"
+NAMESPACE = "catalog:pyxsd-catalog"
+# Every family manifest, by logical identity, in installed discovery order.
+MANIFEST_IDS = (
+    "bpmn/schema",
+    "citygml/schema",
+    "html/format",
+    "html/provider",
+    "musicxml/schema",
+    "opendrive/schema",
+    "pandoc/conversion",
+    "pandoc/operations",
+    "pandoc/xml",
+    "pdf/format",
+    "png/format",
+    "svg/operations",
+    "svg/publication",
+    "svg/schema",
+    "ubl/operations",
+    "ubl/schema",
+    "xhtml/format",
+    "xhtml/publication",
+    "xrechnung/publication",
+    "xrechnung/validation",
+    "xslt/provider",
+)
+BACKENDS = ("html5lib", "reportlab", "weasyprint")
+FORBIDDEN_DISTRIBUTIONS = ("html5lib", "mcp", "pypdfium2", "reportlab", "weasyprint")
+PROVIDER_ENTRY_POINTS = {
+    "html5lib": "pyxsd_catalog.html.adapters.html5lib:provider",
+    "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
+    "resvg": "pyxsd_catalog.svg.adapters.resvg:provider",
+    "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml:provider",
+    "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources:provider",
+    "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint:provider",
+    "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
+}
+BINDING_ENTRY_POINTS = {
+    "pandoc": "pyxsd_catalog.pandoc.extensions:pandoc_extensions",
+    "svg": "pyxsd_catalog.svg.extensions:svg_extensions",
+    "ubl": "pyxsd_catalog.ubl.extensions:ubl_extensions",
+}
+FORMULAS = ("svg-pdf", "svg-png", "xhtml-docx", "xrechnung-invoice-pdf")
 
-def test_manifest_reader_reports_invalid_official_manifest():
-    data = files("pyxsd_catalog.manifests").joinpath("core.toml").read_bytes()
-    source_id = "catalog:pyxsd.official"
-    with pytest.raises(CatalogDefinitionError) as caught:
-        ManifestReader.read(data + b'unexpected = "value"\n', source_id=source_id)
-    assert caught.value.pointer == "/unexpected"
-    with pytest.raises(CatalogCompatibilityError, match=r"at /catalog_version$"):
-        ManifestReader.read(
-            data.replace(b"catalog_version = 1", b"catalog_version = 3", 1), source_id=source_id
-        )
-
-
-def test_installed_wheel_discovery_and_preflight(tmp_path):
-    core, catalog = candidate_wheels()
-    venv = tmp_path / "installed"
-
-    def run(*argv):
-        completed = subprocess.run(
-            argv, cwd=tmp_path, capture_output=True, text=True, timeout=120, check=False
-        )
-        assert completed.returncode == 0, completed.stdout + completed.stderr
-
-    run("uv", "--no-config", "venv", "--python", sys.executable, str(venv))
-    python = str(venv / "bin" / "python")
-    run("uv", "--no-config", "pip", "install", "--python", python, str(core), str(catalog))
-    run(
-        python,
-        "-I",
-        "-c",
-        """
-import sys
-from pathlib import Path
+DISCOVERY = """
+import socket, subprocess, sys
+from importlib.metadata import entry_points, metadata, version
 from importlib.util import find_spec
+from pathlib import Path
+
+def forbidden(*args, **kwargs):
+    raise AssertionError("catalog metadata discovery spawned a process, fetched, or opened a network connection")
+
+subprocess.Popen = forbidden
+socket.socket.connect = forbidden
+for name in ABSENT:
+    assert find_spec(name) is None, (name, find_spec(name))
 
 import pyxsd
 import pyxsd_catalog
+from pyxsd import HttpClientTransport
 from pyxsd.catalog import Catalog, FormulaPreflight, ResourceCache, VerifiedResourceStore
 
+HttpClientTransport.fetch = forbidden
 for package in (pyxsd, pyxsd_catalog):
-    assert Path(package.__file__).resolve().is_relative_to(Path(sys.prefix))
-optional = {"html5lib", "reportlab", "weasyprint"}
-assert all(find_spec(name) is None for name in optional)
+    assert Path(package.__file__).resolve().is_relative_to(Path(sys.prefix)), package.__file__
+for retired in ("pyxsd_catalog.adapters", "pyxsd_catalog.manifests"):
+    assert find_spec(retired) is None, retired
+
+base = Path("cache")
 catalog = Catalog.discover()
-names = [
-    "bpmn", "citygml", "core", "formats", "formulas", "html5lib", "musicxml", "opendrive",
-    "pandoc-extensions", "pandoc-xml", "pandoc", "profiles", "providers", "svg-publication", "svg",
-    "transforms", "ubl-extensions", "ubl-methods", "ubl", "xhtml-publication", "xrechnung",
-]
-assert catalog.sources == tuple(f"installed:pyxsd-catalog:official:{name}.toml" for name in names)
+sources, records, formulas = sys.argv[1], sys.argv[2], sys.argv[3]
+assert catalog.sources == tuple(f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}" for manifest_id in sources.split())
 assert not catalog.aliases
-assert not any(name.startswith("pyxsd.providers") for name in sys.modules)
-assert not any(name.startswith("pyxsd_catalog.adapters") for name in sys.modules)
+ids = {str(record_id) for record_id in catalog.records}
+assert records.split() and set(records.split()) <= ids
+assert all(record_id.startswith("catalog:pyxsd-catalog/") for record_id in ids)
 
-from pyxsd.providers import ProviderRegistry
+points = {group: {ep.name: ep.value for ep in entry_points(group=group)} for group in ("pyxsd.catalog", "pyxsd.providers", "pyxsd.bindings")}
+assert points["pyxsd.catalog"] == {"pyxsd-catalog": "pyxsd_catalog.catalog:source"}
+assert points["pyxsd.providers"] == PROVIDERS
+assert points["pyxsd.bindings"] == BINDINGS
+assert not [value for values in points.values() for value in values.values() if value.startswith("pyxsd_catalog.adapters")]
+info = metadata("pyxsd-catalog")
+assert info["Version"] == version("pyxsd-catalog")
+extras = {line.removeprefix("Provides-Extra: ") for line in info.get_all("Provides-Extra")}
+assert extras == set(BACKENDS), extras
 
-preflight = FormulaPreflight(
-    catalog,
-    VerifiedResourceStore(ResourceCache(Path("cache"))),
-    providers=ProviderRegistry(catalog=catalog),
-)
-formula = "catalog:pyxsd.official/formula/xhtml-pdf@1"
-requirement = "catalog:pyxsd.official/requirement/weasyprint-python@1"
-declared = preflight.describe(formula)
-assert requirement in {str(item.requirement_id) for item in declared.candidates}
-assert not any(name.startswith("pyxsd_catalog.adapters") for name in sys.modules)
-checked = preflight.check(formula, transport="in-process")
-(provider,) = checked.providers
-assert provider.provider_id == "catalog:pyxsd.official/provider/weasyprint@adapter-1"
-assert provider.state == "incompatible", provider
-assert "WeasyPrint and its native libraries" in provider.evidence
-assert checked.modes and all(mode.state == "blocked" for mode in checked.modes)
-assert optional.isdisjoint(sys.modules)
-""",
+html = catalog.get("catalog:pyxsd-catalog/format/html@1")
+provider = catalog.get("catalog:pyxsd-catalog/provider/html5lib@1")
+requirement = catalog.get("catalog:pyxsd-catalog/requirement/html5lib-python@1")
+assert html.media_type == "text/html" and html.extensions == ("html", "htm")
+assert provider.entry_point == "html5lib" and provider.capabilities == ("parse.html5.xdm",)
+assert provider.provenance.source_id == "installed:pyxsd-catalog:pyxsd-catalog:html/provider"
+assert requirement.layer == "python" and requirement.kind == "extra"
+assert requirement.requires["extra"] == "html5lib" and requirement.requires["distribution"] == "pyxsd-catalog"
+
+store = VerifiedResourceStore(ResourceCache(base))
+preflight = FormulaPreflight(catalog, store)
+for name in formulas.split(","):
+    formula = f"catalog:pyxsd-catalog/formula/{name}@1"
+    report = preflight.describe(formula)
+    assert report.formula == formula and report.routes, formula
+    assert all(route.state == "declared" for route in report.routes), formula
+    assert all(mode.state == "declared" for mode in report.modes), formula
+    assert report.candidates and all(candidate.state == "declared" for candidate in report.candidates)
+    assert all(candidate.instructions for candidate in report.candidates), formula
+assert sorted(name for name in sys.modules if name.startswith("pyxsd_catalog")) == ["pyxsd_catalog", "pyxsd_catalog.catalog"]
+assert not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
+print("discovered", len(catalog.sources), "manifests and", len(ids), "records")
+"""
+
+
+def _source_manifest_ids() -> tuple[str, ...]:
+    """Logical identities of every family manifest in the source tree."""
+    identities = []
+    for path in sorted(PACKAGE.glob("**/manifests/*.toml")):
+        manifest = tomllib.loads(path.read_text(encoding="utf-8"))
+        assert manifest["catalog_version"] == 1, path
+        assert manifest["namespace"] == "pyxsd-catalog", path
+        identities.append(manifest["manifest_id"])
+    return tuple(identities)
+
+
+@pytest.fixture(scope="module")
+def installed(tmp_path_factory):
+    """A fresh interpreter holding only the candidate core and catalog wheels."""
+    core, catalog = candidate_wheels()
+    home = tmp_path_factory.mktemp("installed-catalog")
+    venv = home / "venv"
+
+    def run(*argv, check=True):
+        completed = subprocess.run(
+            argv, cwd=home, capture_output=True, text=True, timeout=300, check=False
+        )
+        if check:
+            assert completed.returncode == 0, completed.stdout + completed.stderr
+        return completed
+
+    run("uv", "--no-config", "venv", "--python", sys.executable, str(venv))
+    run(
+        "uv",
+        "--no-config",
+        "pip",
+        "install",
+        "--python",
+        str(venv / "bin" / "python"),
+        str(core),
+        str(catalog),
     )
+    return home, venv / "bin" / "python", run
+
+
+def test_source_tree_declares_every_family_manifest():
+    assert _source_manifest_ids() == MANIFEST_IDS
+
+
+def test_installed_wheel_discovers_the_family_catalog_without_backends(installed):
+    _home, python, run = installed
+    script = (
+        f"PROVIDERS = {PROVIDER_ENTRY_POINTS!r}\n"
+        f"BINDINGS = {BINDING_ENTRY_POINTS!r}\n"
+        f"BACKENDS = {BACKENDS!r}\n"
+        f"ABSENT = {FORBIDDEN_DISTRIBUTIONS!r}\n" + DISCOVERY
+    )
+    completed = run(
+        str(python),
+        "-I",
+        "-c",
+        script,
+        " ".join(MANIFEST_IDS),
+        f"{NAMESPACE}/format/html@1 {NAMESPACE}/provider/html5lib@1",
+        ",".join(FORMULAS),
+    )
+    assert "discovered 21 manifests and" in completed.stdout, completed.stdout
+
+
+def test_installed_base_wheel_reports_missing_backends_without_installing(installed):
+    home, python, run = installed
+    formula = f"{NAMESPACE}/formula/svg-pdf@1"
+    cache = home / "check-cache"
+
+    def catalog(*arguments):
+        return run(str(python), "-I", "-m", "pyxsd", "catalog", *arguments, check=False)
+
+    described = catalog("info", "--formula", formula, "--cache-root", str(cache))
+    assert described.returncode == 0, described.stdout + described.stderr
+    # ``info`` works with every backend absent and resolves nothing.
+    declared = described.stdout
+    for heading in (
+        "data/resource catalog:pyxsd-catalog/requirement/svg-tiny-1.2@1 declared",
+        "non-python/executable catalog:pyxsd-catalog/requirement/weasyprint-cli@1 declared",
+        "python/extra catalog:pyxsd-catalog/requirement/weasyprint-python@1 declared",
+        "python/runner catalog:pyxsd-catalog/requirement/weasyprint-runner@1 declared",
+        "catalog:pyxsd-catalog/provider/svg-xhtml@1 declared",
+        "catalog:pyxsd-catalog/provider/weasyprint@1 declared",
+        "catalog:pyxsd-catalog/transform/svg-xhtml-package@1 (in-process) declared",
+    ):
+        assert heading in declared, heading
+    (route,) = [
+        line.strip() for line in declared.splitlines() if line.strip().startswith("formula-route-")
+    ]
+    assert route.endswith(
+        " declared catalog:pyxsd-catalog/transform/svg-xhtml-package@1"
+        " -> catalog:pyxsd-catalog/transform/xhtml-pdf@1"
+    ), route
+
+    checked = catalog("check", "--formula", formula, "--cache-root", str(cache))
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    report = checked.stdout
+    # ``check`` reports the actual states and never converts a document.
+    for heading in (
+        "data/resource catalog:pyxsd-catalog/requirement/svg-tiny-1.2@1 missing",
+        "non-python/executable catalog:pyxsd-catalog/requirement/weasyprint-cli@1 missing",
+        "python/extra catalog:pyxsd-catalog/requirement/weasyprint-python@1 incompatible",
+        "python/runner catalog:pyxsd-catalog/requirement/weasyprint-runner@1 incompatible",
+        "catalog:pyxsd-catalog/provider/svg-xhtml@1 available",
+        "catalog:pyxsd-catalog/provider/weasyprint@1 incompatible",
+        "catalog:pyxsd-catalog/transform/svg-xhtml-package@1 (in-process) available",
+        "catalog:pyxsd-catalog/transform/xhtml-pdf@1 (cli) blocked",
+        "catalog:pyxsd-catalog/transform/xhtml-pdf@1 (in-process) blocked",
+        "catalog:pyxsd-catalog/transform/xhtml-pdf@1 (runner) blocked",
+    ):
+        assert heading in report, heading
+    (route,) = [
+        line.strip() for line in report.splitlines() if line.strip().startswith("formula-route-")
+    ]
+    assert route.endswith(
+        " blocked catalog:pyxsd-catalog/transform/svg-xhtml-package@1"
+        " -> catalog:pyxsd-catalog/transform/xhtml-pdf@1"
+    ), route
+    assert "weasyprint was not found" in report
+    assert "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[weasyprint]' pyxsd-mcp" in report
+    assert "homebrew: brew install weasyprint" in report
+    assert (
+        "manual: Download from https://doc.courtbouillon.org/weasyprint/stable/first_steps.html"
+        in report
+    )
+    assert "pyxsd catalog fetch catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22" in report
+    # Setup text is display-only guidance: nothing was fetched, installed, or provisioned.
+    assert not [path for path in cache.rglob("*") if path.is_file()], sorted(cache.rglob("*"))
+    still_absent = run(
+        str(python),
+        "-I",
+        "-c",
+        "import sys; from importlib.util import find_spec; "
+        f"assert all(find_spec(name) is None for name in {BACKENDS!r}); print('absent')",
+    )
+    assert "absent" in still_absent.stdout

@@ -26,45 +26,36 @@ RESVG_BINARY_SHA256 = {
 }
 PRODUCTION = "src/pyxsd_catalog/"
 RENDERERS = ("html5lib", "reportlab", "weasyprint", "pypdfium2")
+# Backend extras installed for the suite; they mirror the distribution's
+# optional dependencies and never name a vocabulary or a system executable.
+CATALOG_EXTRAS = ("html5lib", "reportlab", "weasyprint")
 
+# Tests that need the explicit candidate wheels or launch their own isolated
+# distribution environment. Every path exists in the test tree.
 CROSS_FILES = (
+    "tests/integration/test_clean_worker.py",
     "tests/integration/test_installed_wheel.py",
     "tests/integration/test_pandoc_routes.py",
     "tests/integration/test_pipeline_uvx_catalog.py",
     "tests/test_core_wheel_private_extension.py",
-    "tests/test_core_wheel_xhtml.py",
     "tests/test_pandoc_integration.py",
-    "tests/test_xrechnung_cli.py",
 )
-CROSS_NODES = (
-    "tests/test_pandoc_adapter.py::test_real_pandoc_round_trip",
-    "tests/test_pandoc_formulas.py::test_real_xhtml_docx_formula",
-    "tests/test_xrechnung_local_transports.py::test_real_reportlab_prepared_runner_route",
-    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_prepared_runner_route",
-)
+CROSS_NODES = ("tests/test_pandoc_adapter.py::test_real_pandoc_round_trip",)
+# Real sandbox-exec confinement proofs. Their modules skip them everywhere
+# else, so the Linux suite deselects them to keep every selected test running.
 DARWIN_SANDBOX_NODES = (
-    "tests/test_xhtml_publication.py::test_real_transports_use_declared_type_for_extensionless_stylesheet[cli]",
-    "tests/test_xhtml_publication.py::test_real_confined_cli_refuses_cross_origin_member_lookalikes",
-    "tests/test_xhtml_publication.py::test_real_confined_cli_preserves_scheme_relative_authority_in_html_and_css",
-    "tests/test_xhtml_publication.py::test_real_confined_cli_resolves_every_reference_form",
-    "tests/test_xhtml_publication.py::test_real_confined_cli_resolves_normalized_members",
-    "tests/test_xhtml_publication.py::test_real_confined_cli_article_pdf",
-    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_allowed_asset",
-    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_provider_route",
-    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_supports_probe",
-    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_denied_asset",
-    "tests/test_xrechnung_local_transports.py::test_real_weasyprint_cli_network_denied",
+    "tests/xhtml/test_real_renderers.py::test_real_transports_use_declared_type_for_extensionless_stylesheet[cli]",
+    "tests/xhtml/test_real_renderers.py::test_real_confined_cli_broken_image_fails_without_output",
 )
+# Artifact contents and installed-catalog proofs that need no backend extra,
+# renderer executable, or published external component archive.
 LAZY_TESTS = (
-    "tests/test_catalog_package.py::test_wheel_metadata_and_contents",
-    "tests/test_catalog_package.py::test_sdist_contents",
-    "tests/test_catalog_package.py::test_installed_base_wheel_discovers_catalog_and_reports_missing_extras",
-    "tests/integration/test_installed_wheel.py::test_installed_wheel_discovery_and_preflight",
+    "tests/packaging/test_wheel_contents.py",
+    "tests/integration/test_installed_wheel.py",
 )
-CLEAN_WORKER_TESTS = (
-    "tests/integration/test_pipeline_uvx_catalog.py::test_uvx_base_catalog_backend_disabled_blocks_without_install",
-    "tests/integration/test_pipeline_uvx_catalog.py::test_uvx_base_catalog_trusted_local_refuses_external_route",
-)
+# The base distribution with external providers blocked: no renderer, extra,
+# or system converter may be installed, and trusted execution never retries.
+CLEAN_WORKER_TESTS = ("tests/integration/test_clean_worker.py",)
 
 
 def core_wheel(work, env):
@@ -291,7 +282,7 @@ def run_gates(args, work):
         configure_suite_env(env)
         packages = [
             f"{core}[mcp,bundles]",
-            f"{catalog}[html5lib,reportlab,weasyprint,xrechnung]",
+            f"{catalog}[{','.join(CATALOG_EXTRAS)}]",
             *packages[2:],
             "pytest-cov",
             "pyyaml",
@@ -336,6 +327,60 @@ if "weasyprint" not in sys.argv[1:]:
         run("-c", "from pyxsd.catalog import Catalog; assert not Catalog.discover().sources")
     elif mode == "lazy-base":
         pytest_gate(run, work, "lazy-base", LAZY_TESTS)
+        run(
+            "-c",
+            """
+import socket, subprocess, sys, tomllib
+from importlib.metadata import entry_points
+from importlib.util import find_spec
+from pathlib import Path
+
+def forbidden(*args, **kwargs):
+    raise AssertionError("lazy-base catalog metadata discovery spawned a process, fetched, or opened a network connection")
+
+subprocess.Popen = forbidden
+socket.socket.connect = forbidden
+for name in ("weasyprint", "reportlab", "html5lib", "pypdfium2", "mcp"):
+    assert find_spec(name) is None, (name, find_spec(name))
+
+from pyxsd import HttpClientTransport
+from pyxsd.catalog import Catalog, FormulaPreflight, ResourceCache, VerifiedResourceStore
+
+HttpClientTransport.fetch = forbidden
+root = Path(sys.argv[1])
+package = root / "src" / "pyxsd_catalog"
+expected = []
+for path in sorted(package.glob("**/manifests/*.toml")):
+    manifest = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert manifest["catalog_version"] == 1 and manifest["namespace"] == "pyxsd-catalog", path
+    expected.append(manifest["manifest_id"])
+base = Path("lazy-catalog-cache")
+catalog = Catalog.discover()
+assert catalog.sources == tuple(f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}" for manifest_id in expected), catalog.sources
+records = {str(record_id) for record_id in catalog.records}
+assert records and all(record_id.startswith("catalog:pyxsd-catalog/") for record_id in records)
+providers = {ep.name: ep.value for ep in entry_points(group="pyxsd.providers")}
+for record_id in sorted(record_id for record_id in records if "/provider/" in record_id):
+    record = catalog.get(record_id)
+    if record.distribution == "pyxsd-catalog":
+        # Every provider is a family-local module of the installed package.
+        module = providers[record.entry_point].partition(":")[0]
+        assert module.startswith("pyxsd_catalog.") and module.split(".")[1] not in {"adapters", "manifests"}, module
+store = VerifiedResourceStore(ResourceCache(base))
+preflight = FormulaPreflight(catalog, store)
+formulas = sorted(record_id for record_id in records if "/formula/" in record_id)
+assert formulas, "the installed catalog declares no formula"
+for formula in formulas:
+    report = preflight.describe(formula)
+    assert report.routes and all(route.state == "declared" for route in report.routes), formula
+    assert report.candidates and all(candidate.state == "declared" for candidate in report.candidates), formula
+    assert all(candidate.instructions for candidate in report.candidates), formula
+assert sorted(name for name in sys.modules if name.startswith("pyxsd_catalog")) == ["pyxsd_catalog", "pyxsd_catalog.catalog"]
+assert not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
+print(f"lazy-base catalog metadata discovery OK ({len(records)} records from {len(catalog.sources)} manifests; no extras, no processes, no network, no cache writes)")
+""",
+            str(ROOT),
+        )
     elif mode == "clean-worker":
         pytest_gate(run, work, "cross-distribution-clean-worker", CLEAN_WORKER_TESTS)
     else:

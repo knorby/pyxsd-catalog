@@ -1,9 +1,10 @@
-"""Installed artifact contents for the recursive catalog source and family migrations."""
+"""Installed artifact contents for the recursive catalog source and family layout."""
 
 from __future__ import annotations
 
 import configparser
 import hashlib
+import re
 import subprocess
 import tarfile
 import tomllib
@@ -17,6 +18,8 @@ DIST_INFO = "pyxsd_catalog-0.1.0.dist-info"
 MIGRATED_MANIFESTS = (
     "pyxsd_catalog/bpmn/manifests/schema.toml",
     "pyxsd_catalog/citygml/manifests/schema.toml",
+    "pyxsd_catalog/html/manifests/format.toml",
+    "pyxsd_catalog/html/manifests/provider.toml",
     "pyxsd_catalog/musicxml/manifests/schema.toml",
     "pyxsd_catalog/opendrive/manifests/schema.toml",
     "pyxsd_catalog/pandoc/manifests/xml.toml",
@@ -50,6 +53,14 @@ XHTML_MODULES = (
     "xhtml/runners/__init__.py",
     "xhtml/runners/weasyprint.py",
 )
+# HTML family modules: recovery operations, the import-free adapters package,
+# and the family-local html5lib provider module.
+HTML_MODULES = (
+    "html/__init__.py",
+    "html/recovery.py",
+    "html/adapters/__init__.py",
+    "html/adapters/html5lib.py",
+)
 # SVG family modules: the import-free adapters package and its two
 # family-local provider modules.
 SVG_MODULES = (
@@ -58,14 +69,22 @@ SVG_MODULES = (
     "svg/adapters/xhtml.py",
     "png/__init__.py",
 )
+# Retired flat layout: the cross-family manifest bucket and adapter package
+# that preceded family ownership. Nothing may ship from either of them.
+RETIRED_FLAT_PREFIXES = ("pyxsd_catalog/manifests/", "pyxsd_catalog/adapters/")
+RETIRED_FLAT_FILES = (
+    "pyxsd_catalog/manifests/__init__.py",
+    "pyxsd_catalog/manifests/core.toml",
+    "pyxsd_catalog/manifests/formats.toml",
+    "pyxsd_catalog/manifests/html5lib.toml",
+    "pyxsd_catalog/adapters/__init__.py",
+    "pyxsd_catalog/adapters/html5lib/__init__.py",
+    "pyxsd_catalog/adapters/html5lib/adapter.py",
+)
 # Retired flat layout of the SVG and resvg adapters and publication manifest.
 RETIRED_SVG_PREFIXES = (
     "pyxsd_catalog/adapters/resvg/",
     "pyxsd_catalog/adapters/svg_xhtml/",
-)
-RETIRED_SVG_MODULES = (
-    "pyxsd_catalog.adapters.resvg",
-    "pyxsd_catalog.adapters.svg_xhtml",
 )
 # Retired flat layout of the shared XHTML and WeasyPrint code.
 RETIRED_XHTML_PREFIXES = (
@@ -77,11 +96,6 @@ RETIRED_XHTML_FILES = (
     "pyxsd_catalog/adapters/_cli_hook.py",
     "pyxsd_catalog/adapters/_pdf.py",
     "pyxsd_catalog/runners/weasyprint.py",
-)
-RETIRED_XHTML_MODULES = (
-    "pyxsd_catalog.adapters.xhtml",
-    "pyxsd_catalog.adapters.weasyprint",
-    "pyxsd_catalog.runners.weasyprint",
 )
 MIGRATED_SCHEMAS = (
     "bpmn",
@@ -107,7 +121,59 @@ EMBEDDED_ASSETS = {
         "32e7cf101b62f644a6113ae15d86ae130ff645d3e890476e3a4050e6182d0cbb"
     ),
 }
-BACKEND_EXTRAS = {"html5lib", "reportlab", "weasyprint"}
+BACKEND_DEPENDENCIES = {
+    "html5lib": ["html5lib>=1.1"],
+    "reportlab": ["reportlab>=5,<6"],
+    "weasyprint": ["weasyprint>=70,<71"],
+}
+CATALOG_ENTRY_POINTS = {"pyxsd-catalog": "pyxsd_catalog.catalog:source"}
+PROVIDER_ENTRY_POINTS = {
+    "html5lib": "pyxsd_catalog.html.adapters.html5lib:provider",
+    "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
+    "resvg": "pyxsd_catalog.svg.adapters.resvg:provider",
+    "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml:provider",
+    "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources:provider",
+    "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint:provider",
+    "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
+}
+BINDING_ENTRY_POINTS = {
+    "pandoc": "pyxsd_catalog.pandoc.extensions:pandoc_extensions",
+    "svg": "pyxsd_catalog.svg.extensions:svg_extensions",
+    "ubl": "pyxsd_catalog.ubl.extensions:ubl_extensions",
+}
+
+
+def read_entry_points(data: bytes) -> dict[str, dict[str, str]]:
+    """Return ``{group: {name: target}}`` from a wheel ``entry_points.txt``."""
+    points = configparser.ConfigParser()
+    points.read_string(data.decode("utf-8"))
+    return {group: dict(points[group]) for group in points.sections()}
+
+
+def canonical_requirement(requirement: str) -> str:
+    """Order the clauses of one dependency such as ``name<6,>=5`` by version."""
+    match = re.fullmatch(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(.*)\s*", requirement)
+    name, clauses = match[1].lower().replace("_", "-"), match[2]
+    parts = re.findall(r"[<>=!~]=?[^,\s]+", clauses)
+    return name + ",".join(sorted(parts, key=lambda part: (part.lstrip("<>=!~"), part)))
+
+
+def read_metadata_extras(metadata: str) -> dict[str, list[str]]:
+    """Return ``{extra: [requirements]}`` from wheel ``METADATA`` text."""
+    extras = {
+        line.removeprefix("Provides-Extra: ")
+        for line in metadata.splitlines()
+        if line.startswith("Provides-Extra: ")
+    }
+    requirements = {extra: [] for extra in extras}
+    for line in metadata.splitlines():
+        if not line.startswith("Requires-Dist: "):
+            continue
+        requirement, _, marker = line.removeprefix("Requires-Dist: ").partition("; ")
+        extra = re.fullmatch(r"extra == '([^']+)'", marker)
+        assert extra is not None, f"base dependency leaked into the wheel: {line}"
+        requirements[extra[1]].append(canonical_requirement(requirement))
+    return requirements
 
 
 @pytest.fixture(scope="module")
@@ -138,11 +204,13 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
         for family in MIGRATED_SCHEMAS:
             assert f"pyxsd_catalog/{family}/schemas.py" not in names
             assert f"pyxsd_catalog/manifests/{family}.toml" not in names
-        assert not {
-            name
-            for name in names
-            if name.startswith("pyxsd_catalog/manifests/") and name.endswith(".toml")
-        }
+        # The catalog input is exactly the family manifests below
+        # ``manifests`` directories; no flat manifest or adapter package ships.
+        assert {
+            name for name in names if name.startswith("pyxsd_catalog/") and "/manifests/" in name
+        } == set(MIGRATED_MANIFESTS)
+        assert not {name for name in names if name.startswith(RETIRED_FLAT_PREFIXES)}
+        assert set(RETIRED_FLAT_FILES).isdisjoint(names)
         assert "pyxsd_catalog/_schemas.py" not in names
         assert not {name for name in names if "pyxsd_catalog/adapters/pandoc/" in name}
         for name in (
@@ -165,7 +233,13 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
                 archive.read(f"pyxsd_catalog/{name}")
                 == (source_root / "pyxsd_catalog" / name).read_bytes()
             )
-        assert "pyxsd_catalog/runners/_protocol.py" in names
+        for name in HTML_MODULES:
+            assert (
+                archive.read(f"pyxsd_catalog/{name}")
+                == (source_root / "pyxsd_catalog" / name).read_bytes()
+            )
+        # The generic runner protocol stays shared by the family runners.
+        assert {"pyxsd_catalog/runners/_protocol.py", "pyxsd_catalog/runners/__init__.py"} <= names
         assert not {
             name
             for name in names
@@ -173,28 +247,25 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
             or name in RETIRED_XHTML_FILES
         }
 
-        points = configparser.ConfigParser()
-        points.read_string(archive.read(f"{DIST_INFO}/entry_points.txt").decode("utf-8"))
-        catalog_points = dict(points["pyxsd.catalog"])
-        assert catalog_points == {"pyxsd-catalog": "pyxsd_catalog.catalog:source"}
-        assert "official" not in catalog_points
-        assert points["pyxsd.providers"]["pandoc"] == ("pyxsd_catalog.pandoc.adapters:provider")
-        assert points["pyxsd.providers"]["xhtml-resources"] == (
-            "pyxsd_catalog.xhtml.adapters.resources:provider"
-        )
-        assert points["pyxsd.providers"]["weasyprint"] == (
-            "pyxsd_catalog.xhtml.adapters.weasyprint:provider"
-        )
-        assert points["pyxsd.providers"]["resvg"] == ("pyxsd_catalog.svg.adapters.resvg:provider")
-        assert points["pyxsd.providers"]["svg-xhtml"] == (
-            "pyxsd_catalog.svg.adapters.xhtml:provider"
-        )
-        providers = dict(points["pyxsd.providers"])
+        points = read_entry_points(archive.read(f"{DIST_INFO}/entry_points.txt"))
+        # Extras name backends only and every entry point targets the generic
+        # source factory or a family-local module: no vocabulary extra and no
+        # flat adapter path can survive an accidental edit.
+        assert points == {
+            "pyxsd.catalog": CATALOG_ENTRY_POINTS,
+            "pyxsd.providers": PROVIDER_ENTRY_POINTS,
+            "pyxsd.bindings": BINDING_ENTRY_POINTS,
+        }
         assert not [
-            value
-            for value in providers.values()
-            if value.startswith((*RETIRED_XHTML_MODULES, *RETIRED_SVG_MODULES))
+            target
+            for group in points.values()
+            for target in group.values()
+            if target.startswith("pyxsd_catalog.adapters")
         ]
+        metadata = archive.read(f"{DIST_INFO}/METADATA").decode("utf-8")
+        assert read_metadata_extras(metadata) == BACKEND_DEPENDENCIES
+        assert "Provides-Extra: xrechnung" not in metadata
+        assert "extra == 'xrechnung'" not in metadata
 
 
 def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
@@ -215,23 +286,6 @@ def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
         assert "pyxsd_catalog/runners/reportlab.py" not in names
         assert "pyxsd_catalog/xrechnung/schemas.py" not in names
         assert "pyxsd_catalog/xrechnung/reportlab.py" not in names
-        metadata = archive.read(f"{DIST_INFO}/METADATA").decode("utf-8")
-        assert {
-            line.removeprefix("Provides-Extra: ")
-            for line in metadata.splitlines()
-            if line.startswith("Provides-Extra: ")
-        } == BACKEND_EXTRAS
-        assert "extra == 'xrechnung'" not in metadata
-        points = configparser.ConfigParser()
-        points.read_string(archive.read(f"{DIST_INFO}/entry_points.txt").decode("utf-8"))
-        assert points["pyxsd.providers"]["xrechnung-reportlab"] == (
-            "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
-        )
-        assert not [
-            value
-            for value in dict(points["pyxsd.providers"]).values()
-            if "xrechnung_reportlab" in value
-        ]
     with tarfile.open(sdist, "r:gz") as archive:
         files = {
             member.name.removeprefix("pyxsd_catalog-0.1.0/"): member
@@ -252,7 +306,7 @@ def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
         assert "src/pyxsd_catalog/manifests/profiles.toml" not in files
 
 
-def test_sdist_pyproject_declares_backend_extras_only(distributions):
+def test_sdist_pyproject_declares_backend_extras_and_family_entry_points(distributions):
     _, sdist = distributions
     with tarfile.open(sdist, "r:gz") as archive:
         member = next(
@@ -262,25 +316,20 @@ def test_sdist_pyproject_declares_backend_extras_only(distributions):
         )
         config = tomllib.loads(archive.extractfile(member).read().decode("utf-8"))
     assert config["project"]["dependencies"] == []
-    assert set(config["project"]["optional-dependencies"]) == BACKEND_EXTRAS
-    assert (
-        config["project"]["entry-points"]["pyxsd.providers"]["xrechnung-reportlab"]
-        == "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
-    )
-    providers = config["project"]["entry-points"]["pyxsd.providers"]
-    assert providers["pandoc"] == "pyxsd_catalog.pandoc.adapters:provider"
-    assert providers["xhtml-resources"] == "pyxsd_catalog.xhtml.adapters.resources:provider"
-    assert providers["weasyprint"] == "pyxsd_catalog.xhtml.adapters.weasyprint:provider"
-    assert providers["resvg"] == "pyxsd_catalog.svg.adapters.resvg:provider"
-    assert providers["svg-xhtml"] == "pyxsd_catalog.svg.adapters.xhtml:provider"
-    assert not [
-        value
-        for value in providers.values()
-        if value.startswith((*RETIRED_XHTML_MODULES, *RETIRED_SVG_MODULES))
-    ]
+    assert config["project"]["optional-dependencies"] == BACKEND_DEPENDENCIES
+    assert config["project"]["entry-points"] == {
+        "pyxsd.catalog": CATALOG_ENTRY_POINTS,
+        "pyxsd.providers": PROVIDER_ENTRY_POINTS,
+        "pyxsd.bindings": BINDING_ENTRY_POINTS,
+    }
+    # The whole family package ships: no transitional exclusion of flat
+    # manifests remains in the build configuration.
+    assert config["tool"]["hatch"]["build"]["targets"]["wheel"] == {
+        "packages": ["src/pyxsd_catalog"]
+    }
 
 
-def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(distributions):
+def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):
     _, sdist = distributions
     prefix = "pyxsd_catalog-0.1.0/"
     with tarfile.open(sdist, "r:gz") as archive:
@@ -295,33 +344,24 @@ def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(dis
         for family in MIGRATED_SCHEMAS:
             assert f"src/pyxsd_catalog/{family}/schemas.py" not in files
             assert f"src/pyxsd_catalog/manifests/{family}.toml" not in files
-        for old in (
-            "pandoc.toml",
-            "pandoc-xml.toml",
-            "pandoc-extensions.toml",
-            "ubl.toml",
-            "ubl-extensions.toml",
-            "ubl-methods.toml",
-            "xrechnung.toml",
-            "profiles.toml",
-        ):
-            assert f"src/pyxsd_catalog/manifests/{old}" not in files
         assert "src/pyxsd_catalog/_schemas.py" not in files
         assert not any("src/pyxsd_catalog/adapters/pandoc/" in name for name in files)
         assert "src/pyxsd_catalog/pandoc/schemas.py" not in files
-        for old in (
-            "formulas.toml",
-            "providers.toml",
-            "transforms.toml",
-            "xhtml-publication.toml",
-            "svg-publication.toml",
-        ):
-            assert f"src/pyxsd_catalog/manifests/{old}" not in files
-        assert "src/pyxsd_catalog/manifests/xhtml-package.toml" not in files
+        # Exactly the family manifests are catalog input: the flat manifest
+        # bucket and adapter package are gone from the source distribution.
+        packaged = {name.removeprefix("src/") for name in files}
+        assert {
+            name for name in packaged if name.startswith("pyxsd_catalog/") and "/manifests/" in name
+        } == set(MIGRATED_MANIFESTS)
+        assert not {name for name in packaged if name.startswith(RETIRED_FLAT_PREFIXES)}
+        assert set(RETIRED_FLAT_FILES).isdisjoint(packaged)
         for name in XHTML_MODULES:
             assert f"src/pyxsd_catalog/{name}" in files
         for name in SVG_MODULES:
             assert f"src/pyxsd_catalog/{name}" in files
+        for name in HTML_MODULES:
+            assert f"src/pyxsd_catalog/{name}" in files
+        assert "src/pyxsd_catalog/runners/_protocol.py" in files
         assert not any(
             name.removeprefix("src/").startswith((*RETIRED_XHTML_PREFIXES, *RETIRED_SVG_PREFIXES))
             or name.removeprefix("src/") in RETIRED_XHTML_FILES
@@ -335,6 +375,9 @@ def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(dis
             assert name in files
         for name in (
             "src/pyxsd_catalog/catalog.py",
+            "src/pyxsd_catalog/runners/__init__.py",
+            "src/pyxsd_catalog/runners/_protocol.py",
+            *(f"src/pyxsd_catalog/{name}" for name in HTML_MODULES),
             *(f"src/{manifest}" for manifest in MIGRATED_MANIFESTS),
         ):
             member = files[name]

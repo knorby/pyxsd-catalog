@@ -51,7 +51,7 @@ jobs:
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
   base:
-    name: Core-only and catalog lazy-base / Python ${{ matrix.python }}
+    name: Core-only, catalog lazy-base, and clean worker / Python ${{ matrix.python }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -72,11 +72,15 @@ jobs:
         run: python -I scripts/test_installed_wheel.py core-only
       - name: Build catalog wheel and sdist
         run: uv build
-      - name: Catalog lazy-base and artifact contents (no extras)
+      # Every family manifest is discovered from the installed wheel with no
+      # backend extra, provider import, process, network access, or cache write.
+      - name: Catalog lazy-base, artifact contents, and dependency-free discovery of every family (no extras)
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py lazy-base
-      - name: Cross-distribution clean worker (external providers blocked)
+      # WeasyPrint and Pandoc stay blocked in the clean worker and under
+      # trusted-local execution; nothing is installed and no route is retried.
+      - name: Cross-distribution clean worker (WeasyPrint and Pandoc providers blocked, no renderer executables, no trusted retry)
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py clean-worker

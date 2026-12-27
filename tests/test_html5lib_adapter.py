@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 
 import pytest
 
-from pyxsd.catalog import CatalogId
+from pyxsd.catalog import Catalog, CatalogId
 from pyxsd.pipeline import (
     AdapterContext,
     AdapterExecutionError,
@@ -37,12 +37,12 @@ from pyxsd.xsd_data_types import Date, HexBinary, NormalizedString
 
 XHTML_NS = "http://www.w3.org/1999/xhtml"
 HTML_FORMAT = FormatRef("text/html", representation="xdm-document")
-PROVIDER_ID = "catalog:pyxsd.official/provider/html5lib@adapter-1"
+PROVIDER_ID = "catalog:pyxsd-catalog/provider/html5lib@1"
 
 
 @pytest.fixture
 def adapter_module():
-    return importlib.import_module("pyxsd_catalog.adapters.html5lib")
+    return importlib.import_module("pyxsd_catalog.html.adapters.html5lib")
 
 
 @pytest.fixture
@@ -502,7 +502,7 @@ def test_html5lib_loader_validates_parser_attributes(adapter_module, recovery_mo
 
 
 def test_provider_available_probe_and_registry_entry_point(
-    adapter_module, recovery_module, monkeypatch, catalog
+    adapter_module, recovery_module, monkeypatch
 ):
     provider = adapter_module.Html5libProvider()
     assert adapter_module.provider is adapter_module.Html5libProvider
@@ -530,6 +530,7 @@ def test_provider_available_probe_and_registry_entry_point(
         recovery_module._parser_version(SimpleNamespace(__version__="fallback-1")) == "fallback-1"
     )
 
+    catalog = Catalog.discover()
     declared = catalog.get(PROVIDER_ID)
     registry = ProviderRegistry(catalog=catalog)
     assert registry.probe(declared).capabilities == {"parse.html5.xdm"}
@@ -558,7 +559,7 @@ from pyxsd.pipeline import (
 )
 from pyxsd.providers import ProviderContext
 from pyxsd.xdm import as_xdm
-from pyxsd_catalog.adapters.html5lib import Html5libProvider, HtmlImportAdapter
+from pyxsd_catalog.html.adapters.html5lib import Html5libProvider, HtmlImportAdapter
 from pyxsd_catalog.html import HtmlRecoveryUnavailable, recover_html
 
 assert "html5lib" not in sys.modules
@@ -582,7 +583,7 @@ except CapabilityUnavailable as error:
     capabilities = list(error.capabilities)
 probe = Html5libProvider().probe(
     ProviderContext(
-        CatalogId.parse("catalog:pyxsd.official/provider/html5lib@adapter-1"),
+        CatalogId.parse("catalog:pyxsd-catalog/provider/html5lib@1"),
         {},
         (),
         {},
@@ -625,7 +626,7 @@ def test_importing_the_adapter_never_imports_html5lib_or_renderers(tmp_path):
 import json
 import sys
 
-from pyxsd_catalog.adapters import html5lib as adapter
+from pyxsd_catalog.html.adapters import html5lib as adapter
 
 adapter.Html5libProvider()
 adapter.HtmlImportAdapter()

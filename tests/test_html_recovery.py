@@ -47,7 +47,7 @@ def _signature(node):
 
 
 def _adapter_import(html: str, source: str = "page.html"):
-    adapter_module = importlib.import_module("pyxsd_catalog.adapters.html5lib")
+    adapter_module = importlib.import_module("pyxsd_catalog.html.adapters.html5lib")
     (item,) = as_xdm(html)
     origin = DocumentProvenance(SourceRef(source))
     return adapter_module.HtmlImportAdapter().import_occurrence(
@@ -221,7 +221,7 @@ def test_missing_html5lib_raises_direct_error_and_adapter_remediation(
 
 
 def _import_adapter():
-    return importlib.import_module("pyxsd_catalog.adapters.html5lib").HtmlImportAdapter()
+    return importlib.import_module("pyxsd_catalog.html.adapters.html5lib").HtmlImportAdapter()
 
 
 def test_recovery_rejects_html5lib_without_parser_interface(recovery_module, monkeypatch):

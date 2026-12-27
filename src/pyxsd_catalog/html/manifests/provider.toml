@@ -1,0 +1,28 @@
+catalog_version = 1
+manifest_id = "html/provider"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-26"
+
+# The html5lib import provider recovers HTML text into an XHTML-namespaced XDM
+# document. html5lib is an optional Python backend named by the
+# ``pyxsd-catalog[html5lib]`` extra; the adapter imports it lazily and never
+# executes a script, fetches a subresource, or validates a DTD.
+
+[providers.html5lib]
+revision = "1"
+description = "Optional html5lib HTML5 parser that imports recovered HTML into XDM."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "html5lib"
+capabilities = ["parse.html5.xdm"]
+
+# Runtime requirement of the import provider. Its setup table is display-only
+# guidance for operators and agents; nothing evaluates it.
+
+[requirements.html5lib-python]
+revision = "1"
+description = "html5lib extra in the interpreter that imports HTML occurrences."
+layer = "python"
+kind = "extra"
+requires = { distribution = "pyxsd-catalog", extra = "html5lib" }
+setup = { summary = "Add the html5lib extra to the environment that runs pyxsd.", extra = "html5lib", uvx = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[html5lib]' pyxsd-mcp" }
