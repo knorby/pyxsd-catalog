@@ -1,8 +1,8 @@
 """Compose the captured static SVG drawing into a minimal XHTML package.
 
-The transform consumes T22's checked ``svg`` binding via
+The transform consumes the checked ``svg`` binding via
 :func:`~pyxsd_catalog.svg.publication.drawing_from_input` and composes a fresh
-``format/xhtml-package@2`` package with ``drawing.xhtml``, page-local
+``format/xhtml-package@1`` package with ``drawing.xhtml``, page-local
 ``print.css`` and the exact serialized ``drawing.svg`` bytes. No catalog
 stylesheet, persistent resource registration, raster intermediate, or external
 origin is used, and importing this module never imports WeasyPrint.
@@ -47,7 +47,7 @@ __all__ = [
 
 XHTML_PACKAGE_FORMAT = FormatRef(
     "application/vnd.pyxsd.xhtml-package",
-    catalog_id="catalog:pyxsd.official/format/xhtml-package@2",
+    catalog_id="catalog:pyxsd-catalog/format/xhtml-package@1",
     representation="resource-package",
 )
 
@@ -60,7 +60,7 @@ _IMAGE_URI = "drawing.svg"
 
 _XHTML_SOURCE_FORMAT = FormatRef(
     "application/xhtml+xml",
-    catalog_id="catalog:pyxsd.official/format/xhtml@1",
+    catalog_id="catalog:pyxsd-catalog/format/xhtml@1",
     representation="xdm-document",
 )
 _PAGE_XHTML = (
@@ -103,9 +103,9 @@ def _print_css(width: float, height: float) -> bytes:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SvgPackageTransform:
-    """Compose a checked runtime SVG drawing into an ``xhtml-package@2`` snapshot.
+    """Compose a checked runtime SVG drawing into an ``xhtml-package@1`` snapshot.
 
-    ``output_format`` is the target ``format/xhtml-package@2`` format reference.
+    ``output_format`` is the target ``format/xhtml-package@1`` format reference.
     Each call reads the authoritative bound tree through ``drawing_from_input``
     and builds a fresh package whose ``drawing.svg`` member is byte-identical to
     ``static_drawing(bound_document)``.
@@ -120,7 +120,7 @@ class SvgPackageTransform:
     def transform(self, input: TransformInput, context: AdapterContext) -> PipelineDocument:
         """Compose ``drawing.xhtml``, ``print.css`` and ``drawing.svg`` from ``input``.
 
-        :param input: Transform input carrying the checked T14 ``svg`` binding.
+        :param input: Transform input carrying the checked ``svg`` binding.
         :param context: Pipeline adapter action context.
         :returns: A verified XHTML resource package with exactly three members.
         :raises AdapterExecutionError: On binding ownership, static subset or
@@ -213,7 +213,7 @@ class SvgXhtmlProvider:
         target = context.output_format or XHTML_PACKAGE_FORMAT
         if target.representation != "resource-package" or target.media_type != _PACKAGE_MEDIA_TYPE:
             raise _error(
-                "svg-xhtml composition requires the format/xhtml-package@2 resource-package format",
+                "svg-xhtml composition requires the format/xhtml-package@1 resource-package format",
                 "shape",
             )
         return SvgPackageTransform(output_format=target)

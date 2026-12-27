@@ -12,11 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 ADAPTERS = ROOT / "src" / "pyxsd_catalog" / "adapters"
 PACKAGES = {
     "html5lib": ("adapter",),
-    "resvg": ("adapter", "cli"),
-    "svg_xhtml": ("adapter",),
 }
 # Provider entry points that target one concrete family-local module each.
 FAMILY_MODULES = {
+    "resvg": "pyxsd_catalog.svg.adapters.resvg",
+    "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml",
     "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources",
     "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint",
     "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab",
@@ -24,8 +24,8 @@ FAMILY_MODULES = {
 ENTRY_POINTS = {
     "html5lib": "pyxsd_catalog.adapters.html5lib:provider",
     "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
-    "resvg": "pyxsd_catalog.adapters.resvg:provider",
-    "svg-xhtml": "pyxsd_catalog.adapters.svg_xhtml:provider",
+    "resvg": "pyxsd_catalog.svg.adapters.resvg:provider",
+    "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml:provider",
     "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources:provider",
     "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint:provider",
     "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
@@ -112,31 +112,37 @@ def test_pandoc_package_reexports_provider_adapters_and_conversion_types():
     assert importlib.util.find_spec("pyxsd_catalog.pandoc.schemas") is None
 
 
-def test_resvg_package_reexports_provider_transform_limits_and_png_format():
-    package = _module("pyxsd_catalog.adapters.resvg")
-    adapter = _module("pyxsd_catalog.adapters.resvg.adapter")
-    cli = _module("pyxsd_catalog.adapters.resvg.cli")
-    assert package.provider is adapter.provider
-    assert package.ResvgProvider is adapter.ResvgProvider
-    assert package.ResvgTransform is adapter.ResvgTransform
-    assert package.ResvgLimits is adapter.ResvgLimits
-    assert package.PNG_FORMAT is adapter.PNG_FORMAT
-    assert cli.RESVG_VERSION == "0.51.0"
-
-
-def test_svg_xhtml_package_reexports_provider_transform_and_format():
-    package = _module("pyxsd_catalog.adapters.svg_xhtml")
-    adapter = _module("pyxsd_catalog.adapters.svg_xhtml.adapter")
-    assert package.provider is adapter.provider
-    assert package.SvgXhtmlProvider is adapter.SvgXhtmlProvider
-    assert package.SvgPackageTransform is adapter.SvgPackageTransform
-    assert package.XHTML_PACKAGE_FORMAT is adapter.XHTML_PACKAGE_FORMAT
-    assert set(package.__all__) == {
+def test_svg_adapters_are_family_local_modules():
+    package_root = Path(_module("pyxsd_catalog").__file__).resolve().parent
+    resvg = _module("pyxsd_catalog.svg.adapters.resvg")
+    xhtml = _module("pyxsd_catalog.svg.adapters.xhtml")
+    assert Path(resvg.__file__).resolve().relative_to(package_root) == Path("svg/adapters/resvg.py")
+    assert Path(xhtml.__file__).resolve().relative_to(package_root) == Path("svg/adapters/xhtml.py")
+    assert resvg.provider is resvg.ResvgProvider
+    assert resvg.ResvgTransform.__name__ == "ResvgTransform"
+    assert resvg.ResvgLimits(timeout_seconds=1).timeout_seconds == 1.0
+    assert resvg.PNG_FORMAT.media_type == "image/png"
+    assert resvg.RESVG_VERSION == "0.51.0"
+    assert xhtml.provider is xhtml.SvgXhtmlProvider
+    assert xhtml.XHTML_PACKAGE_FORMAT.media_type == "application/vnd.pyxsd.xhtml-package"
+    assert set(xhtml.__all__) == {
         "SvgPackageTransform",
         "SvgXhtmlProvider",
         "XHTML_PACKAGE_FORMAT",
         "provider",
     }
+    for old in (
+        "pyxsd_catalog.adapters.resvg",
+        "pyxsd_catalog.adapters.resvg.adapter",
+        "pyxsd_catalog.adapters.resvg.cli",
+        "pyxsd_catalog.adapters.svg_xhtml",
+        "pyxsd_catalog.adapters.svg_xhtml.adapter",
+    ):
+        try:
+            spec = importlib.util.find_spec(old)
+        except ModuleNotFoundError:
+            spec = None
+        assert spec is None, old
 
 
 def test_xrechnung_reportlab_is_a_family_local_adapter_and_runner():

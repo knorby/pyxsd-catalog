@@ -24,6 +24,8 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/pandoc/manifests/operations.toml",
     "pyxsd_catalog/svg/manifests/schema.toml",
     "pyxsd_catalog/svg/manifests/operations.toml",
+    "pyxsd_catalog/svg/manifests/publication.toml",
+    "pyxsd_catalog/png/manifests/format.toml",
     "pyxsd_catalog/ubl/manifests/schema.toml",
     "pyxsd_catalog/ubl/manifests/operations.toml",
     "pyxsd_catalog/xrechnung/manifests/validation.toml",
@@ -47,6 +49,23 @@ XHTML_MODULES = (
     "xhtml/adapters/_pdf.py",
     "xhtml/runners/__init__.py",
     "xhtml/runners/weasyprint.py",
+)
+# SVG family modules: the import-free adapters package and its two
+# family-local provider modules.
+SVG_MODULES = (
+    "svg/adapters/__init__.py",
+    "svg/adapters/resvg.py",
+    "svg/adapters/xhtml.py",
+    "png/__init__.py",
+)
+# Retired flat layout of the SVG and resvg adapters and publication manifest.
+RETIRED_SVG_PREFIXES = (
+    "pyxsd_catalog/adapters/resvg/",
+    "pyxsd_catalog/adapters/svg_xhtml/",
+)
+RETIRED_SVG_MODULES = (
+    "pyxsd_catalog.adapters.resvg",
+    "pyxsd_catalog.adapters.svg_xhtml",
 )
 # Retired flat layout of the shared XHTML and WeasyPrint code.
 RETIRED_XHTML_PREFIXES = (
@@ -141,11 +160,17 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
                 archive.read(f"pyxsd_catalog/{name}")
                 == (source_root / "pyxsd_catalog" / name).read_bytes()
             )
+        for name in SVG_MODULES:
+            assert (
+                archive.read(f"pyxsd_catalog/{name}")
+                == (source_root / "pyxsd_catalog" / name).read_bytes()
+            )
         assert "pyxsd_catalog/runners/_protocol.py" in names
         assert not {
             name
             for name in names
-            if name.startswith(RETIRED_XHTML_PREFIXES) or name in RETIRED_XHTML_FILES
+            if name.startswith((*RETIRED_XHTML_PREFIXES, *RETIRED_SVG_PREFIXES))
+            or name in RETIRED_XHTML_FILES
         }
 
         points = configparser.ConfigParser()
@@ -160,9 +185,15 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
         assert points["pyxsd.providers"]["weasyprint"] == (
             "pyxsd_catalog.xhtml.adapters.weasyprint:provider"
         )
+        assert points["pyxsd.providers"]["resvg"] == ("pyxsd_catalog.svg.adapters.resvg:provider")
+        assert points["pyxsd.providers"]["svg-xhtml"] == (
+            "pyxsd_catalog.svg.adapters.xhtml:provider"
+        )
         providers = dict(points["pyxsd.providers"])
         assert not [
-            value for value in providers.values() if value.startswith(RETIRED_XHTML_MODULES)
+            value
+            for value in providers.values()
+            if value.startswith((*RETIRED_XHTML_MODULES, *RETIRED_SVG_MODULES))
         ]
 
 
@@ -240,7 +271,13 @@ def test_sdist_pyproject_declares_backend_extras_only(distributions):
     assert providers["pandoc"] == "pyxsd_catalog.pandoc.adapters:provider"
     assert providers["xhtml-resources"] == "pyxsd_catalog.xhtml.adapters.resources:provider"
     assert providers["weasyprint"] == "pyxsd_catalog.xhtml.adapters.weasyprint:provider"
-    assert not [value for value in providers.values() if value.startswith(RETIRED_XHTML_MODULES)]
+    assert providers["resvg"] == "pyxsd_catalog.svg.adapters.resvg:provider"
+    assert providers["svg-xhtml"] == "pyxsd_catalog.svg.adapters.xhtml:provider"
+    assert not [
+        value
+        for value in providers.values()
+        if value.startswith((*RETIRED_XHTML_MODULES, *RETIRED_SVG_MODULES))
+    ]
 
 
 def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(distributions):
@@ -272,13 +309,21 @@ def test_sdist_contains_migrated_manifests_and_preserves_unmigrated_families(dis
         assert "src/pyxsd_catalog/_schemas.py" not in files
         assert not any("src/pyxsd_catalog/adapters/pandoc/" in name for name in files)
         assert "src/pyxsd_catalog/pandoc/schemas.py" not in files
-        for old in ("formulas.toml", "providers.toml", "transforms.toml", "xhtml-publication.toml"):
+        for old in (
+            "formulas.toml",
+            "providers.toml",
+            "transforms.toml",
+            "xhtml-publication.toml",
+            "svg-publication.toml",
+        ):
             assert f"src/pyxsd_catalog/manifests/{old}" not in files
         assert "src/pyxsd_catalog/manifests/xhtml-package.toml" not in files
         for name in XHTML_MODULES:
             assert f"src/pyxsd_catalog/{name}" in files
+        for name in SVG_MODULES:
+            assert f"src/pyxsd_catalog/{name}" in files
         assert not any(
-            name.removeprefix("src/").startswith(RETIRED_XHTML_PREFIXES)
+            name.removeprefix("src/").startswith((*RETIRED_XHTML_PREFIXES, *RETIRED_SVG_PREFIXES))
             or name.removeprefix("src/") in RETIRED_XHTML_FILES
             for name in files
         )
