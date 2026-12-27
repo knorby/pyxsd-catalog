@@ -3,10 +3,13 @@
 This family opens one self-contained SVG Tiny 1.2 drawing through the
 installed `pyxsd-catalog` records, validates it, inspects geometry and additive
 checks, edits and revalidates, and publishes the same validated drawing to PNG
-and PDF through discovered routes. Everything except the explicit download
-command runs **offline** against a verified local store. None of these steps
-registers global classes, downloads implicitly, installs a renderer, or puts a
-renderer brand or generator comment in an output file.
+and PDF through discovered routes. Everything except the two explicit
+acquisition steps runs **offline** against a verified local store: the
+`download_sources.py` command below, and the MCP block's explicit
+`pyxsd_catalog_fetch(allow_network=True)` call (which fetches into the server
+session's own verified catalog cache). None of these steps registers global
+classes, downloads implicitly, installs a renderer, or puts a renderer brand or
+generator comment in an output file.
 
 The versioned inputs live beside this file: [`drawing.svg`](drawing.svg)
 (nested groups, repeated rectangles, a circle and an ellipse),
@@ -90,8 +93,10 @@ pyxsd operations describe --target catalog:pyxsd-catalog/schema/svg-tiny-1.2@1 -
    source (`download_sources.py` checks `sources.toml` against the installed
    catalog record, then calls `Catalog.schema_source(...).fetch()`). Only
    `https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/REC-SVGTiny12-20081222.zip`
-   is fetched into `.cache`. The W3C archive is not bundled in Python wheels or
-   release content packs (its rights terms are recorded in `SOURCES.md`):
+   is fetched into `.cache`. The W3C archive is not bundled in the Python wheel,
+   source distribution, or repository; an explicitly built selected-route
+   content bundle carries the complete archive with its license/NOTICE evidence
+   (its rights terms are recorded in `SOURCES.md`):
 
 ```sh
 python -I examples/svg/download_sources.py --cache-root .cache

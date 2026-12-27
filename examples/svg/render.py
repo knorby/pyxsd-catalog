@@ -160,13 +160,12 @@ def main(argv: list[str] | None = None) -> int:
         candidate = available[0]
         result = pipeline.run_route(candidate, document, extension_policy=ep)
     except PipelineExecutionError as exc:
-        partial = exc.partial_result
         print(
             json.dumps(
                 {
                     "error": "pipeline execution failed",
                     "message": str(exc),
-                    "partial_validity": partial.validity.value if partial is not None else None,
+                    "partial_validity": exc.partial_result.validity.value,
                 },
                 ensure_ascii=True,
             ),
@@ -188,13 +187,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    receipt = BinaryFileSink().write(
+    BinaryFileSink().write(
         result.final_document,
         FileDestination(out_path),
         AdapterContext("svg-example-render", destination_key=args.job),
     )
     raw = base64.b64decode(result.final_document.xdm[0].lexical)
-    if out_path.read_bytes() != raw or receipt is None:
+    if out_path.read_bytes() != raw:
         raise RuntimeError("written output differs from validated binary result")
 
     summary: dict[str, Any] = {

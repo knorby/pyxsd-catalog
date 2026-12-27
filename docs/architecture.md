@@ -190,7 +190,15 @@ KoSIT validation archives, the Pandoc grammar component, and the catalog-owned
 OASIS catalog mappings under `components/`) remain verified external artifacts
 with their own revision, digest, rights, and notices; private local components
 remain supported. The choice is documented per asset and does not change the
-resource ID that dependent records reference.
+resource ID that dependent records reference. External components are never in
+the wheel, source distribution, or repository, while an explicitly built
+selected-route content bundle assembled from verified cache bytes carries the
+complete upstream archives of its closure together with a deterministic
+`NOTICE` recording each resource's license evidence; for the dated W3C SVG
+archive that notice names the W3C document use rules, the copyright-software
+notice in `style/W3C-WD.css`, and the CC BY-SA 3.0 self-declaration in
+`examples/metadata-license.svg`, and redistributing such a bundle requires
+separate clearance and the full recorded attribution.
 
 Discovery, inspection, `Pipeline.routes()`, and offline preflight are
 side-effect-free: they fetch nothing, import no supplier, and execute no

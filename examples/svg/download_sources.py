@@ -14,15 +14,18 @@ import argparse
 import tomllib
 from pathlib import Path
 
-from pyxsd.catalog import Catalog
+from pyxsd.catalog import Catalog, SchemaRecord
 
 __all__ = ["main"]
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, sources_path: Path | None = None) -> int:
     """Fetch the pinned SVG schema closure and verify it against ``sources.toml``.
 
     :param argv: Optional CLI arguments (defaults to ``sys.argv[1:]``).
+    :param sources_path: Optional pin file override (defaults to the sibling
+        ``sources.toml``); tests use it to exercise tampered pins against this
+        script without copying the code.
     :returns: ``0`` after every selected resource is verified and cached.
     :raises ValueError: A ``sources.toml`` pin disagrees with the installed record.
     """
@@ -36,8 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    sources_path = Path(__file__).resolve().with_name("sources.toml")
-    entry = tomllib.loads(sources_path.read_text(encoding="utf-8"))["svg-schema"]
+    pins = sources_path or Path(__file__).resolve().with_name("sources.toml")
+    entry = tomllib.loads(pins.read_text(encoding="utf-8"))["svg-schema"]
 
     catalog = Catalog.discover()
     record = catalog.get(entry["resource"])
@@ -52,7 +55,8 @@ def main(argv: list[str] | None = None) -> int:
         actual = getattr(record, field)
         if actual != value:
             raise ValueError(f"{entry['resource']} {field} mismatch: {actual!r} != {value!r}")
-    if str(catalog.get(entry["schema"]).id) != entry["schema"]:
+    schema_record = catalog.get(entry["schema"])
+    if not isinstance(schema_record, SchemaRecord) or str(schema_record.id) != entry["schema"]:
         raise ValueError(f"unexpected schema record identity: {entry['schema']}")
 
     source = catalog.schema_source(entry["schema"], cache_root=args.cache_root)

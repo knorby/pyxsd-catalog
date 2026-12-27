@@ -4,20 +4,27 @@ The guidance documents, examples, package sources, components, and harness must
 describe the declarative model exactly: logical manifest identities, recursive
 ``manifests/**/*.toml`` discovery, declarative schema sources, atomic graph
 routes, display-only setup, backend-only extras, and family ownership. Every
-``sh`` and ``python`` block in the top-level README and every ``sh`` block in
-the release guide runs as written against the installed candidate wheels, and
-retired identities, selectors, wrappers, and flat layouts stay retired.
+executable documentation block—``sh``/``python`` fences in the top-level
+README and ``examples/svg/README.md`` and the ``sh`` fences in the release
+guide—runs as written against the installed candidate wheels with network
+access denied except for the documented explicit acquisition steps. All other
+documented commands are prompt-prefixed ``console`` operator procedures that no
+test executes, and no other document may carry an executable ``sh``/``python``
+block. Retired identities, selectors, wrappers, and flat layouts stay retired.
 """
 
 from __future__ import annotations
 
 import hashlib
+import importlib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
 from pathlib import Path
 
@@ -118,27 +125,107 @@ def _scan_roots() -> list[Path]:
     ]
 
 
+def _markdown_files() -> list[Path]:
+    files = [ROOT / name for name in ("README.md", "AGENTS.md", "CONTRIBUTING.md", "CHANGELOG.md")]
+    files.extend(sorted((ROOT / "docs").glob("*.md")))
+    files.extend(sorted((ROOT / "examples").rglob("*.md")))
+    return [path for path in files if path.is_file()]
+
+
+def _retired_token_hits(text: str) -> list[str]:
+    folded = text.casefold()
+    return [token for token in RETIRED_TOKENS if token.casefold() in folded]
+
+
+def _extra_reference_errors(text: str) -> list[str]:
+    errors: list[str] = []
+    pattern = re.compile(r"pyxsd-catalog\[([^\]]*)\]")
+    for match in pattern.finditer(text):
+        extras = {item.strip().strip("'\"") for item in match.group(1).split(",")}
+        if not extras <= BACKEND_EXTRAS:
+            errors.append(match.group(0))
+    lowered = text.lower()
+    for phrase in ("xrechnung extra", "[xrechnung]", "pandoc extra", "resvg extra"):
+        if phrase in lowered:
+            errors.append(phrase)
+    return errors
+
+
 def test_docs_and_sources_name_no_retired_identity_or_flat_layout():
     paths = _scan_roots()
     assert len(paths) > 40
     for path in paths:
-        lowered = path.read_text(encoding="utf-8").lower()
-        for token in RETIRED_TOKENS:
-            assert token not in lowered, (path.relative_to(ROOT), token)
+        hits = _retired_token_hits(path.read_text(encoding="utf-8"))
+        assert not hits, (path.relative_to(ROOT), hits)
 
 
 def test_docs_name_no_format_named_or_aggregate_extras():
     paths = _scan_roots()
-    pattern = re.compile(r"pyxsd-catalog\[([^\]]*)\]")
     for path in paths:
         if path.suffix == ".lock":
             continue
-        for match in pattern.finditer(path.read_text(encoding="utf-8")):
-            extras = {item.strip().strip("'\"") for item in match.group(1).split(",")}
-            assert extras <= BACKEND_EXTRAS, (path.relative_to(ROOT), match.group(0))
-        lowered = path.read_text(encoding="utf-8").lower()
-        for phrase in ("xrechnung extra", "[xrechnung]", "pandoc extra", "resvg extra"):
-            assert phrase not in lowered, (path.relative_to(ROOT), phrase)
+        errors = _extra_reference_errors(path.read_text(encoding="utf-8"))
+        assert not errors, (path.relative_to(ROOT), errors)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Install catalog:pyxsd.official records", "pyxsd.official"),
+        ("legacy:official: identity", ":official:"),
+        ("from pyxsd.catalog import ImplementationRecord", "ImplementationRecord"),
+        ('plan(..., implementation="catalog:x")', "implementation="),
+        ("--implementation catalog:x", "--implementation"),
+        ("[implementations.chain]", "[implementations"),
+        ("implementation_id field", "implementation_id"),
+        ("import pyxsd_catalog.adapters.resvg", "pyxsd_catalog.adapters"),
+        ("pyxsd_catalog.manifests.bpmn", "pyxsd_catalog.manifests"),
+        ("src/pyxsd_catalog/manifests/bpmn.toml", "pyxsd_catalog/manifests/"),
+        ("import pyxsd_catalog._schemas", "pyxsd_catalog._schemas"),
+        ("pyxsd_catalog.svg.fetch_schema()", "fetch_schema"),
+        ("pyxsd_catalog.svg.compile_schema()", "compile_schema"),
+        ("catalog_version = 2", "catalog_version = 2"),
+        ("lock_version = 2", "lock_version = 2"),
+        ("lock_version = 3", "lock_version = 3"),
+        ("version-2 lock", "version-2 lock"),
+        ("version-3 lock", "version-3 lock"),
+        ("lock version `2`", "lock version `2`"),
+        ("release-index.json", "release-index.json"),
+        ("docs/superpowers/notes.md", "docs/superpowers"),
+        ("/Users/someone/file", "/users/"),
+        ("XSLT replacement engine", "xslt replacement"),
+        ("browser XSLT", "browser xslt"),
+        ("generated by pyxsd", "generated by pyxsd"),
+        ("rendered by pyxsd", "rendered by pyxsd"),
+    ],
+)
+def test_retired_token_scanner_rejects_each_forbidden_token(text, expected):
+    assert expected in _retired_token_hits(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "pip install 'pyxsd-catalog[xrechnung]'",
+        'uv pip install "pyxsd-catalog[html5lib,xrechnung]"',
+        "the old xrechnung extra",
+        "[xrechnung]",
+        "the pandoc extra",
+        "the resvg extra",
+    ],
+)
+def test_extra_scanner_rejects_format_named_extras(text):
+    assert _extra_reference_errors(text)
+
+
+def test_scanners_accept_the_final_model_examples():
+    clean = (
+        "pyxsd-catalog[html5lib], pyxsd-catalog[reportlab], pyxsd-catalog[weasyprint]\n"
+        "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1 lock_version = 1\n"
+        'Catalog.schema_source(...).compile(extensions="declared")\n'
+    )
+    assert _retired_token_hits(clean) == []
+    assert _extra_reference_errors(clean) == []
 
 
 def test_installed_source_is_recursive_family_manifests_only():
@@ -233,7 +320,8 @@ def test_readme_documents_the_declarative_contribution_model():
             "clean workers and other providers do not receive it",
         ),
     }.items():
-        assert any(phrase in text for phrase in phrases), (concept, phrases)
+        missing = [phrase for phrase in phrases if phrase not in text]
+        assert not missing, (concept, missing)
 
 
 def test_readme_entry_point_table_matches_package_metadata():
@@ -241,27 +329,64 @@ def test_readme_entry_point_table_matches_package_metadata():
     table = README.split("## Entry points", 1)[1].split(
         "## Configure provider launch environment", 1
     )[0]
+    rows = re.findall(r"^\| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \|$", table, re.M)
+    assert len(rows) == len(set(rows))
     entry_points = project["project"]["entry-points"]
-    assert "| `pyxsd.catalog` | `pyxsd-catalog` | `pyxsd_catalog.catalog:source` |" in table
-    assert set(entry_points["pyxsd.catalog"]) == {"pyxsd-catalog"}
-    assert entry_points["pyxsd.catalog"]["pyxsd-catalog"] == "pyxsd_catalog.catalog:source"
-    assert set(entry_points["pyxsd.providers"]) == {
-        "html5lib",
-        "pandoc",
-        "resvg",
-        "svg-xhtml",
-        "xhtml-resources",
-        "weasyprint",
-        "xrechnung-reportlab",
+    expected = {
+        (group, name, value)
+        for group, entries in entry_points.items()
+        for name, value in entries.items()
     }
-    assert set(entry_points["pyxsd.bindings"]) == {"pandoc", "svg", "ubl"}
+    assert set(rows) == expected
+    assert entry_points == {
+        "pyxsd.catalog": {"pyxsd-catalog": "pyxsd_catalog.catalog:source"},
+        "pyxsd.providers": {
+            "html5lib": "pyxsd_catalog.html.adapters.html5lib:provider",
+            "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
+            "resvg": "pyxsd_catalog.svg.adapters.resvg:provider",
+            "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml:provider",
+            "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources:provider",
+            "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint:provider",
+            "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
+        },
+        "pyxsd.bindings": {
+            "pandoc": "pyxsd_catalog.pandoc.extensions:pandoc_extensions",
+            "svg": "pyxsd_catalog.svg.extensions:svg_extensions",
+            "ubl": "pyxsd_catalog.ubl.extensions:ubl_extensions",
+        },
+    }
+    for group in ("pyxsd.providers", "pyxsd.bindings"):
+        for name, value in entry_points[group].items():
+            module, _, attribute = value.partition(":")
+            assert module.startswith("pyxsd_catalog.") and attribute, (name, value)
+            family = module.split(".")[1]
+            assert family not in {"adapters", "manifests"}, (name, value)
+            assert (group, name, value) in rows
     for name, value in entry_points["pyxsd.providers"].items():
-        assert name in table and value.split(":")[0].startswith("pyxsd_catalog.")
-        assert value.split(":")[0].split(".")[1] not in {"adapters", "manifests"}
+        assert value.endswith(":provider"), (name, value)
     for name, value in entry_points["pyxsd.bindings"].items():
-        assert name in table and value.startswith("pyxsd_catalog.")
+        assert value.endswith(f":{name}_extensions"), (name, value)
     assert set(project["project"]["optional-dependencies"]) == BACKEND_EXTRAS
     assert project["project"]["dependencies"] == []
+
+
+def test_console_fences_are_prompt_prefixed_operator_procedures():
+    consoles = [
+        (path, body)
+        for path in _markdown_files()
+        for _, body in _fences(path.read_text(encoding="utf-8"), "console")
+    ]
+    assert consoles, "documentation carries operator console procedures"
+    for path, body in consoles:
+        lines = [line for line in body.splitlines() if line.strip()]
+        assert lines, path
+        continued = False
+        for line in lines:
+            if continued:
+                assert line.startswith((" " * 4, "  ")), (path.relative_to(ROOT), line)
+            else:
+                assert line.startswith("$ "), (path.relative_to(ROOT), line)
+            continued = line.rstrip().endswith("\\")
 
 
 def test_readme_console_fences_are_operator_install_guidance_only():
@@ -274,6 +399,30 @@ def test_readme_console_fences_are_operator_install_guidance_only():
             if command:
                 assert command.startswith(allowed), command
                 assert "--with" not in command or "uvx" in command.split()[0]
+
+
+def test_renderer_confinement_detection_matches_actual_renderer_blocks():
+    assert _uses_confined_renderer("python -I examples/svg/render.py --job png")
+    assert _uses_confined_renderer(
+        "pyxsd pipeline run drawing.svg --formula catalog:x/formula/svg-png@1"
+    )
+    assert _uses_confined_renderer('await client.call_tool("pyxsd_pipeline_run", {})')
+    assert not _uses_confined_renderer(
+        "pyxsd catalog bundle build catalog:x/formula/svg-png@1 --offline --cache-root .cache"
+    )
+    assert not _uses_confined_renderer("pyxsd catalog lock create out/a.lock.json --offline")
+
+
+def test_every_executable_documentation_block_is_covered_by_a_runner():
+    executable = {
+        path.relative_to(ROOT).as_posix()
+        for path in _markdown_files()
+        if _fences(path.read_text(encoding="utf-8"), "sh", "python")
+    }
+    assert executable == {"README.md", "examples/svg/README.md", "docs/releasing.md"}
+    contributing = _text("CONTRIBUTING.md")
+    assert not _fences(contributing, "sh", "python"), "CONTRIBUTING uses console procedures only"
+    assert _fences(contributing, "console"), "CONTRIBUTING keeps its operator procedures"
 
 
 def _write_private_project(work: Path) -> None:
@@ -334,6 +483,53 @@ def _command_env(work: Path) -> dict[str, str]:
     return env
 
 
+def _requires_network(body: str) -> bool:
+    """Return whether a documented block is an explicit acquisition step."""
+    return "download_sources.py" in body or "allow_network" in body
+
+
+def _uses_confined_renderer(body: str) -> bool:
+    """Return whether a block invokes a renderer that confines itself.
+
+    These renderer providers already run their child process under a
+    network-denying confinement profile (macOS ``sandbox-exec``, which refuses
+    nested profile application, or Linux ``bwrap``); the structural assertions
+    still require the offline flags and cache root on the documented command.
+    """
+    return "render.py" in body or "pyxsd pipeline run" in body or "pyxsd_pipeline_run" in body
+
+
+def _network_denied_prefix(work: Path) -> tuple[str, ...]:
+    """Return a host-confinement argv prefix that denies network access."""
+    if sys.platform == "darwin":
+        return (
+            "/usr/bin/sandbox-exec",
+            "-p",
+            "(version 1)(allow default)(deny network*)",
+        )
+    if sys.platform == "linux":
+        bwrap = shutil.which("bwrap")
+        assert bwrap, "bubblewrap (bwrap) is required on Linux to deny block networking"
+        return (
+            bwrap,
+            "--unshare-all",
+            "--die-with-parent",
+            "--ro-bind",
+            "/",
+            "/",
+            "--bind",
+            str(work),
+            str(work),
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--chdir",
+            str(work),
+        )
+    pytest.fail(f"no network-denial confinement is supported on {sys.platform}")
+
+
 def _run_block(kind: str, body: str, work: Path, env: dict[str, str], index: int):
     if kind == "sh":
         argv = ["/bin/sh", "-e", "-c", body]
@@ -341,6 +537,8 @@ def _run_block(kind: str, body: str, work: Path, env: dict[str, str], index: int
         script = work / f"readme_block_{index}.py"
         script.write_text(body, encoding="utf-8")
         argv = [sys.executable, "-I", str(script)]
+    if not _requires_network(body) and not _uses_confined_renderer(body):
+        argv = [*_network_denied_prefix(work), *argv]
     return subprocess.run(
         argv, cwd=work, env=env, capture_output=True, text=True, timeout=600, check=False
     )
@@ -365,6 +563,27 @@ def readme_run(tmp_path_factory: pytest.TempPathFactory) -> dict:
     blocks = _fences(README, "sh", "python")
     assert [kind for kind, _ in blocks].count("sh") >= 4
     assert [kind for kind, _ in blocks].count("python") >= 4
+    # The fixture provisions the verified cache once with an explicit
+    # Catalog.schema_source(...).fetch(); no README block may touch the network.
+    assert not [body for _, body in blocks if _requires_network(body)]
+    assert not [body for _, body in blocks if "--allow-network" in body]
+    for kind, body in blocks:
+        if _requires_network(body):
+            continue
+        assert "allow_network" not in body and "HttpClientTransport" not in body, body
+        if kind == "sh":
+            for command in (
+                "pyxsd pipeline",
+                "pyxsd validate",
+                "pyxsd catalog lock",
+                "pyxsd operations call",
+            ):
+                if command in body:
+                    assert "--offline" in body and "--cache-root" in body, body
+            if any(script in body for script in ("render.py", "inspect_shapes.py")):
+                assert "--cache-root" in body, body
+        elif "FetchMode" in body:
+            assert "FetchMode.OFFLINE" in body, body
     results = []
     for index, (kind, body) in enumerate(blocks):
         completed = _run_block(kind, body, work, env, index)
@@ -380,7 +599,16 @@ def readme_run(tmp_path_factory: pytest.TempPathFactory) -> dict:
         )
     # The release guide's bundle, lock, and import commands run from the same
     # seeded cache and must work offline exactly as documented.
-    for index, (kind, body) in enumerate(_fences(_text("docs/releasing.md"), "sh")):
+    releasing_blocks = _fences(_text("docs/releasing.md"), "sh")
+    assert releasing_blocks
+    for _kind, body in releasing_blocks:
+        assert not _requires_network(body)
+        assert "allow_network" not in body and "HttpClientTransport" not in body, body
+        assert "--cache-root" in body, body
+        if "pyxsd catalog lock" in body or "pyxsd catalog bundle" in body:
+            assert "--offline" in body, body
+        assert not _uses_confined_renderer(body), body
+    for index, (kind, body) in enumerate(releasing_blocks):
         completed = _run_block(kind, body, work, env, 1000 + index)
         assert completed.returncode == 0, (
             f"releasing.md block {index} failed with {completed.returncode}:\n"
@@ -388,6 +616,16 @@ def readme_run(tmp_path_factory: pytest.TempPathFactory) -> dict:
         )
         results.append({"kind": kind, "body": body, "code": 0, "stdout": completed.stdout})
     return {"work": work, "env": env, "results": results}
+
+
+def _bundle_notice(path: Path) -> str:
+    module = importlib.import_module(
+        "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
+    )
+    with tarfile.open(fileobj=io.BytesIO(module.decompress(path.read_bytes()))) as archive:
+        member = archive.extractfile("NOTICE")
+        assert member is not None
+        return member.read().decode("utf-8")
 
 
 def test_readme_blocks_execute_in_document_order(readme_run):
@@ -411,6 +649,18 @@ def test_readme_blocks_execute_in_document_order(readme_run):
         bundle = work / "release" / f"pyxsd_catalog-{name}-1.tar.zst"
         assert bundle.stat().st_size > 1_000_000, "a selected bundle carries the verified archive"
         assert (work / "release" / f"{name}.lock.json").is_file()
+        notice = _bundle_notice(bundle)
+        for phrase in (
+            "catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22",
+            "Copyright (c) 2008 W3C, MIT, ERCIM, Keio",
+            "W3C copyright-software notice in style/W3C-WD.css",
+            "CC BY-SA 3.0 self-declaration in examples/metadata-license.svg",
+            "https://www.w3.org/Consortium/Legal/copyright-documents",
+            "https://www.w3.org/Consortium/Legal/copyright-software",
+            "http://creativecommons.org/licenses/by-sa/3.0/",
+            "https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/REC-SVGTiny12-20081222.zip",
+        ):
+            assert phrase in notice, (name, phrase)
     imported = VerifiedResourceStore(ResourceCache(work / "import-cache"))
     assert imported.contains(
         Catalog.discover().get("catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22")
@@ -466,6 +716,49 @@ def test_readme_schema_only_manifest_loads_without_python(tmp_path: Path):
         str(catalog.get("catalog:acme/format/example@1").suggested_schemas[0].to_id())
         == "catalog:acme/schema/example-1-0@1"
     )
+
+
+def test_svg_rights_and_offline_bundle_documentation_agree():
+    sources = _lower(_text("examples/svg/SOURCES.md"))
+    for phrase in (
+        "not bundled** in the python wheel",
+        "selected-route offline content bundle",
+        "does carry the complete archive",
+        "bundle `notice` carries the resource record's license evidence",
+        "w3c document use rules",
+        "copyright-software",
+        "cc by-sa 3.0",
+        "separate clearance",
+    ):
+        assert phrase in sources, phrase
+    readme = _lower(_text("examples/svg/README.md"))
+    for phrase in (
+        "two explicit acquisition steps",
+        "pyxsd_catalog_fetch(allow_network=true)",
+        "not bundled in the python wheel",
+        "content bundle carries the complete archive",
+    ):
+        assert phrase in readme, phrase
+    releasing = _lower(_text("docs/releasing.md"))
+    for phrase in (
+        "complete upstream archives",
+        "svg bundles' `notice` carries the w3c archive's recorded license evidence",
+        "separate clearance",
+    ):
+        assert phrase in releasing, phrase
+    notice = _lower(_text("NOTICE"))
+    for phrase in (
+        "selected-route content bundle carries the complete verified archive",
+        "separate clearance",
+    ):
+        assert phrase in notice, phrase
+    architecture = _lower(_text("docs/architecture.md"))
+    for phrase in (
+        "external components are never in the wheel",
+        "selected-route content bundle assembled from verified cache bytes",
+        "separate clearance",
+    ):
+        assert phrase in architecture, phrase
 
 
 def test_guidance_documents_share_the_family_rules():

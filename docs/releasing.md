@@ -38,7 +38,12 @@ pass.
   and any upstream license members. The SVG PNG and PDF selections carry the
   dated W3C SVG Tiny 1.2 archive; the XRechnung selections carry the UBL, EN
   16931, and KoSIT validation archives; the Pandoc selections carry the
-  validation grammar component with its GPL notice and license text. The
+  validation grammar component with its GPL notice and license text. The SVG
+  bundles' `NOTICE` carries the W3C archive's recorded license evidence (W3C
+  document use rules, the `style/W3C-WD.css` copyright-software notice, and the
+  CC BY-SA 3.0 self-declaration in `examples/metadata-license.svg`) alongside
+  the complete archive; publishing or redistributing that bundle requires
+  separate clearance and all recorded notices. The
   matching `CatalogLock` of each selection records the same closure.
 - `SHA256SUMS` covering the wheel, sdist, every bundle, and the locks.
 

@@ -168,6 +168,53 @@ def _fenced_blocks() -> list[tuple[str, str]]:
     ]
 
 
+def _requires_network(body: str) -> bool:
+    """Return whether a documented block is an explicit acquisition step."""
+    return "download_sources.py" in body or "allow_network" in body
+
+
+def _uses_confined_renderer(body: str) -> bool:
+    """Return whether a block invokes a renderer that confines itself.
+
+    These renderer providers already run their child process under a
+    network-denying confinement profile (macOS ``sandbox-exec``, which refuses
+    nested profile application, or Linux ``bwrap``); the structural assertions
+    still require the offline flags and cache root on the documented command.
+    """
+    return "render.py" in body or "pyxsd pipeline run" in body or "pyxsd_pipeline_run" in body
+
+
+def _network_denied_prefix(work: Path) -> tuple[str, ...]:
+    """Return a host-confinement argv prefix that denies network access."""
+    if sys.platform == "darwin":
+        return (
+            "/usr/bin/sandbox-exec",
+            "-p",
+            "(version 1)(allow default)(deny network*)",
+        )
+    if sys.platform == "linux":
+        bwrap = shutil.which("bwrap")
+        assert bwrap, "bubblewrap (bwrap) is required on Linux to deny block networking"
+        return (
+            bwrap,
+            "--unshare-all",
+            "--die-with-parent",
+            "--ro-bind",
+            "/",
+            "/",
+            "--bind",
+            str(work),
+            str(work),
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--chdir",
+            str(work),
+        )
+    pytest.fail(f"no network-denial confinement is supported on {sys.platform}")
+
+
 def _run_block(kind: str, body: str, work: Path, env: dict[str, str], index: int):
     if kind == "sh":
         argv = ["/bin/sh", "-e", "-c", body]
@@ -175,6 +222,8 @@ def _run_block(kind: str, body: str, work: Path, env: dict[str, str], index: int
         script = work / f"readme_block_{index}.py"
         script.write_text(body, encoding="utf-8")
         argv = [sys.executable, "-I", str(script)]
+    if not _requires_network(body) and not _uses_confined_renderer(body):
+        argv = [*_network_denied_prefix(work), *argv]
     return subprocess.run(
         argv,
         cwd=work,
@@ -259,6 +308,27 @@ def readme_run(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
     results: list[SimpleNamespace] = []
     blocks = [block for block in _fenced_blocks() if block[0] in {"sh", "python"}]
     assert blocks, "README must carry runnable sh and python blocks"
+    acquisition = [body for _, body in blocks if _requires_network(body)]
+    assert len(acquisition) == 2, "only the two explicit acquisition blocks may use the network"
+    assert any("download_sources.py" in body for body in acquisition)
+    assert any("pyxsd_catalog_fetch" in body and "allow_network" in body for body in acquisition)
+    for kind, body in blocks:
+        if _requires_network(body):
+            continue
+        assert "allow_network" not in body and "HttpClientTransport" not in body, body
+        if kind == "sh":
+            for command in (
+                "pyxsd pipeline",
+                "pyxsd validate",
+                "pyxsd catalog lock",
+                "pyxsd operations call",
+            ):
+                if command in body:
+                    assert "--offline" in body and "--cache-root" in body, body
+            if any(script in body for script in ("render.py", "inspect_shapes.py")):
+                assert "--cache-root" in body, body
+        elif "FetchMode" in body:
+            assert "FetchMode.OFFLINE" in body, body
     for index, (kind, body) in enumerate(blocks):
         completed = _run_block(kind, body, work, env, index)
         assert completed.returncode == 0, (
@@ -359,8 +429,11 @@ def test_example_files_sources_and_rights_pins() -> None:
     schema_idx = next(i for i, (_, b) in enumerate(blocks) if "schema_source" in b)
     offline_idx = next(i for i, (_, b) in enumerate(blocks) if "inspect_shapes.py" in b)
     assert describe_idx < fetch_idx < schema_idx < offline_idx
-    network_blocks = [b for _, b in blocks if "allow_network" in b or "--allow-network" in b]
-    assert len(network_blocks) == 1 and "pyxsd_catalog_fetch" in network_blocks[0]
+    acquisition_blocks = [b for _, b in blocks if _requires_network(b)]
+    assert len(acquisition_blocks) == 2, acquisition_blocks
+    assert any("download_sources.py" in body for body in acquisition_blocks)
+    assert any("pyxsd_catalog_fetch" in body for body in acquisition_blocks)
+    assert not any("--allow-network" in body for body in acquisition_blocks)
 
 
 def test_documented_geometry_blocks_match_models_and_cycle_annotations(readme_run) -> None:
@@ -626,6 +699,7 @@ def test_geometry_example_runs_offline_under_c_locale_and_empty_path(tmp_path: P
     }
     proc = subprocess.run(
         [
+            *_network_denied_prefix(work),
             sys.executable,
             "-I",
             "examples/svg/inspect_shapes.py",

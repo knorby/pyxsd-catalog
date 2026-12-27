@@ -37,8 +37,8 @@ package-relative path, SHA-256 digest, byte size, media type, license, and
 role; examples/xhtml/SOURCES.md records its revision boundary and the
 Apache-2.0 terms.
 
-External third-party components (not bundled)
----------------------------------------------
+External third-party components (not in the wheel or sdist)
+------------------------------------------------------------
 
 The Pandoc XML grammar records in pandoc-xml.toml refer to separately
 distributed components with their own upstream copyright, modification notice,
@@ -51,8 +51,10 @@ Referenced upstream material (not bundled)
 -----------------------------------------
 
 The manifest license fields identify the terms for each pinned upstream
-resource. These files are fetched separately and are not relicensed by this
-distribution. Preserve their upstream notices and terms:
+resource. These files are not included in the Python wheel or source
+distribution and are not relicensed by this distribution; an explicitly built
+selected-route content bundle carries the complete upstream archives of its
+closure with recorded notices. Preserve their upstream notices and terms:
 
 * bpmn/manifests/schema.toml: OMG BPMN 2.0 schemas carry Object Management
   Group copyright (Apache-2.0 mirror); the bpmn-io bpmn-js and
@@ -82,9 +84,14 @@ distribution. Preserve their upstream notices and terms:
   (http://creativecommons.org/licenses/by-sa/3.0/, rdf:about the file itself)
   is recorded at face value as a CC BY-SA 3.0 self-declaration for that one
   example file. The archive is fetched from the pinned W3C URL and is not
-  bundled; redistributing the archive in packs requires separate clearance and
-  would have to carry all of these notices, including the attribution and
-  share-alike terms for the CC BY-SA example file.
+  included in the wheel, source distribution, or repository. An explicitly
+  built selected-route content bundle carries the complete verified archive
+  with a NOTICE that records this resource's license evidence (the W3C document
+  use rules, the copyright-software notice in style/W3C-WD.css, and the
+  CC BY-SA 3.0 self-declaration in examples/metadata-license.svg); publishing
+  or redistributing such a bundle requires separate clearance and would have to
+  carry all of these notices, including the W3C liability and trademark notices
+  and the attribution and share-alike terms for the CC BY-SA example file.
 * pandoc/manifests/xml.toml: the upstream Pandoc 3.8 grammar keeps its
   upstream copyright and license; the validation derivative is published in
   the dedicated component archive with its modification notice and license

@@ -246,7 +246,7 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
         assert record.provenance is not None, record_id
         assert record.provenance.manifest_id == manifest_id, record_id
         assert record.provenance.manifest_path == manifest_path, record_id
-        revision = "2026-12-25" if manifest_id == "svg/schema" else "2026-12-26"
+        revision = "2026-12-27" if manifest_id == "svg/schema" else "2026-12-26"
         assert record.provenance.manifest_revision == revision, record_id
         assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}"
         assert record.provenance.distribution == "pyxsd-catalog"

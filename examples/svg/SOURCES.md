@@ -46,11 +46,20 @@ no license headers) is recorded in the repository `NOTICE`:
   a CC BY-SA 3.0 self-declaration for that one example file.
 
 Redistribution stance: the archive is downloaded from its pinned W3C origin
-into the user's local verified store and is **not bundled** in the wheel, sdist,
-repository, or release content packs. Selected version-1 locks and the SVG
-formulas' data requirement pin its identity and digest for verified fetch.
-Redistributing the archive in packs would require separate clearance and would
-have to carry all notices above, including the CC BY-SA 3.0 attribution and
+into the user's local verified store and is **not bundled** in the Python wheel,
+source distribution, or repository. Selected version-1 locks and the SVG
+formulas' data requirement pin its identity and digest for verified fetch, and
+the selected-route offline content bundle (`pyxsd catalog bundle build` from
+verified cache bytes) **does carry the complete archive** so the selection can
+be imported offline. The bundle `NOTICE` carries the resource record's license
+evidence verbatim: the W3C document use rules (Copyright (c) 2008 W3C, MIT,
+ERCIM, Keio) and their URL, the W3C copyright-software notice in
+`style/W3C-WD.css` and its URL, and the CC BY-SA 3.0 self-declaration in
+`examples/metadata-license.svg` and its URL; the archived `Overview.html`,
+`style/W3C-WD.css`, and `examples/metadata-license.svg` keep their notices
+inside the archive. Publishing or redistributing such a bundle requires
+separate clearance and must carry all notices above, including the W3C
+liability and trademark notices and the CC BY-SA 3.0 attribution and
 share-alike terms for `metadata-license.svg`.
 
 ## Example drawing provenance

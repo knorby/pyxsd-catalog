@@ -119,14 +119,18 @@ declarative records or demote formulas to convenience integrations.
   packs outside Python distributions, with their own revision, digest, rights,
   and notices. Choose and document the origin per asset; private local
   components remain supported.
-- Support both acquisition modes into the same verified store:
-  - **Ahead-of-time:** an explicit verified fetch or offline bundle import
+- Acquisition is explicit and populates the same verified store:
+  - **Ahead-of-time:** an explicit verified fetch (`Catalog.fetch`,
+    `SchemaSource.fetch`, `pyxsd catalog fetch`) or offline bundle import
     provisions pinned components, and later runs work offline.
-  - **On-demand:** an operation that is explicitly authorized for on-demand
-    acquisition may fetch the missing selected resources once for that call.
-    Acquisition is **never implicit**: discovery, inspection, `Pipeline.routes()`,
-    and offline preflight are side-effect-free and make no transport requests,
-    and `OFFLINE` execution never fetches.
+  - **Explicit on-demand:** `SchemaSource.compile(allow_network=True)` fetches
+    the declared closure first and then compiles offline, and an operator may
+    deliberately fetch missing selected resources through the CLI or MCP
+    `pyxsd_catalog_fetch`. Acquisition is **never implicit**: discovery,
+    inspection, `Pipeline.routes()`, offline preflight, and route execution are
+    side-effect-free and make no transport requests; a route whose verified
+    bytes are missing is listed as blocked with the fetch remediation and never
+    fetches during execution.
 - **Selected dependency scope:** runtime, selected locks, acquisition, and
   bundles use the same **selected resource closure**. Selecting one transform
   or route provisions only its resources and requirements; never provision

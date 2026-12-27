@@ -263,13 +263,30 @@ def _other_models() -> dict[str, Any]:
     }
 
 
-def _compile(args: argparse.Namespace, *, extensions: Any = None, fresh: bool = True) -> Any:
-    """Compile the declared schema offline under the selected extension policy.
+def _geometry_only(args: argparse.Namespace) -> bool:
+    """Return whether the grammar-only policy is selected."""
+    return args.extension_validation == "off" and args.operations == "off"
+
+
+def _compile_selection(
+    args: argparse.Namespace, extensions: Any = None
+) -> tuple[Any, ExtensionPolicy | str]:
+    """Return the ``(extensions, extension_policy)`` pair for one request.
 
     The grammar-only policy compiles with no extension selection at all; every
     other policy selects the catalog's declared default (``"declared"``) or the
     caller-supplied private builder.
     """
+    if _geometry_only(args):
+        return None, "off"
+    policy = ExtensionPolicy(
+        operations=args.operations, extension_validation=args.extension_validation
+    )
+    return ("declared" if extensions is None else extensions), policy
+
+
+def _compile(args: argparse.Namespace, *, extensions: Any = None, fresh: bool = True) -> Any:
+    """Compile the declared schema offline under the selected extension policy."""
     base = Catalog.discover()
     grants = (
         ()
@@ -277,16 +294,8 @@ def _compile(args: argparse.Namespace, *, extensions: Any = None, fresh: bool = 
         else (ExtensionGrant(base, COLLECTION_KEY, entry_point_value=ENTRY_VALUE),)
     )
     catalog = Catalog.discover(extension_grants=grants)
-    both_off = args.extension_validation == "off" and args.operations == "off"
-    policy: ExtensionPolicy | str | None = (
-        "off"
-        if both_off
-        else ExtensionPolicy(
-            operations=args.operations, extension_validation=args.extension_validation
-        )
-    )
+    selected, policy = _compile_selection(args, extensions)
     source = catalog.schema_source(SCHEMA_ID, cache_root=args.cache_root)
-    selected = None if both_off else ("declared" if extensions is None else extensions)
     return source.compile(extensions=selected, extension_policy=policy, fresh=fresh)
 
 
@@ -339,7 +348,8 @@ def build_summary(args: argparse.Namespace) -> dict[str, Any]:
 
     validation = doc.validation
     policy = validation.policy
-    if args.operations == "off" or args.extension_validation == "off":
+    geometry_only = _geometry_only(args)
+    if geometry_only:
         override = {"default_area": None, "private_area": None, "default_after_private_area": None}
     else:
         # A private builder passed to the generic source compiles only that
@@ -374,12 +384,7 @@ def build_summary(args: argparse.Namespace) -> dict[str, Any]:
             "extension_validation": policy.extension_validation,
         },
         "shapes": shapes,
-        "rect_batch": _batch_rects(
-            doc,
-            inner_nodes,
-            inner_paths,
-            args.operations == "off" or args.extension_validation == "off",
-        ),
+        "rect_batch": _batch_rects(doc, inner_nodes, inner_paths, geometry_only),
         "direct_vs_view": _direct_vs_view(doc, plate_node, first_rect_path),
         "models": _other_models(),
         "edit_revalidate": {

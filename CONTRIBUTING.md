@@ -6,13 +6,13 @@ wheel matching `pyxsd>=1.6,<2`. This is the planned compatibility line:
 PyPI's `1.5.0` lacks required APIs. Until the first compatible release,
 use a paired candidate wheel.
 
-```sh
-uv lock --check
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-uv run --locked pre-commit validate-config
-uv run --locked pre-commit run --all-files
-go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+```console
+$ uv lock --check
+$ uv run --locked ruff check .
+$ uv run --locked ruff format --check .
+$ uv run --locked pre-commit validate-config
+$ uv run --locked pre-commit run --all-files
+$ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 ```
 
 Pre-commit needs Gitleaks on `PATH` and Go to build TruffleHog.
@@ -44,16 +44,16 @@ candidate can instead use `PYXSD_WHEEL_URL` with the same digest variable.
 
 From the catalog checkout, run with each supported Python version:
 
-```sh
-python -I scripts/test_installed_wheel.py core-only
-uv build
-export PYXSD_CATALOG_WHEEL="$PWD/dist/pyxsd_catalog-0.1.0-py3-none-any.whl"
-python -I scripts/test_installed_wheel.py lazy-base
-python -I scripts/test_installed_wheel.py clean-worker
-PYXSD_REQUIRE_PANDOC=1 python -I scripts/test_installed_wheel.py suite \
-  --coverage-json coverage.json
-python -I scripts/test_installed_wheel.py patch --base "$BASE_REV" \
-  --coverage-json coverage.json
+```console
+$ python -I scripts/test_installed_wheel.py core-only
+$ uv build
+$ export PYXSD_CATALOG_WHEEL="$PWD/dist/pyxsd_catalog-0.1.0-py3-none-any.whl"
+$ python -I scripts/test_installed_wheel.py lazy-base
+$ python -I scripts/test_installed_wheel.py clean-worker
+$ PYXSD_REQUIRE_PANDOC=1 python -I scripts/test_installed_wheel.py suite \
+      --coverage-json coverage.json
+$ python -I scripts/test_installed_wheel.py patch --base "$BASE_REV" \
+      --coverage-json coverage.json
 ```
 
 The harness installs artifacts into fresh environments outside the checkouts.
@@ -92,15 +92,24 @@ holds the installed-wheel, clean-worker, and split SVG workflow proofs
 (`tests/integration/svg/test_installed_workflow.py`) plus the real Pandoc
 route and integration proofs; `CROSS_NODES` is the real Pandoc round trip.
 The documentation scanner (`tests/docs/test_documentation.py`) executes every
-`sh` and `python` block of the top-level README, and the SVG example tests
-(`tests/svg/test_examples.py`) execute every block of
+`sh` and `python` block of the top-level README, `docs/releasing.md` (its `sh`
+blocks), and—through the SVG example tests—every block of
 `examples/svg/README.md` with real resvg PNG and WeasyPrint PDF pixel checks;
-both run inside the `catalog-only` gate with the real tools. The resvg PNG and
-WeasyPrint PDF real-renderer proofs run on both `ubuntu-latest` (`bubblewrap`)
-and `macos-15` (`sandbox-exec`) because none are in `DARWIN_SANDBOX_NODES`.
-`patch` checks changed production package lines, and changed script lines are
-also measured explicitly under branch coverage. Every selected gate fails on a
-missing prerequisite or a skipped test (`pytest_gate` inspects JUnit XML).
+all three run inside the `catalog-only` gate with the real tools and with
+network denied to every block except the documented explicit acquisition
+steps. The scanner also asserts that no other documentation file carries a
+`sh` or `python` block; operator command procedures are prompt-prefixed
+`console` fences that no test executes. `patch` measures changed production
+`pyxsd_catalog` lines from the suite coverage data. The executable
+`examples/svg/*.py` scripts are measured separately: `coverage run --branch
+--include='examples/svg/*' -m pytest tests/svg/test_example_scripts.py -q`
+followed by `coverage report --include='examples/svg/*' -m` reports 100%
+statement and branch coverage, and `tests/svg/test_example_coverage.py` runs
+that measurement as a gate inside the suite. The resvg PNG and WeasyPrint PDF
+real-renderer proofs run on both `ubuntu-latest` (`bubblewrap`) and `macos-15`
+(`sandbox-exec`) because none are in `DARWIN_SANDBOX_NODES`. Every selected
+gate fails on a missing prerequisite or a skipped test (`pytest_gate` inspects
+JUnit XML).
 
 Run the full suite with Pandoc 3.14 (XML reader and writer), native
 WeasyPrint libraries, `resvg` 0.51.0, and network access to the pinned
@@ -124,9 +133,11 @@ library or its providers.
 
 Set `BASE_REV` to the pull request base commit or the local comparison
 commit. The patch gate uses branch coverage of the production
-`pyxsd_catalog` package only. Every changed executable statement and every
-branch with a changed endpoint must be covered. Keep third-party resource
-bytes and notices intact; update pins when adding a new revision.
+`pyxsd_catalog` package only; changed lines in `examples/svg/*.py` are covered
+by the separate `tests/svg/test_example_coverage.py` gate. Every changed
+executable statement and every branch with a changed endpoint must be covered.
+Keep third-party resource bytes and notices intact; update pins when adding a
+new revision.
 
 ### Cross-distribution integration
 
@@ -134,24 +145,24 @@ For these focused checks, set `TEST_ENV` to an absolute path outside both
 checkouts. Use its Python for the following commands, with `PYXSD_WHEEL`,
 `PYXSD_CATALOG_WHEEL`, and `PYXSD_REQUIRE_PANDOC=1` set:
 
-```sh
-uv export --locked --all-extras --no-emit-project --no-hashes \
-  --output-file "$TEST_ENV.constraints"
-export UV_CONSTRAINT="$TEST_ENV.constraints"
-uv venv --python 3.13 "$TEST_ENV"
-uv pip install --python "$TEST_ENV/bin/python" "$PYXSD_WHEEL[mcp,bundles]" \
-  "$PYXSD_CATALOG_WHEEL[html5lib,reportlab,weasyprint]" pytest pypdf pypdfium2 mcp
-export PATH="$TEST_ENV/bin:$PATH"
+```console
+$ uv export --locked --all-extras --no-emit-project --no-hashes \
+      --output-file "$TEST_ENV.constraints"
+$ export UV_CONSTRAINT="$TEST_ENV.constraints"
+$ uv venv --python 3.13 "$TEST_ENV"
+$ uv pip install --python "$TEST_ENV/bin/python" "$PYXSD_WHEEL[mcp,bundles]" \
+      "$PYXSD_CATALOG_WHEEL[html5lib,reportlab,weasyprint]" pytest pypdf pypdfium2 mcp
+$ export PATH="$TEST_ENV/bin:$PATH"
 ```
 
 **Installed wheels, real Pandoc, and MCP.** From the catalog checkout:
 
-```sh
-python -m pytest -q -rs tests/integration tests/pandoc/test_integration.py
-python -m pytest -q -rs tests/pandoc/test_adapter.py::test_real_pandoc_round_trip
-# Documentation scanner and SVG example family (rebuild/reinstall the catalog
-# wheel into TEST_ENV before running after source changes):
-python -m pytest -q -rs tests/docs tests/svg/test_examples.py
+```console
+$ python -m pytest -q -rs tests/integration tests/pandoc/test_integration.py
+$ python -m pytest -q -rs tests/pandoc/test_adapter.py::test_real_pandoc_round_trip
+$ # Documentation scanner and SVG example family (rebuild/reinstall the catalog
+$ # wheel into TEST_ENV before running after source changes):
+$ python -m pytest -q -rs tests/docs tests/svg/test_examples.py
 ```
 
 These focused modules never skip when selected through the harness: provide
@@ -164,14 +175,19 @@ checkouts (the harness refuses a `TMPDIR` inside a checkout).
 installed wheels, plus `fastapi`, `httpx`, and `matplotlib`). The BPMN,
 CityGML, MusicXML, OpenDRIVE, and XRechnung examples select `pyxsd-catalog`
 records through their `sources.toml` pins. Point `TMPDIR` at an existing
-scratch directory before fetching and testing.
+scratch directory before fetching and testing. The CityGML and MusicXML
+catalog-owned OASIS mappings are publication-gated until their component
+publication commit is live; seed their verified bytes offline from a local
+`pyxsd-catalog` checkout with `PYXSD_CATALOG_COMPONENT_ROOT` (or pass
+`--component-root PATH` to those two `download_sources.py` commands).
 
-```sh
-for family in bpmn citygml musicxml opendrive xrechnung; do
-  python -m "examples.$family.download_sources" || exit
-done
-python -m pytest -q -rs tests/test_{bpmn,citygml,musicxml,opendrive,xrechnung}_examples.py \
-  tests/test_example_sources.py tests/test_xrechnung_server.py
+```console
+$ export PYXSD_CATALOG_COMPONENT_ROOT=/path/to/pyxsd-catalog
+$ for family in bpmn citygml musicxml opendrive xrechnung; do
+$   python -m "examples.$family.download_sources" || exit
+$ done
+$ python -m pytest -q -rs tests/test_{bpmn,citygml,musicxml,opendrive,xrechnung}_examples.py \
+      tests/test_example_sources.py tests/test_xrechnung_server.py
 ```
 
 ## What you can contribute
