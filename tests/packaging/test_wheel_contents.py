@@ -414,7 +414,7 @@ def test_project_metadata_notice_classifiers_and_ruff_config():
         "ipr-notice#Legal_Disclaimer",
         "ipr-notice#W3C_Trademarks",
         "by-sa/3.0",
-        "not bundled",
+        "not in the wheel or sdist",
     ):
         assert phrase in notice, phrase
     classifiers = {

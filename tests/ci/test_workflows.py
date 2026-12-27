@@ -184,8 +184,17 @@ def test_real_tools_job_installs_pinned_pandoc_and_resvg_and_native_libraries():
         "resvg-linux-x86_64.tar.gz",
         "resvg-macos-aarch64.zip",
         "resvg-macos-x86_64.zip",
+        "PYXSD_PANDOC_COMPONENT_ARCHIVE_URL",
+        "PYXSD_PANDOC_COMPONENT_ARCHIVE=$archive",
+        "Pandoc validation component archive is publication-gated or unavailable",
     ):
         assert token in run, token
+    manifest = tomllib.loads(
+        (ROOT / "src/pyxsd_catalog/pandoc/manifests/xml.toml").read_text(encoding="utf-8")
+    )
+    resource = manifest["resources"]["pandoc-xml-validation-rnc"]
+    assert resource["sha256"] in run
+    assert resource["url"] in run
     patch_steps = [
         step for step in job["steps"] if "test_installed_wheel.py patch" in command(step)
     ]

@@ -38,6 +38,7 @@ CROSS_FILES = (
     "tests/integration/test_clean_worker.py",
     "tests/integration/test_installed_wheel.py",
     "tests/integration/test_pandoc_routes.py",
+    "tests/integration/test_weasyprint_extra.py",
     "tests/pandoc/test_integration.py",
 )
 CROSS_NODES = ("tests/pandoc/test_adapter.py::test_real_pandoc_round_trip",)

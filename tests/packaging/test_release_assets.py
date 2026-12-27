@@ -1,0 +1,1242 @@
+"""Release assets, compatibility metadata, and verification contracts for v1 records."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib
+import importlib.metadata
+import importlib.util
+import io
+import json
+import re
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from pyxsd.catalog import (
+    Catalog,
+    CatalogId,
+    FileCatalogSource,
+    ResourceCache,
+    VerifiedResourceStore,
+    import_bundle,
+)
+from pyxsd.resource_policy import ResourceData
+from pyxsd_catalog import release
+from pyxsd_catalog.release import ReleaseMetadataError
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "build_release_assets.py"
+VERSION = "0.1.0"
+TAG = "v0.1.0"
+FORMULA = "catalog:demo/formula/demo@1"
+TRANSFORM = "catalog:demo/transform/demo@1"
+OTHER_TRANSFORM = "catalog:demo/transform/other@1"
+RESOURCE = "catalog:demo/resource/data@1"
+ROUTE = "formula-route-" + "a" * 64
+OTHER_ROUTE = "formula-route-" + "b" * 64
+BUNDLE_NAME = release.release_asset_name(FORMULA, VERSION, ROUTE)
+OTHER_BUNDLE_NAME = release.release_asset_name(FORMULA, VERSION, OTHER_ROUTE)
+WHEEL_NAME = release.wheel_asset_name(VERSION)
+
+
+def load_builder():
+    spec = importlib.util.spec_from_file_location("build_release_assets", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="session")
+def builder():
+    return load_builder()
+
+
+def _hash_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _file_info(member: str, data: bytes) -> dict[str, object]:
+    return {"member": member, "sha256": _hash_bytes(data), "size": len(data)}
+
+
+def _wheel_bytes(*, legal: dict[str, bytes], extra: dict[str, bytes] | None = None) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("pyxsd_catalog/__init__.py", b"# synthetic package\n")
+        if extra:
+            for name, data in extra.items():
+                archive.writestr(name, data)
+        for member, data in legal.items():
+            archive.writestr(
+                f"pyxsd_catalog-{VERSION}.dist-info/licenses/{member}",
+                data,
+            )
+    return buffer.getvalue()
+
+
+def _bundle_doc(route: str = ROUTE) -> dict[str, object]:
+    resource_bytes = b"synthetic resource bytes\n"
+    resource_digest = _hash_bytes(resource_bytes)
+    resource = {
+        "resource_id": RESOURCE,
+        "member": f"objects/{resource_digest}",
+        "digest": resource_digest,
+        "size": len(resource_bytes),
+        "archive_entry": None,
+        "entry_sha256": None,
+        "license": "Apache-2.0",
+        "source_url": "https://example.invalid/data",
+    }
+    transform = OTHER_TRANSFORM if route == OTHER_ROUTE else TRANSFORM
+    return {
+        "kind": "bundle",
+        "formula": FORMULA,
+        "route": route,
+        "transforms": [transform],
+        "name": release.release_asset_name(FORMULA, VERSION, route),
+        "sha256": _hash_bytes(b"synthetic bundle payload\n"),
+        "size": len(b"synthetic bundle payload\n"),
+        "namespace": "demo",
+        "manifest_revision": "1",
+        "records": sorted([FORMULA, transform, RESOURCE]),
+        "resources": [resource],
+        "licenses": [
+            {
+                "resource_id": RESOURCE,
+                "member": "licenses/upstream",
+                "license": "Apache-2.0",
+                "sha256": "b" * 64,
+                "size": 12,
+            }
+        ],
+        "notice": {"member": "NOTICE", "sha256": "c" * 64, "size": 40},
+        "bundle_json": {"member": "bundle.json", "sha256": "d" * 64, "size": 80},
+    }
+
+
+def _create_synthetic_release(directory: Path, *, bundles: dict | None = None) -> tuple[Path, dict]:
+    directory.mkdir(parents=True, exist_ok=True)
+    legal_files = {member: f"legal {member}\n".encode() for member in sorted(release.LEGAL_MEMBERS)}
+    wheel_bytes = _wheel_bytes(
+        legal=legal_files,
+        extra={"pyxsd_catalog/demo/assets/site.css": b"body { color: black }\n"},
+    )
+    selected = {ROUTE: _bundle_doc()} if bundles is None else bundles
+    bundle_bytes = b"synthetic bundle payload\n"
+    provisional = {
+        "schema_version": release.RELEASE_SCHEMA_VERSION,
+        "catalog": {"name": release.DISTRIBUTION, "version": VERSION, "tag": TAG},
+        "origin": release.DEFAULT_ORIGIN,
+        "compatibility": {
+            "core": release.SUPPORTED_CORE_RANGE,
+            "manifest_versions": list(release.MANIFEST_VERSIONS),
+            "provider_protocols": list(release.PROVIDER_PROTOCOLS),
+        },
+        "legal": [_file_info(member, legal_files[member]) for member in sorted(legal_files)],
+        "catalog_records": sorted([FORMULA, TRANSFORM, OTHER_TRANSFORM, RESOURCE]),
+        "catalog_resources": [RESOURCE],
+        "assets": {
+            "wheel": {
+                "kind": "wheel",
+                "name": WHEEL_NAME,
+                "sha256": "0" * 64,
+                "size": 0,
+            },
+            "bundles": selected,
+        },
+    }
+    assert release.core_release_index(provisional)["version"] == 1
+    document = copy.deepcopy(provisional)
+    document["assets"]["wheel"].update(
+        {"sha256": _hash_bytes(wheel_bytes), "size": len(wheel_bytes)}
+    )
+    assert release.validate_release_index(document) is None
+    core_bytes = release.canonical_json(release.core_release_index(document))
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    (directory / release.CORE_RELEASE_INDEX_NAME).write_bytes(core_bytes)
+    (directory / WHEEL_NAME).write_bytes(wheel_bytes)
+    for entry in document["assets"]["bundles"].values():
+        (directory / entry["name"]).write_bytes(bundle_bytes)
+    files = sorted(
+        path.name
+        for path in directory.iterdir()
+        if path.is_file() and path.name != release.CHECKSUMS_NAME
+    )
+    (directory / release.CHECKSUMS_NAME).write_text(
+        "".join(f"{_hash_bytes((directory / name).read_bytes())}  {name}\n" for name in files),
+        encoding="utf-8",
+    )
+    return directory, document
+
+
+@pytest.fixture
+def synthetic_release(tmp_path):
+    return _create_synthetic_release(tmp_path / "release")
+
+
+def _valid_synthetic(synthetic_release):
+    directory, document = synthetic_release
+    return directory, copy.deepcopy(document)
+
+
+def _set(path, value):
+    def mutate(document):
+        target = document
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+    return mutate
+
+
+def _delete(path):
+    def mutate(document):
+        target = document
+        for key in path[:-1]:
+            target = target[key]
+        del target[path[-1]]
+
+    return mutate
+
+
+def _at(path, transform):
+    def mutate(document):
+        target = document
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = transform(target[path[-1]])
+
+    return mutate
+
+
+def _add_route(document):
+    document["assets"]["bundles"][OTHER_ROUTE] = _bundle_doc(OTHER_ROUTE)
+    return document
+
+
+# ---------------------------------------------------------------------------
+# compatibility ranges and deterministic names
+
+
+def test_compatibility_range_and_name_contracts():
+    assert release.LEGAL_MEMBERS == ("LICENSE", "NOTICE")
+    assert release.SUPPORTED_CORE_RANGE == ">=1.6,<2"
+    assert release.MANIFEST_VERSIONS == (1,)
+    assert release.core_version_compatible("1.6.0")
+    assert release.core_version_compatible("1.9.9")
+    assert not release.core_version_compatible("1.5.0")
+    assert not release.core_version_compatible("2.0.0")
+    assert release.core_version_compatible("1.7.0", "<=1.7,>1.6,==1.7.0")
+    assert not release.core_version_compatible("1.6.5", ">1.6.5")
+    assert not release.core_version_compatible("1.6.5", "<1.6.5")
+    assert not release.core_version_compatible("1.6.5", "==1.6.4")
+
+
+@pytest.mark.parametrize(
+    ("version", "specifier", "message"),
+    [
+        ("1.6.0rc1", release.SUPPORTED_CORE_RANGE, "version"),
+        ("1.6.0.1", release.SUPPORTED_CORE_RANGE, "version"),
+        ("1.6", release.SUPPORTED_CORE_RANGE, "version"),
+        ("", release.SUPPORTED_CORE_RANGE, "version"),
+        ("1.6.0", ">=1.6.0,", "range"),
+        ("1.6.0", "~=1.6", "range"),
+        ("1.6.0", ">=1.6.0, <1.7", "range"),
+        ("1.6.0", "", "range"),
+        ("1.6.0", 3, "range"),
+    ],
+)
+def test_invalid_versions_and_ranges_fail_closed(version, specifier, message):
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.core_version_compatible(version, specifier)
+
+
+def test_asset_names_are_deterministic_and_validate_inputs():
+    assert release.wheel_asset_name(VERSION) == WHEEL_NAME
+    assert release.release_asset_name(FORMULA, VERSION) == ("pyxsd_catalog-demo-1-0.1.0.tar.zst")
+    assert release.release_asset_name(FORMULA, VERSION, ROUTE) == BUNDLE_NAME
+    assert release.release_asset_name("catalog:demo/formula/a.b@v2-rc", "1.2.3", ROUTE) == (
+        "pyxsd_catalog-a.b-v2-rc-aaaaaaaaaaaa-1.2.3.tar.zst"
+    )
+    for value in ("catalog:demo/resource/data@1", "catalog:demo/formula/demo", 7):
+        with pytest.raises(ReleaseMetadataError):
+            release.release_asset_name(value, VERSION)
+    for value in ("route-abc", "formula-route-short", 7):
+        with pytest.raises(ReleaseMetadataError, match="route"):
+            release.release_asset_name(FORMULA, VERSION, value)
+    with pytest.raises(ReleaseMetadataError, match="version"):
+        release.wheel_asset_name("v0.1.0")
+    with pytest.raises(ReleaseMetadataError, match="version"):
+        release.release_asset_name(FORMULA, "0.1")
+
+
+# ---------------------------------------------------------------------------
+# metadata validation
+
+
+def test_release_schema_is_version_two_and_core_projection_is_version_one(tmp_path):
+    _directory, document = _create_synthetic_release(tmp_path / "release-schema")
+    assert release.RELEASE_SCHEMA_VERSION == 2
+    assert document["schema_version"] == 2
+    assert release.core_release_index(document)["version"] == 1
+
+
+def test_core_projection_sorts_formulas_and_picks_first_route(tmp_path):
+    document = {
+        "schema_version": release.RELEASE_SCHEMA_VERSION,
+        "catalog": {"name": release.DISTRIBUTION, "version": VERSION, "tag": TAG},
+        "origin": release.DEFAULT_ORIGIN,
+        "compatibility": {
+            "core": release.SUPPORTED_CORE_RANGE,
+            "manifest_versions": list(release.MANIFEST_VERSIONS),
+            "provider_protocols": list(release.PROVIDER_PROTOCOLS),
+        },
+        "legal": [
+            _file_info(member, f"legal {member}\n".encode())
+            for member in sorted(release.LEGAL_MEMBERS)
+        ],
+        "catalog_records": sorted([FORMULA, TRANSFORM, OTHER_TRANSFORM, RESOURCE]),
+        "catalog_resources": [RESOURCE],
+        "assets": {
+            "wheel": {
+                "kind": "wheel",
+                "name": WHEEL_NAME,
+                "sha256": "0" * 64,
+                "size": 0,
+            },
+            "bundles": {ROUTE: _bundle_doc(ROUTE), OTHER_ROUTE: _bundle_doc(OTHER_ROUTE)},
+        },
+    }
+    core = release.core_release_index(document)
+    assert list(core["assets"]) == [FORMULA]
+    assert core["assets"][FORMULA]["name"] == release.release_asset_name(FORMULA, VERSION, ROUTE)
+
+
+SYNTH_INVALID = [
+    ("root-not-object", lambda d: d.clear() or None, "release index"),
+    ("missing-key", _delete(["origin"]), "keys"),
+    ("extra-key", _set(["surprise"], 1), "keys"),
+    ("schema-bool", _set(["schema_version"], True), "schema version"),
+    ("schema-three", _set(["schema_version"], 3), "schema version"),
+    ("catalog-type", _set(["catalog"], []), "catalog"),
+    ("catalog-key", _set(["catalog", "extra"], 1), "keys"),
+    ("catalog-name", _set(["catalog", "name"], "other"), "catalog name"),
+    ("tag-mismatch", lambda d: d["catalog"].update({"tag": "v0.2.0"}), "tag"),
+    ("tag-unsafe", lambda d: d["catalog"].update({"tag": "latest"}), "tag"),
+    ("origin-http", _set(["origin"], "http://example.invalid/releases"), "origin"),
+    ("origin-query", _set(["origin"], "https://example.invalid/r?x=1"), "origin"),
+    ("origin-userinfo", _set(["origin"], "https://u@example.invalid/r"), "origin"),
+    ("origin-float-port", _set(["origin"], "https://example.invalid:99999/r"), "origin"),
+    ("origin-blank", _set(["origin"], "  "), "origin"),
+    ("compat-type", _set(["compatibility"], []), "compatibility"),
+    ("compat-key", _set(["compatibility", "extra"], 1), "keys"),
+    ("compat-core", _set(["compatibility", "core"], ">=1.5,<2"), "compatibility.core"),
+    (
+        "compat-manifest-bool",
+        _set(["compatibility", "manifest_versions"], [True]),
+        "manifest_versions",
+    ),
+    (
+        "compat-manifest-wrong",
+        _set(["compatibility", "manifest_versions"], [1, 2]),
+        "manifest_versions",
+    ),
+    (
+        "compat-provider-wrong",
+        _set(["compatibility", "provider_protocols"], ["2"]),
+        "provider_protocols",
+    ),
+    ("legal-type", _set(["legal"], {}), "legal"),
+    ("legal-member", _set(["legal", 0, "member"], "other"), "legal member"),
+    ("legal-order", lambda d: d["legal"].reverse(), "legal"),
+    ("legal-digest", _set(["legal", 0, "sha256"], "ABC"), "sha256"),
+    ("legal-size", _set(["legal", 0, "size"], True), "size"),
+    ("records-type", _set(["catalog_records"], "x"), "catalog record"),
+    ("records-non-id", _set(["catalog_records", 0], "bogus"), "catalog record"),
+    ("records-order", lambda d: d["catalog_records"].reverse(), "catalog_records"),
+    (
+        "records-duplicate",
+        lambda d: d["catalog_records"].append(d["catalog_records"][-1]),
+        "catalog_records",
+    ),
+    ("resources-kind", _set(["catalog_resources", 0], FORMULA), "catalog_resources"),
+    (
+        "resources-outside",
+        _set(["catalog_resources"], ["catalog:demo/resource/missing@1"]),
+        "catalog_resources",
+    ),
+    ("assets-type", _set(["assets"], []), "assets"),
+    ("assets-key", _set(["assets", "extra"], 1), "keys"),
+    ("wheel-type", _set(["assets", "wheel"], []), "wheel"),
+    ("wheel-kind", _set(["assets", "wheel", "kind"], "bundle"), "wheel"),
+    ("wheel-name", _set(["assets", "wheel", "name"], "wrong.whl"), "wheel"),
+    ("bundles-type", _set(["assets", "bundles"], []), "bundles"),
+    (
+        "bundles-route-key",
+        lambda d: d["assets"].update({"bundles": {"not-a-route": d["assets"]["bundles"][ROUTE]}}),
+        "route ID",
+    ),
+    (
+        "bundles-unsorted",
+        lambda d: (
+            d["assets"]["bundles"].update({OTHER_ROUTE: _bundle_doc(OTHER_ROUTE)})
+            or d["assets"].update(
+                {
+                    "bundles": {
+                        OTHER_ROUTE: d["assets"]["bundles"][OTHER_ROUTE],
+                        ROUTE: d["assets"]["bundles"][ROUTE],
+                    }
+                }
+            )
+        ),
+        "sorted",
+    ),
+    ("bundle-type", _set(["assets", "bundles", ROUTE], []), "bundle"),
+    ("bundle-missing", _delete(["assets", "bundles", ROUTE, "kind"]), "keys"),
+    ("bundle-kind", _set(["assets", "bundles", ROUTE, "kind"], "wheel"), "bundle"),
+    (
+        "bundle-route-mismatch",
+        _set(["assets", "bundles", ROUTE, "route"], OTHER_ROUTE),
+        "route field",
+    ),
+    (
+        "bundle-formula",
+        _set(["assets", "bundles", ROUTE, "formula"], "catalog:demo/formula/other@1"),
+        "formula",
+    ),
+    (
+        "bundle-formula-outside",
+        lambda d: d["assets"].update(
+            {
+                "bundles": {
+                    ROUTE: {
+                        **_bundle_doc(),
+                        "formula": "catalog:demo/formula/missing@1",
+                        "name": release.release_asset_name(
+                            "catalog:demo/formula/missing@1", VERSION, ROUTE
+                        ),
+                    }
+                }
+            }
+        ),
+        "catalog_records",
+    ),
+    (
+        "bundle-transforms-type",
+        _set(["assets", "bundles", ROUTE, "transforms"], {}),
+        "bundle transform",
+    ),
+    ("bundle-transforms-empty", _set(["assets", "bundles", ROUTE, "transforms"], []), "empty"),
+    (
+        "bundle-transforms-kind",
+        _set(["assets", "bundles", ROUTE, "transforms"], [RESOURCE]),
+        "transform",
+    ),
+    (
+        "bundle-transforms-duplicate",
+        _set(["assets", "bundles", ROUTE, "transforms"], [TRANSFORM, TRANSFORM]),
+        "unique",
+    ),
+    (
+        "bundle-transforms-outside",
+        _set(["assets", "bundles", ROUTE, "transforms"], ["catalog:demo/transform/missing@1"]),
+        "catalog_records",
+    ),
+    ("bundle-name", _set(["assets", "bundles", ROUTE, "name"], "wrong.tar.zst"), "bundle"),
+    ("bundle-namespace", _set(["assets", "bundles", ROUTE, "namespace"], "other"), "namespace"),
+    (
+        "bundle-revision",
+        _set(["assets", "bundles", ROUTE, "manifest_revision"], ""),
+        "manifest_revision",
+    ),
+    (
+        "bundle-records-order",
+        lambda d: d["assets"]["bundles"][ROUTE]["records"].append(FORMULA),
+        "records",
+    ),
+    (
+        "bundle-records-outside",
+        _set(["assets", "bundles", ROUTE, "records"], ["catalog:demo/resource/missing@1"]),
+        "records",
+    ),
+    (
+        "bundle-records-omit-formula",
+        _set(["assets", "bundles", ROUTE, "records"], sorted([TRANSFORM, RESOURCE])),
+        "omit its formula",
+    ),
+    (
+        "bundle-records-omit-transform",
+        _set(["assets", "bundles", ROUTE, "records"], sorted([FORMULA, RESOURCE])),
+        "omit its transform",
+    ),
+    ("bundle-resources-type", _set(["assets", "bundles", ROUTE, "resources"], {}), "resources"),
+    ("bundle-resource-type", _set(["assets", "bundles", ROUTE, "resources", 0], []), "resource"),
+    (
+        "bundle-resource-key",
+        _delete(["assets", "bundles", ROUTE, "resources", 0, "digest"]),
+        "keys",
+    ),
+    (
+        "bundle-resource-kind",
+        _set(["assets", "bundles", ROUTE, "resources", 0, "resource_id"], FORMULA),
+        "resource",
+    ),
+    (
+        "bundle-resource-outside",
+        _set(
+            ["assets", "bundles", ROUTE, "resources", 0, "resource_id"],
+            "catalog:demo/resource/missing@1",
+        ),
+        "resource",
+    ),
+    (
+        "bundle-resource-member",
+        _set(["assets", "bundles", ROUTE, "resources", 0, "member"], "objects/other"),
+        "member",
+    ),
+    (
+        "bundle-resource-digest",
+        _set(["assets", "bundles", ROUTE, "resources", 0, "digest"], "z" * 64),
+        "digest",
+    ),
+    (
+        "bundle-resource-size",
+        _set(["assets", "bundles", ROUTE, "resources", 0, "size"], -1),
+        "size",
+    ),
+    (
+        "bundle-resource-archive",
+        _set(["assets", "bundles", ROUTE, "resources", 0, "archive_entry"], 3),
+        "archive_entry",
+    ),
+    (
+        "bundle-resource-entry",
+        _set(["assets", "bundles", ROUTE, "resources", 0, "entry_sha256"], "short"),
+        "entry_sha256",
+    ),
+    (
+        "bundle-resource-entry-no-archive",
+        lambda d: d["assets"]["bundles"][ROUTE]["resources"][0].update(
+            {"archive_entry": None, "entry_sha256": "a" * 64}
+        ),
+        "entry_sha256",
+    ),
+    (
+        "bundle-resource-license",
+        _set(["assets", "bundles", ROUTE, "resources", 0, "license"], ""),
+        "license",
+    ),
+    (
+        "bundle-resource-url",
+        _set(
+            ["assets", "bundles", ROUTE, "resources", 0, "source_url"], "http://example.invalid/x"
+        ),
+        "source_url",
+    ),
+    ("bundle-licenses-type", _set(["assets", "bundles", ROUTE, "licenses"], {}), "licenses"),
+    ("bundle-license-type", _set(["assets", "bundles", ROUTE, "licenses", 0], []), "license"),
+    (
+        "bundle-license-key",
+        _delete(["assets", "bundles", ROUTE, "licenses", 0, "member"]),
+        "keys",
+    ),
+    (
+        "bundle-license-resource",
+        _set(
+            ["assets", "bundles", ROUTE, "licenses", 0, "resource_id"],
+            "catalog:demo/resource/missing@1",
+        ),
+        "license",
+    ),
+    (
+        "bundle-license-member",
+        _set(["assets", "bundles", ROUTE, "licenses", 0, "member"], "other"),
+        "license member",
+    ),
+    (
+        "bundle-license-digest",
+        _set(["assets", "bundles", ROUTE, "licenses", 0, "sha256"], "="),
+        "sha256",
+    ),
+    (
+        "bundle-license-blank",
+        _set(["assets", "bundles", ROUTE, "licenses", 0, "license"], ""),
+        "license expression",
+    ),
+    (
+        "bundle-licenses-duplicate",
+        lambda d: d["assets"]["bundles"][ROUTE]["licenses"].append(
+            copy.deepcopy(d["assets"]["bundles"][ROUTE]["licenses"][0])
+        ),
+        "licenses",
+    ),
+    (
+        "bundle-notice-type",
+        _set(["assets", "bundles", ROUTE, "notice"], []),
+        "NOTICE",
+    ),
+    (
+        "bundle-notice-key",
+        _delete(["assets", "bundles", ROUTE, "notice", "size"]),
+        "keys",
+    ),
+    (
+        "bundle-notice-member",
+        _set(["assets", "bundles", ROUTE, "notice", "member"], "OTHER"),
+        "NOTICE",
+    ),
+    (
+        "bundle-json-member",
+        _set(["assets", "bundles", ROUTE, "bundle_json", "member"], "OTHER"),
+        "bundle.json",
+    ),
+    (
+        "bundle-resources-duplicate",
+        lambda d: d["assets"]["bundles"][ROUTE]["resources"].append(
+            copy.deepcopy(d["assets"]["bundles"][ROUTE]["resources"][0])
+        ),
+        "resources",
+    ),
+    (
+        "bundle-duplicate-name",
+        lambda d: d["assets"].update(
+            {
+                "bundles": dict(
+                    sorted(
+                        {
+                            ROUTE: _bundle_doc(ROUTE),
+                            "formula-route-" + "a" * 63 + "0": _bundle_doc(
+                                "formula-route-" + "a" * 63 + "0"
+                            ),
+                        }.items()
+                    )
+                )
+            }
+        ),
+        "repeat release asset name",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "mutator", "message"), SYNTH_INVALID, ids=[c[0] for c in SYNTH_INVALID]
+)
+def test_release_index_rejects_malformed_metadata(synthetic_release, name, mutator, message):
+    _directory, document = _valid_synthetic(synthetic_release)
+    mutator(document)
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.validate_release_index(document)
+
+
+def test_validate_accepts_archive_and_package_bundle_resources(tmp_path):
+    archive_resource = "catalog:demo/resource/archive@1"
+    package_resource = "catalog:demo/resource/package@1"
+    bundle = _bundle_doc()
+    bundle["resources"] = [
+        {
+            "resource_id": archive_resource,
+            "member": "objects/" + "1" * 64,
+            "digest": "1" * 64,
+            "size": 10,
+            "archive_entry": "schema.xsd",
+            "entry_sha256": "2" * 64,
+            "license": None,
+            "source_url": "https://example.invalid/archive.zip",
+        },
+        {
+            "resource_id": package_resource,
+            "member": "objects/" + "3" * 64,
+            "digest": "3" * 64,
+            "size": 8,
+            "archive_entry": None,
+            "entry_sha256": None,
+            "license": "Apache-2.0",
+            "source_url": None,
+        },
+    ]
+    bundle["licenses"] = []
+    document = {
+        "schema_version": release.RELEASE_SCHEMA_VERSION,
+        "catalog": {"name": release.DISTRIBUTION, "version": VERSION, "tag": TAG},
+        "origin": release.DEFAULT_ORIGIN,
+        "compatibility": {
+            "core": release.SUPPORTED_CORE_RANGE,
+            "manifest_versions": list(release.MANIFEST_VERSIONS),
+            "provider_protocols": list(release.PROVIDER_PROTOCOLS),
+        },
+        "legal": [
+            _file_info(member, f"legal {member}\n".encode())
+            for member in sorted(release.LEGAL_MEMBERS)
+        ],
+        "catalog_records": sorted(
+            [FORMULA, TRANSFORM, RESOURCE, archive_resource, package_resource]
+        ),
+        "catalog_resources": sorted([RESOURCE, archive_resource, package_resource]),
+        "assets": {
+            "wheel": {
+                "kind": "wheel",
+                "name": WHEEL_NAME,
+                "sha256": "0" * 64,
+                "size": 0,
+            },
+            "bundles": {ROUTE: bundle},
+        },
+    }
+    assert release.validate_release_index(document) is None
+
+
+def test_load_release_document_is_strict_json(synthetic_release):
+    _directory, document = synthetic_release
+    raw = release.canonical_json(document)
+    assert release.load_release_document(raw) == document
+    assert release.load_release_document(raw.decode("utf-8")) == document
+    for bad, message in (
+        (b"\xff{}", "UTF-8"),
+        (b"{", "JSON"),
+        (b'{"a": NaN}', "constant"),
+        (b'{"a": 1, "a": 2}', "repeats"),
+        (b"[]", "object"),
+        (7, "text or bytes"),
+    ):
+        with pytest.raises(ReleaseMetadataError, match=message):
+            release.load_release_document(bad)
+    with pytest.raises(ReleaseMetadataError, match="JSON"):
+        release.canonical_json({"bad": {1, 2}})
+
+
+# ---------------------------------------------------------------------------
+# verification corruption and fail-closed checks
+
+
+def _rewrite_sums(directory: Path, names: list[str] | None = None) -> None:
+    chosen = names or sorted(
+        path.name
+        for path in directory.iterdir()
+        if path.is_file() and path.name != release.CHECKSUMS_NAME
+    )
+    (directory / release.CHECKSUMS_NAME).write_text(
+        "".join(f"{_hash_bytes((directory / name).read_bytes())}  {name}\n" for name in chosen),
+        encoding="utf-8",
+    )
+
+
+def test_verify_accepts_synthetic_release(synthetic_release):
+    directory, document = synthetic_release
+    result = release.verify_release_assets(directory, core_version="1.6.0")
+    assert result == {
+        "version": VERSION,
+        "tag": TAG,
+        "core_range": release.SUPPORTED_CORE_RANGE,
+        "assets": 2,
+        "bundles": [ROUTE],
+    }
+    assert release.verify_release_assets(directory, core_version="1.9.8")["tag"] == TAG
+    for incompatible in ("1.5.0", "2.0.0"):
+        with pytest.raises(ReleaseMetadataError, match=incompatible):
+            release.verify_release_assets(directory, core_version=incompatible)
+    core_index = json.loads((directory / release.CORE_RELEASE_INDEX_NAME).read_bytes())
+    assert core_index["version"] == 1
+    assert set(core_index["assets"]) == {FORMULA}
+    assert core_index["assets"][FORMULA] == {
+        "name": document["assets"]["bundles"][ROUTE]["name"],
+        "sha256": document["assets"]["bundles"][ROUTE]["sha256"],
+        "size": document["assets"]["bundles"][ROUTE]["size"],
+    }
+
+
+def test_verify_rejects_corrupted_asset_directory(synthetic_release):
+    directory, _document = synthetic_release
+    payload = directory / BUNDLE_NAME
+    payload.write_bytes(b"tampered")
+    with pytest.raises(ReleaseMetadataError, match="SHA-256"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_missing_and_extra_files(synthetic_release):
+    directory, _document = synthetic_release
+    (directory / BUNDLE_NAME).unlink()
+    with pytest.raises(ReleaseMetadataError, match="missing"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_unlisted_extra_file(synthetic_release):
+    directory, _document = synthetic_release
+    (directory / "extra.txt").write_text("extra", encoding="utf-8")
+    with pytest.raises(ReleaseMetadataError, match="SHA256SUMS"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_malformed_checksum_manifest(synthetic_release):
+    directory, _document = synthetic_release
+    (directory / release.CHECKSUMS_NAME).write_text("bad\n", encoding="utf-8")
+    with pytest.raises(ReleaseMetadataError, match="SHA256SUMS"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_wheel_with_embedded_release_non_python_or_legal(
+    synthetic_release, tmp_path
+):
+    def rewrite_wheel(directory, document, change):
+        wheel_path = directory / WHEEL_NAME
+        with zipfile.ZipFile(wheel_path) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        change(members)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, data in sorted(members.items()):
+                archive.writestr(name, data)
+        raw = buffer.getvalue()
+        wheel_path.write_bytes(raw)
+        document["assets"]["wheel"]["sha256"] = _hash_bytes(raw)
+        document["assets"]["wheel"]["size"] = len(raw)
+        (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+        _rewrite_sums(directory)
+        return directory
+
+    directory, document = synthetic_release
+    rewrite_wheel(
+        directory,
+        document,
+        lambda members: members.update({"pyxsd_catalog/release.json": b"{}\n"}),
+    )
+    with pytest.raises(ReleaseMetadataError, match="embed"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+    directory2, document2 = _create_synthetic_release(tmp_path / "release-package")
+    rewrite_wheel(
+        directory2,
+        document2,
+        lambda members: members.update({"pyxsd_catalog/payload.bin": b"not python or toml"}),
+    )
+    with pytest.raises(ReleaseMetadataError, match="Python, TOML, or a package asset"):
+        release.verify_release_assets(directory2, core_version="1.6.0")
+
+    directory3, document3 = _create_synthetic_release(tmp_path / "release-legal")
+    rewrite_wheel(
+        directory3,
+        document3,
+        lambda members: members.pop(f"pyxsd_catalog-{VERSION}.dist-info/licenses/NOTICE"),
+    )
+    with pytest.raises(ReleaseMetadataError, match="legal"):
+        release.verify_release_assets(directory3, core_version="1.6.0")
+
+
+def test_verify_rejects_bad_index_and_checksums_sorting(synthetic_release):
+    directory, document = synthetic_release
+    document["catalog"]["tag"] = "v9.9.9"
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    with pytest.raises(ReleaseMetadataError, match="tag"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+    directory2, _document2 = _create_synthetic_release(directory.parent / "release2")
+    names = sorted(
+        path.name
+        for path in directory2.iterdir()
+        if path.is_file() and path.name != release.CHECKSUMS_NAME
+    )
+    (directory2 / release.CHECKSUMS_NAME).write_text(
+        "".join(
+            f"{_hash_bytes((directory2 / name).read_bytes())}  {name}\n" for name in reversed(names)
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ReleaseMetadataError, match="sorted"):
+        release.verify_release_assets(directory2, core_version="1.6.0")
+
+
+def test_verify_rejects_missing_directory_index_and_non_files(synthetic_release, tmp_path):
+    with pytest.raises(ReleaseMetadataError, match="does not exist"):
+        release.verify_release_assets(tmp_path / "missing-release", core_version="1.6.0")
+    empty = tmp_path / "empty-directory"
+    empty.mkdir()
+    with pytest.raises(ReleaseMetadataError, match=rf"missing {release.RELEASE_INDEX_NAME}"):
+        release.verify_release_assets(empty, core_version="1.6.0")
+    directory, _document = synthetic_release
+    (directory / "nested").mkdir()
+    with pytest.raises(ReleaseMetadataError, match="regular files"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_rejects_unreadable_duplicate_and_incomplete_checksums(synthetic_release, tmp_path):
+    directory, _document = synthetic_release
+    (directory / release.CHECKSUMS_NAME).write_bytes(b"\xff\xfe")
+    with pytest.raises(ReleaseMetadataError, match="cannot be read"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+    directory2, _document2 = _create_synthetic_release(tmp_path / "release-dup")
+    sums = (directory2 / release.CHECKSUMS_NAME).read_text(encoding="utf-8")
+    first = sums.splitlines()[0]
+    (directory2 / release.CHECKSUMS_NAME).write_text(sums + first + "\n", encoding="utf-8")
+    with pytest.raises(ReleaseMetadataError, match="repeats"):
+        release.verify_release_assets(directory2, core_version="1.6.0")
+
+    directory3, _document3 = _create_synthetic_release(tmp_path / "release-short")
+    lines = (directory3 / release.CHECKSUMS_NAME).read_text(encoding="utf-8").splitlines()
+    (directory3 / release.CHECKSUMS_NAME).write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
+    with pytest.raises(ReleaseMetadataError, match="cover exactly"):
+        release.verify_release_assets(directory3, core_version="1.6.0")
+
+
+def test_verify_rejects_size_core_index_and_legal_mismatches(synthetic_release, tmp_path):
+    directory, document = synthetic_release
+    document["assets"]["wheel"]["size"] += 1
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    _rewrite_sums(directory)
+    with pytest.raises(ReleaseMetadataError, match="size mismatch"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+    directory2, _document2 = _create_synthetic_release(tmp_path / "release-core")
+    (directory2 / release.CORE_RELEASE_INDEX_NAME).write_bytes(b"{}\n")
+    _rewrite_sums(directory2)
+    with pytest.raises(ReleaseMetadataError, match="strict version-1 projection"):
+        release.verify_release_assets(directory2, core_version="1.6.0")
+
+    directory3, document3 = _create_synthetic_release(tmp_path / "release-legal-bytes")
+    wheel_path = directory3 / WHEEL_NAME
+    with zipfile.ZipFile(wheel_path) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    notice = f"pyxsd_catalog-{VERSION}.dist-info/licenses/NOTICE"
+    members[notice] = b"tampered notice\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in sorted(members.items()):
+            archive.writestr(name, data)
+    raw = buffer.getvalue()
+    wheel_path.write_bytes(raw)
+    document3["assets"]["wheel"]["sha256"] = _hash_bytes(raw)
+    document3["assets"]["wheel"]["size"] = len(raw)
+    (directory3 / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document3))
+    _rewrite_sums(directory3)
+    with pytest.raises(ReleaseMetadataError, match="legal file NOTICE"):
+        release.verify_release_assets(directory3, core_version="1.6.0")
+
+
+# ---------------------------------------------------------------------------
+# release asset builder
+
+
+def _synthetic_builder_catalog(tmp_path):
+    content = b"verified synthetic resource bytes\n"
+    resource_digest = _hash_bytes(content)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    manifest = tmp_path / "manifest.toml"
+    manifest.write_text(
+        f'''
+catalog_version = 1
+manifest_id = "release/demo"
+namespace = "demo"
+manifest_revision = "1"
+
+[resources.data]
+revision = "1"
+url = "https://example.invalid/data.txt"
+sha256 = "{resource_digest}"
+byte_size = {len(content)}
+media_type = "text/plain"
+license = "Apache-2.0"
+
+[formats.source]
+revision = "1"
+representation = "xdm-document"
+media_type = "application/xml"
+
+[formats.target]
+revision = "1"
+representation = "xdm-document"
+media_type = "application/xml"
+
+[providers.demo]
+revision = "1"
+kind = "python"
+distribution = "demo"
+entry_point = "demo"
+capabilities = ["convert"]
+
+[transforms.demo]
+revision = "1"
+input = "format/source@1"
+output = "format/target@1"
+provider = "provider/demo@1"
+capability = "convert"
+resources = {{ data = "resource/data@1" }}
+
+[formulas.demo]
+revision = "1"
+input = "format/source@1"
+output = "format/target@1"
+''',
+        encoding="utf-8",
+    )
+    catalog = Catalog.load([FileCatalogSource(manifest)])
+    cache_root = tmp_path / "cache"
+    store = VerifiedResourceStore(ResourceCache(cache_root), load_builder().STORE_LIMITS)
+    record = catalog.get("catalog:demo/resource/data@1")
+    store.put(record, ResourceData(record.url, content), provenance=record.provenance)
+    return catalog, cache_root, content
+
+
+def _fake_release_wheel(root, version, out_dir):
+    wheel = out_dir / release.wheel_asset_name(version)
+    source = root / "src" / "pyxsd_catalog"
+    with zipfile.ZipFile(wheel, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(source.rglob("*")):
+            if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
+                archive.write(path, path.relative_to(root / "src").as_posix())
+        for member in release.LEGAL_MEMBERS:
+            archive.write(root / member, f"pyxsd_catalog-{version}.dist-info/licenses/{member}")
+    return wheel
+
+
+def test_build_and_verify_synthetic_catalog_offline(builder, tmp_path, monkeypatch, capsys):
+    catalog, cache_root, _content = _synthetic_builder_catalog(tmp_path / "synthetic")
+    monkeypatch.setattr(builder.Catalog, "discover", lambda: catalog)
+    monkeypatch.setattr(builder, "_verify_installed_snapshot", lambda root, version: None)
+    monkeypatch.setattr(builder, "_build_wheel", _fake_release_wheel)
+    monkeypatch.setattr(
+        builder,
+        "_snapshot",
+        lambda discovered: (
+            sorted(str(record_id) for record_id in discovered.records),
+            ["catalog:demo/resource/data@1"],
+        ),
+    )
+    out = tmp_path / "release-out"
+    document = builder.build_release_assets(out, cache_root=cache_root)
+    assert document["schema_version"] == 2
+    assert set(document["assets"]["bundles"]) == {
+        bundle["route"] for bundle in document["assets"]["bundles"].values()
+    }
+    (entry,) = document["assets"]["bundles"].values()
+    assert entry["formula"] == "catalog:demo/formula/demo@1"
+    assert entry["transforms"] == ["catalog:demo/transform/demo@1"]
+    assert entry["resources"][0]["resource_id"] == "catalog:demo/resource/data@1"
+    assert {path.name for path in out.iterdir()} == {
+        WHEEL_NAME,
+        release.RELEASE_INDEX_NAME,
+        release.CORE_RELEASE_INDEX_NAME,
+        release.CHECKSUMS_NAME,
+        entry["name"],
+    }
+    core = json.loads((out / release.CORE_RELEASE_INDEX_NAME).read_bytes())
+    assert core == release.core_release_index(document)
+    fresh = VerifiedResourceStore(ResourceCache(tmp_path / "import-cache"), builder.STORE_LIMITS)
+    report = import_bundle(out / entry["name"], catalog=catalog, store=fresh)
+    assert report.formula == "catalog:demo/formula/demo@1"
+    assert report.imported == ("catalog:demo/resource/data@1",)
+    assert builder.main(["verify", "--directory", str(out), "--core-version", "1.6.0"]) == 0
+    captured = json.loads(capsys.readouterr().out)
+    assert captured["tag"] == TAG and captured["assets"] == 2
+    before = {path.name: path.read_bytes() for path in out.iterdir()}
+    repeat = tmp_path / "release-repeat"
+    assert builder.build_release_assets(repeat, cache_root=cache_root) == document
+    assert {path.name: path.read_bytes() for path in repeat.iterdir()} == before
+    assert (
+        builder.main(
+            ["build", "--out-dir", str(tmp_path / "cli-out"), "--cache-root", str(cache_root)]
+        )
+        == 0
+    )
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["version"] == VERSION
+    assert summary["bundles"] == [entry["route"]]
+
+
+def test_cli_network_opt_in_requests_selected_resources(builder, monkeypatch, tmp_path, capsys):
+    catalog, cache_root, _content = _synthetic_builder_catalog(tmp_path / "synthetic-net")
+    calls = []
+    monkeypatch.setattr(builder.Catalog, "discover", lambda: catalog)
+    monkeypatch.setattr(builder, "_verify_installed_snapshot", lambda root, version: None)
+    monkeypatch.setattr(builder, "_build_wheel", _fake_release_wheel)
+    monkeypatch.setattr(
+        builder,
+        "_snapshot",
+        lambda discovered: (
+            sorted(str(record_id) for record_id in discovered.records),
+            ["catalog:demo/resource/data@1"],
+        ),
+    )
+
+    def fake_fetch(discovered, store, ids):
+        calls.append(sorted(set(ids)))
+
+    monkeypatch.setattr(builder, "_fetch_resources", fake_fetch)
+    assert (
+        builder.main(
+            [
+                "build",
+                "--out-dir",
+                str(tmp_path / "net-out"),
+                "--cache-root",
+                str(cache_root),
+                "--allow-network",
+            ]
+        )
+        == 0
+    )
+    assert calls == [["catalog:demo/resource/data@1"]]
+    capsys.readouterr()
+
+
+def test_cli_preserves_nonempty_output(builder, tmp_path, capsys):
+    out = tmp_path / "release"
+    out.mkdir()
+    (out / "keep").write_bytes(b"previous release")
+    with pytest.raises(SystemExit) as error:
+        builder.main(["build", "--out-dir", str(out), "--cache-root", str(tmp_path / "cache")])
+    assert error.value.code == 1
+    assert "must be absent or empty" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        (
+            "missing",
+            "install the built pyxsd-catalog wheel in this environment before building assets",
+        ),
+        (
+            "editable",
+            "release assets require an installed catalog wheel, not an editable checkout",
+        ),
+        ("version", "installed catalog version '9.9.9' does not match source '0.1.0'"),
+        (
+            "inventory",
+            "installed catalog snapshot does not match source "
+            "(missing=['pyxsd_catalog/__init__.py'], extra=['pyxsd_catalog/obsolete.py'])",
+        ),
+        ("bytes", "installed catalog file pyxsd_catalog/__init__.py does not match source"),
+    ],
+)
+def test_installed_snapshot_guards(builder, tmp_path, monkeypatch, problem, message):
+    source = ROOT / "src"
+    package_init = "pyxsd_catalog/__init__.py"
+    files = [
+        path.relative_to(source).as_posix()
+        for path in (source / "pyxsd_catalog").rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    ]
+    different_file = tmp_path / "different.py"
+    different_file.write_bytes(b"# not the installed source\n")
+    if problem == "inventory":
+        files.remove(package_init)
+        files.append("pyxsd_catalog/obsolete.py")
+    distribution = SimpleNamespace(
+        version="9.9.9" if problem == "version" else VERSION,
+        files=files,
+        read_text=Mock(
+            return_value='{"dir_info":{"editable":true}}' if problem == "editable" else None,
+        ),
+        locate_file=lambda name: (
+            different_file if problem == "bytes" and name == package_init else source / name
+        ),
+    )
+    get_distribution = Mock(
+        return_value=distribution,
+        side_effect=importlib.metadata.PackageNotFoundError if problem == "missing" else None,
+    )
+    monkeypatch.setattr(builder.importlib.metadata, "distribution", get_distribution)
+    with pytest.raises(RuntimeError, match=re.escape(message)):
+        builder._verify_installed_snapshot(ROOT, VERSION)
+
+
+def test_project_version_and_snapshot_validation(builder, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "other"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    with pytest.raises(RuntimeError, match="project name"):
+        builder._project_version(project)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "pyxsd-catalog"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    assert builder._project_version(project) == VERSION
+
+    good = SimpleNamespace(
+        provenance=SimpleNamespace(distribution="pyxsd-catalog", entry_point="pyxsd-catalog"),
+        id=CatalogId.parse("catalog:demo/resource/a@1"),
+    )
+    formula = SimpleNamespace(
+        provenance=SimpleNamespace(distribution="pyxsd-catalog", entry_point="pyxsd-catalog"),
+        id=CatalogId.parse("catalog:demo/formula/f@1"),
+    )
+    records = {str(good.id): good, str(formula.id): formula}
+    assert builder._snapshot(SimpleNamespace(records=records)) == (
+        ["catalog:demo/formula/f@1", "catalog:demo/resource/a@1"],
+        ["catalog:demo/resource/a@1"],
+    )
+    for provenance in (
+        None,
+        SimpleNamespace(distribution="private", entry_point="pyxsd-catalog"),
+        SimpleNamespace(distribution="pyxsd-catalog", entry_point="other"),
+    ):
+        bad = SimpleNamespace(provenance=provenance, id=good.id)
+        with pytest.raises(RuntimeError, match="installed pyxsd-catalog entry point"):
+            builder._snapshot(SimpleNamespace(records={str(good.id): bad}))
+
+
+def test_wheel_snapshot_rejects_mismatches_and_forbidden_metadata(builder, tmp_path):
+    root = tmp_path / "root"
+    (root / "src" / "pyxsd_catalog").mkdir(parents=True)
+    (root / "src" / "pyxsd_catalog" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "LICENSE").write_text("license\n", encoding="utf-8")
+    (root / "NOTICE").write_text("notice\n", encoding="utf-8")
+
+    def wheel_with(members):
+        path = tmp_path / "wheel.whl"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        return path
+
+    legal = {
+        f"pyxsd_catalog-{VERSION}.dist-info/licenses/{member}": (root / member).read_bytes()
+        for member in release.LEGAL_MEMBERS
+    }
+    good = wheel_with({"pyxsd_catalog/__init__.py": b"", **legal})
+    assert builder._verify_wheel_snapshot(good, root, VERSION) is None
+    for members, message in (
+        ({"pyxsd_catalog/release.json": b"{}\n", **legal}, "embed"),
+        ({"pyxsd_catalog/__init__.py": b"", **legal, "pyxsd_catalog/extra.py": b""}, "match"),
+        ({"pyxsd_catalog/__init__.py": b"x", **legal}, "does not match source"),
+        (
+            {
+                "pyxsd_catalog/__init__.py": b"",
+                **{k: v for k, v in legal.items() if "NOTICE" not in k},
+            },
+            "missing legal file NOTICE",
+        ),
+        (
+            {
+                "pyxsd_catalog/__init__.py": b"",
+                **{**legal, f"pyxsd_catalog-{VERSION}.dist-info/licenses/NOTICE": b"x"},
+            },
+            "match",
+        ),
+    ):
+        with pytest.raises((RuntimeError, KeyError), match=message):
+            builder._verify_wheel_snapshot(wheel_with(members), root, VERSION)
+    (root / "NOTICE").write_text("changed\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="legal file NOTICE"):
+        builder._verify_wheel_snapshot(good, root, VERSION)
+
+
+def test_read_bundle_members_reports_missing_members(builder, tmp_path):
+    codec_name = "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
+    codec = importlib.import_module(codec_name)
+    path = tmp_path / "empty.tar.zst"
+    with path.open("wb") as raw:
+        writer = codec.open(raw, "wb", level=3)
+        with tarfile.open(fileobj=writer, mode="w"):
+            pass
+        writer.close()
+    with pytest.raises(RuntimeError, match="missing members"):
+        builder._read_bundle_members(path, {"bundle.json"})

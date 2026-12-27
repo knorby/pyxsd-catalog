@@ -235,8 +235,8 @@ def test_en16931_resource_uses_native_five_include_source(catalog, store):
     assert record.entry_sha256 == "210bcd857ff342841e341b6e27ab9b0bb806e2a2ae4235451d57bc8ab541f75a"
     source = store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
     assert source is not None and source.digest == record.entry_sha256
-    assert source.final_url == record.url
     assert [origin.chain[0] for origin in source.origins] == [record.url]
+    assert source.final_url == source.origins[0].chain[-1]
     root = ET.fromstring(source.read_bytes())
     assert [
         include.attrib["href"]
@@ -251,7 +251,8 @@ def test_en16931_resource_uses_native_five_include_source(catalog, store):
     rules = catalog.get(XRECHNUNG_RESOURCE)
     view = store.cached(rules, provenance=rules.provenance, authorize=lambda _r, _o: None)
     assert view is not None and view.digest == rules.entry_sha256
-    assert view.final_url == rules.url
+    assert [origin.chain[0] for origin in view.origins] == [rules.url]
+    assert view.final_url == view.origins[0].chain[-1]
 
 
 def test_session_store_holds_exactly_the_selected_closure(catalog, store):

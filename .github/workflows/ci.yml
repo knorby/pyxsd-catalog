@@ -53,7 +53,7 @@ jobs:
   base:
     name: Core-only, catalog lazy-base, and clean worker / Python ${{ matrix.python }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -74,13 +74,13 @@ jobs:
         run: uv build
       # Every family manifest is discovered from the installed wheel with no
       # backend extra, provider import, process, network access, or cache write.
-      - name: Catalog lazy-base, artifact contents, and dependency-free discovery of every family (no extras)
+      - name: Catalog lazy-base, artifact contents and dependency-free SVG discovery (no extras)
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py lazy-base
       # WeasyPrint and Pandoc stay blocked in the clean worker and under
       # trusted-local execution; nothing is installed and no route is retried.
-      - name: Cross-distribution clean worker (WeasyPrint and Pandoc providers blocked, no renderer executables, no trusted retry)
+      - name: Cross-distribution clean worker (XHTML and SVG external providers blocked, no renderer executables)
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py clean-worker

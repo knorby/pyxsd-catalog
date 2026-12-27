@@ -55,11 +55,6 @@ FAMILIES = (
     "xslt",
 )
 
-# Release-asset tooling is still being restored for version-1 records by the
-# final paired verification task; it is the only catalog-owned code that may
-# still mention the retired model until then.
-PENDING_RELEASE_TOOLING = ("scripts/build_release_assets.py", "src/pyxsd_catalog/release.py")
-
 RETIRED_TOKENS = (
     "pyxsd.official",
     ":official:",
@@ -122,9 +117,7 @@ def _scan_roots() -> list[Path]:
                 continue
             if path.suffix in {".py", ".md", ".toml", ".xml", ".xsl", ".css", ".svg"}:
                 paths.append(path)
-    return [
-        path for path in paths if path.relative_to(ROOT).as_posix() not in PENDING_RELEASE_TOOLING
-    ]
+    return paths
 
 
 def _markdown_files() -> list[Path]:

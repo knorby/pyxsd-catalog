@@ -30,7 +30,8 @@ pass.
   presentation and print stylesheets and the default XHTML package stylesheet).
   The wheel and sdist carry the package `LICENSE` and `NOTICE` legal files and
   no component payloads or third-party component terms. The sdist additionally
-  carries the tests, the `examples/svg` family, and this documentation.
+  carries the test suite (except the CI-contract tests), the `examples/svg`
+  family, and the architecture, contribution, and release documentation.
 - One deterministic content bundle per locked selection with declared content,
   built with `pyxsd catalog bundle build` from verified cache bytes only: exact
   record and resource identities, the complete upstream archives of the
@@ -107,12 +108,21 @@ unchanged.
 
 ### Release asset builder
 
-The standalone release-index builder (`scripts/build_release_assets.py` with
-`pyxsd_catalog.release`) still encodes the retired implementation-based
-model and is being restored for version-1 records and selected-route
-bundles; until that restoration lands, the core CLI commands above are the
-supported build path, and no release may ship an index produced by the old
-builder.
+The standalone release metadata builder (`scripts/build_release_assets.py`
+with `pyxsd_catalog.release`) works from an installed catalog snapshot. It
+enumerates every declared formula route discovered through core
+`FormulaPreflight.describe`, builds one deterministic selected-route bundle
+for each route whose closure declares content, and writes the base wheel,
+the rich `release-manifest.json`, the strict version-1 `release.json`
+projection consumed by `pyxsd catalog install`, and `SHA256SUMS` beside the
+bundles. `build` rejects an editable catalog checkout, a source snapshot that
+differs from the installed wheel, and missing verified cache bytes unless
+`--allow-network` is explicitly passed; `verify` checks the directory,
+digests, wheel contents and legal files, and declared core compatibility.
+The rich manifest lists every discovered route so explicit locks and bundle
+imports can select any of them; `release.json` maps each formula to its
+default sorted route. The source distribution is built and checksummed
+separately with the commands above.
 
 ## Verify offline
 

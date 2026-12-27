@@ -1,6 +1,6 @@
 """Catalog-owned release metadata, compatibility ranges, and asset verification.
 
-This module describes the catalog's rich release-index schema without requiring
+This module describes the catalog's rich release manifest schema without requiring
 core APIs beyond the strict version-1 ``release.json`` projection that pyxsd
 already reads. It uses only the standard library so the base catalog wheel can
 import it without optional dependencies.
@@ -42,11 +42,11 @@ __all__ = [
 
 RELEASE_SCHEMA_VERSION = 2
 DISTRIBUTION = "pyxsd-catalog"
-SUPPORTED_CORE_RANGE = ">=1.6.0,<1.7"
-MANIFEST_VERSIONS = (1, 2)
+SUPPORTED_CORE_RANGE = ">=1.6,<2"
+MANIFEST_VERSIONS = (1,)
 PROVIDER_PROTOCOLS = ("1",)
 DEFAULT_ORIGIN = "https://github.com/knorby/pyxsd-catalog/releases/download"
-RELEASE_INDEX_NAME = "release-index.json"
+RELEASE_INDEX_NAME = "release-manifest.json"
 CORE_RELEASE_INDEX_NAME = "release.json"
 CHECKSUMS_NAME = "SHA256SUMS"
 LEGAL_MEMBERS = (
@@ -57,15 +57,16 @@ LEGAL_MEMBERS = (
 _TOKEN = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 _CATALOG_ID = re.compile(
     rf"^catalog:(?P<namespace>{_TOKEN})/"
-    rf"(?P<kind>resource|schema|format|profile|transform|provider|formula|implementation|requirement)/"
+    rf"(?P<kind>resource|schema|format|profile|transform|provider|formula|requirement)/"
     rf"(?P<name>{_TOKEN})@(?P<revision>{_TOKEN})$"
 )
+_ROUTE_ID = re.compile(r"^formula-route-(?P<digest>[0-9a-f]{64})$")
 _TOKEN_PATTERN = re.compile(rf"^{_TOKEN}$")
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
 _TAG = re.compile(r"^[A-Za-z0-9._-]+$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
-_RANGE_VERSION = re.compile(r"^\d+\.\d+(?:\.\d+)?$")
-_SPECIFIER = re.compile(r"^(?P<op>>=|<=|==|>|<)(?P<version>\d+\.\d+(?:\.\d+)?)$")
+_RANGE_VERSION = re.compile(r"^\d+(?:\.\d+){0,2}$")
+_SPECIFIER = re.compile(r"^(?P<op>>=|<=|==|>|<)(?P<version>\d+(?:\.\d+){0,2})$")
 _LICENSE_MEMBER = re.compile(r"^licenses/[A-Za-z0-9][A-Za-z0-9._-]*$")
 _CHECKSUM_LINE = re.compile(r"^([0-9a-f]{64})  ([A-Za-z0-9._-]+)$")
 _OPERATORS: dict[str, Callable[[tuple[int, ...], tuple[int, ...]], bool]] = {
@@ -91,7 +92,8 @@ _BUNDLE_KEYS = frozenset(
     {
         "kind",
         "formula",
-        "implementation",
+        "route",
+        "transforms",
         "name",
         "sha256",
         "size",
@@ -118,6 +120,8 @@ _RESOURCE_KEYS = frozenset(
 )
 _LICENSE_KEYS = frozenset({"resource_id", "member", "license", "sha256", "size"})
 _MEMBER_KEYS = frozenset({"member", "sha256", "size"})
+_PACKAGE_SUFFIXES = (".py", ".toml")
+_PACKAGE_ASSET_SUFFIXES = (".css", ".xsl")
 
 
 class ReleaseMetadataError(ValueError):
@@ -153,8 +157,7 @@ def _version(value: object, label: str = "version") -> str:
 
 def _version_tuple(value: str) -> tuple[int, int, int]:
     parts = [int(part) for part in value.split(".")]
-    if len(parts) == 2:
-        parts.append(0)
+    parts.extend([0] * (3 - len(parts)))
     return (parts[0], parts[1], parts[2])
 
 
@@ -174,7 +177,7 @@ def core_version_compatible(version: str, specifier: str = SUPPORTED_CORE_RANGE)
     """Return whether a three-part core version lies inside a comma-separated range.
 
     Supported clauses are ``>=``, ``>``, ``<=``, ``<``, and ``==`` against
-    two- or three-part numeric versions. Malformed versions or ranges raise
+    one- to three-part numeric versions. Malformed versions or ranges raise
     :class:`ReleaseMetadataError`.
     """
 
@@ -194,6 +197,12 @@ def _catalog_id(value: object, label: str, *, kind: str | None = None) -> re.Mat
     return match
 
 
+def _route_id(value: object, label: str) -> str:
+    if not isinstance(value, str) or _ROUTE_ID.fullmatch(value) is None:
+        _fail(f"{label} must be a canonical formula route ID")
+    return value
+
+
 def wheel_asset_name(version: str) -> str:
     """Return the deterministic wheel filename for one catalog version."""
 
@@ -201,21 +210,22 @@ def wheel_asset_name(version: str) -> str:
     return f"pyxsd_catalog-{checked}-py3-none-any.whl"
 
 
-def release_asset_name(formula_id: str, version: str, implementation_id: str | None = None) -> str:
-    """Return the deterministic formula bundle filename for one catalog version.
+def release_asset_name(formula_id: str, version: str, route_id: str | None = None) -> str:
+    """Return the deterministic formula or selected-route bundle filename.
 
-    Omitting ``implementation_id`` preserves the formula-only default filename.
-    Supplying one includes the implementation name and revision in the filename
-    for a selected-implementation bundle.
+    Omitting ``route_id`` returns the formula-only default filename. Supplying
+    one includes a short route digest so alternative discovered routes for one
+    formula have distinct deterministic names.
     """
 
     checked = _version(version)
     match = _catalog_id(formula_id, "formula", kind="formula")
-    selected = ""
-    if implementation_id is not None:
-        implementation = _catalog_id(implementation_id, "implementation", kind="implementation")
-        selected = f"{implementation['name']}-{implementation['revision']}-"
-    return f"pyxsd_catalog-{match['name']}-{match['revision']}-{selected}{checked}.tar.zst"
+    suffix = ""
+    if route_id is not None:
+        route = _ROUTE_ID.fullmatch(_route_id(route_id, "route"))
+        assert route is not None
+        suffix = f"{route['digest'][:12]}-"
+    return f"pyxsd_catalog-{match['name']}-{match['revision']}-{suffix}{checked}.tar.zst"
 
 
 def _digest(value: object, label: str) -> str:
@@ -231,7 +241,7 @@ def _size(value: object, label: str) -> int:
 
 
 def _origin(value: object, label: str = "release origin") -> str:
-    message = f"{label} must be a nonblank HTTPS URL without credentials, query, or fragment"
+    message = f"{label} must be nonblank HTTPS URL without credentials, query, or fragment"
     if not isinstance(value, str) or not value.strip():
         _fail(message)
     try:
@@ -280,6 +290,19 @@ def _id_list(
     return result
 
 
+def _ordered_ids(value: object, label: str, *, required_kind: str | None = None) -> list[str]:
+    items = _list(value, label)
+    if not items:
+        _fail(f"{label} must not be empty")
+    result: list[str] = []
+    for item in items:
+        _catalog_id(item, label, kind=required_kind)
+        result.append(item)
+    if len(set(result)) != len(result):
+        _fail(f"{label} must be unique canonical IDs")
+    return result
+
+
 def _validate_legal(value: object) -> None:
     entries = _list(value, "legal")
     members: list[str] = []
@@ -296,67 +319,63 @@ def _validate_legal(value: object) -> None:
         _fail("legal entries must list every legal member once in sorted order")
 
 
-def _validate_bundle_resources(
-    value: object, formula: str, catalog_resources: set[str]
-) -> set[str]:
-    entries = _list(value, f"bundle {formula} resources")
+def _validate_bundle_resources(value: object, route: str, catalog_resources: set[str]) -> set[str]:
+    entries = _list(value, f"bundle {route} resources")
     ids: list[str] = []
     for entry in entries:
-        item = _dict(entry, f"bundle {formula} resource")
-        _keys(item, _RESOURCE_KEYS, f"bundle {formula} resource")
+        item = _dict(entry, f"bundle {route} resource")
+        _keys(item, _RESOURCE_KEYS, f"bundle {route} resource")
         _catalog_id(item["resource_id"], "resource", kind="resource")
         if item["resource_id"] not in catalog_resources:
-            _fail(f"bundle {formula} resource {item['resource_id']} is not in catalog_resources")
+            _fail(f"bundle {route} resource {item['resource_id']} is not in catalog_resources")
         digest = _digest(item["digest"], "resource digest")
         if item["member"] != f"objects/{digest}":
-            _fail(
-                f"bundle {formula} resource {item['resource_id']} member must be objects/<digest>"
-            )
+            _fail(f"bundle {route} resource {item['resource_id']} member must be objects/<digest>")
         _size(item["size"], "resource size")
         archive_entry = item["archive_entry"]
         if archive_entry is not None and (
             not isinstance(archive_entry, str) or not archive_entry.strip()
         ):
-            _fail(f"bundle {formula} resource archive_entry must be a nonblank string or null")
+            _fail(f"bundle {route} resource archive_entry must be a nonblank string or null")
         entry_sha256 = item["entry_sha256"]
         if entry_sha256 is not None:
             _digest(entry_sha256, "resource entry_sha256")
             if item["archive_entry"] is None:
-                _fail(f"bundle {formula} resource entry_sha256 requires archive_entry")
+                _fail(f"bundle {route} resource entry_sha256 requires archive_entry")
         license_value = item["license"]
         if license_value is not None and (
             not isinstance(license_value, str) or not license_value.strip()
         ):
-            _fail(f"bundle {formula} resource license must be a nonblank string or null")
+            _fail(f"bundle {route} resource license must be a nonblank string or null")
         source_url = item["source_url"]
         if source_url is not None:
             _origin(source_url, "resource source_url")
         ids.append(item["resource_id"])
     if ids != sorted(ids) or len(set(ids)) != len(ids):
-        _fail(f"bundle {formula} resources must be sorted and unique")
+        _fail(f"bundle {route} resources must be sorted and unique")
     return set(ids)
 
 
-def _validate_bundle_licenses(value: object, formula: str, resource_ids: set[str]) -> None:
-    entries = _list(value, f"bundle {formula} licenses")
+def _validate_bundle_licenses(value: object, route: str, resource_ids: set[str]) -> None:
+    entries = _list(value, f"bundle {route} licenses")
     keys: list[tuple[str, str]] = []
     for entry in entries:
-        item = _dict(entry, f"bundle {formula} license")
-        _keys(item, _LICENSE_KEYS, f"bundle {formula} license")
+        item = _dict(entry, f"bundle {route} license")
+        _keys(item, _LICENSE_KEYS, f"bundle {route} license")
         resource_id = item["resource_id"]
         if not isinstance(resource_id, str) or resource_id not in resource_ids:
-            _fail(f"bundle {formula} license names undeclared resource {resource_id!r}")
+            _fail(f"bundle {route} license names undeclared resource {resource_id!r}")
         member = item["member"]
         if not isinstance(member, str) or _LICENSE_MEMBER.fullmatch(member) is None:
-            _fail(f"bundle {formula} license member {member!r} is not licenses/<name>")
+            _fail(f"bundle {route} license member {member!r} is not licenses/<name>")
         license_value = item["license"]
         if not isinstance(license_value, str) or not license_value.strip():
-            _fail(f"bundle {formula} license expression must be a nonblank string")
+            _fail(f"bundle {route} license expression must be a nonblank string")
         _digest(item["sha256"], "license sha256")
         _size(item["size"], "license size")
         keys.append((member, resource_id))
     if keys != sorted(keys) or len(set(keys)) != len(keys):
-        _fail(f"bundle {formula} licenses must be sorted and unique")
+        _fail(f"bundle {route} licenses must be sorted and unique")
 
 
 def _validate_bundle_member(value: object, member: str, label: str) -> None:
@@ -369,52 +388,51 @@ def _validate_bundle_member(value: object, member: str, label: str) -> None:
 
 
 def _validate_bundle_asset(
-    implementation: str,
+    route: str,
     value: object,
     *,
     version: str,
     catalog_records: set[str],
     catalog_resources: set[str],
-) -> None:
-    _catalog_id(implementation, "bundle implementation", kind="implementation")
-    item = _dict(value, f"bundle {implementation}")
-    _keys(item, _BUNDLE_KEYS, f"bundle {implementation}")
+) -> str:
+    _route_id(route, "bundle route")
+    item = _dict(value, f"bundle {route}")
+    _keys(item, _BUNDLE_KEYS, f"bundle {route}")
     if item["kind"] != "bundle":
-        _fail(f"bundle {implementation} kind must be 'bundle'")
+        _fail(f"bundle {route} kind must be 'bundle'")
+    if item["route"] != route:
+        _fail(f"bundle {route} route field {item['route']!r} does not match its key")
     formula = item["formula"]
     match = _catalog_id(formula, "bundle formula", kind="formula")
     if formula not in catalog_records:
-        _fail(f"bundle {implementation} formula {formula!r} is not in catalog_records")
-    if implementation not in catalog_records:
-        _fail(f"bundle {implementation} implementation is not in catalog_records")
-    if item["implementation"] != implementation:
-        _fail(
-            f"bundle {implementation} implementation field "
-            f"{item['implementation']!r} does not match its key"
-        )
-    if item["name"] != release_asset_name(formula, version, implementation):
-        _fail(f"bundle {implementation} name is not the deterministic release asset name")
-    _digest(item["sha256"], f"bundle {implementation} sha256")
-    _size(item["size"], f"bundle {implementation} size")
+        _fail(f"bundle {route} formula {formula!r} is not in catalog_records")
+    transforms = _ordered_ids(item["transforms"], "bundle transform", required_kind="transform")
+    for transform in transforms:
+        if transform not in catalog_records:
+            _fail(f"bundle {route} transform {transform} is not in catalog_records")
+    if item["name"] != release_asset_name(formula, version, route):
+        _fail(f"bundle {route} name is not the deterministic release asset name")
+    _digest(item["sha256"], f"bundle {route} sha256")
+    _size(item["size"], f"bundle {route} size")
     if item["namespace"] != match["namespace"]:
-        _fail(f"bundle {implementation} namespace does not match its formula ID")
+        _fail(f"bundle {route} namespace does not match its formula ID")
     revision = item["manifest_revision"]
     if not isinstance(revision, str) or _TOKEN_PATTERN.fullmatch(revision) is None:
-        _fail(f"bundle {implementation} manifest_revision must be a nonblank identity token")
+        _fail(f"bundle {route} manifest_revision must be a nonblank identity token")
     records = _id_list(item["records"], "bundle record", sort_label="records")
     for record_id in records:
         if record_id not in catalog_records:
-            _fail(f"bundle {implementation} record {record_id} is not in catalog_records")
+            _fail(f"bundle {route} record {record_id} is not in catalog_records")
     if formula not in records:
-        _fail(f"bundle {implementation} records omit its formula {formula!r}")
-    if implementation not in records:
-        _fail(f"bundle {implementation} records omit its selected implementation")
-    resource_ids = _validate_bundle_resources(item["resources"], implementation, catalog_resources)
-    _validate_bundle_licenses(item["licenses"], implementation, resource_ids)
-    _validate_bundle_member(item["notice"], "NOTICE", f"bundle {implementation} NOTICE")
-    _validate_bundle_member(
-        item["bundle_json"], "bundle.json", f"bundle {implementation} bundle.json"
-    )
+        _fail(f"bundle {route} records omit its formula {formula!r}")
+    for transform in transforms:
+        if transform not in records:
+            _fail(f"bundle {route} records omit its transform {transform}")
+    resource_ids = _validate_bundle_resources(item["resources"], route, catalog_resources)
+    _validate_bundle_licenses(item["licenses"], route, resource_ids)
+    _validate_bundle_member(item["notice"], "NOTICE", f"bundle {route} NOTICE")
+    _validate_bundle_member(item["bundle_json"], "bundle.json", f"bundle {route} bundle.json")
+    return item["name"]
 
 
 def validate_release_index(document: object) -> None:
@@ -423,7 +441,8 @@ def validate_release_index(document: object) -> None:
     The schema is strict: exact key sets, a same-version tag, the tested core
     compatibility range, manifest/provider ranges, sorted canonical record and
     resource identities, deterministic asset names, and pinned digests and
-    sizes. Any violation raises :class:`ReleaseMetadataError`.
+    sizes. Every bundle names its formula and exact ordered discovered route
+    transforms. Any violation raises :class:`ReleaseMetadataError`.
     """
 
     root = _dict(document, "release index")
@@ -483,17 +502,21 @@ def validate_release_index(document: object) -> None:
     _size(wheel["size"], "wheel size")
     bundles = _dict(assets["bundles"], "bundles")
     if list(bundles) != sorted(bundles):
-        _fail("bundles must be sorted by selected implementation ID")
+        _fail("bundles must be sorted by canonical route ID")
     record_set = set(records)
     resource_set = set(resources)
-    for implementation, entry in bundles.items():
-        _validate_bundle_asset(
-            implementation,
+    names: set[str] = set()
+    for route, entry in bundles.items():
+        name = _validate_bundle_asset(
+            route,
             entry,
             version=version,
             catalog_records=record_set,
             catalog_resources=resource_set,
         )
+        if name in names:
+            _fail(f"bundles repeat release asset name {name}")
+        names.add(name)
 
 
 def load_release_document(raw: str | bytes | bytearray) -> dict[str, Any]:
@@ -544,9 +567,8 @@ def canonical_json(document: object) -> bytes:
 def core_release_index(document: object) -> dict[str, Any]:
     """Project a validated rich release index to pyxsd's strict version-1 form.
 
-    Each formula maps to exactly one default selected bundle: the first entry in
-    the sorted selected-implementation keys, which matches the first resolved
-    implementation with declared content. Alternative selections remain only in
+    Each formula maps to its default selected-route bundle: the first entry in
+    sorted canonical route-ID order. Alternative discovered routes remain in
     the rich index for explicit manual installation.
     """
 
@@ -575,11 +597,12 @@ def core_release_index(document: object) -> dict[str, Any]:
 def verify_release_assets(directory: str | Path, *, core_version: str) -> dict[str, Any]:
     """Verify one release directory, its checksums, wheel, and core compatibility.
 
-    The directory must contain exactly the wheel, selected-implementation
-    bundles, standalone strict ``release.json``, rich ``release-index.json``,
-    and ``SHA256SUMS`` named by the index. The Python/TOML-only wheel must not
-    embed ``release.json`` and must contain the matching legal files.
-    ``core_version`` must satisfy the declared core range.
+    The directory must contain exactly the wheel, selected-route bundles,
+    standalone strict ``release.json``, rich ``release-manifest.json``, and
+    ``SHA256SUMS`` named by the index. The Python/TOML-only wheel with its
+    declared embedded stylesheet assets must not embed release metadata and
+    must contain the matching legal files. ``core_version`` must satisfy the
+    declared core range.
     """
 
     root = Path(directory)
@@ -652,13 +675,24 @@ def verify_release_assets(directory: str | Path, *, core_version: str) -> dict[s
         )
     with zipfile.ZipFile(actual[wheel["name"]]) as archive:
         names = set(archive.namelist())
-        release_member = "pyxsd_catalog/manifests/release.json"
-        if release_member in names:
-            _fail("wheel must not embed pyxsd_catalog/manifests/release.json")
+        for metadata_member in (
+            "pyxsd_catalog/release.json",
+            "pyxsd_catalog/release-manifest.json",
+        ):
+            if metadata_member in names:
+                _fail(f"wheel must not embed {metadata_member}")
         package_members = sorted(name for name in names if name.startswith("pyxsd_catalog/"))
-        unsupported = [name for name in package_members if not name.endswith((".py", ".toml"))]
-        if unsupported:
-            _fail(f"wheel package member {unsupported[0]} is not Python or TOML")
+        for member in package_members:
+            if member.endswith(_PACKAGE_SUFFIXES):
+                continue
+            parts = member.split("/")
+            if (
+                len(parts) >= 4
+                and parts[-2] == "assets"
+                and member.endswith(_PACKAGE_ASSET_SUFFIXES)
+            ):
+                continue
+            _fail(f"wheel package member {member} is not Python, TOML, or a package asset")
         prefix = f"pyxsd_catalog-{version}.dist-info/licenses/"
         for entry in typed["legal"]:
             member = prefix + entry["member"]

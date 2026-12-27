@@ -88,9 +88,10 @@ directories should also be on `PATH` for provider child environments.
 
 It reports catalog-owned coverage (`catalog-only`) and cross-distribution
 CLI, runner and MCP tests (`cross-distribution`) separately. `CROSS_FILES`
-holds the installed-wheel, clean-worker, and split SVG workflow proofs
-(`tests/integration/svg/test_installed_workflow.py`) plus the real Pandoc
-route and integration proofs; `CROSS_NODES` is the real Pandoc round trip.
+holds the installed-wheel, clean-worker, split SVG
+workflow proofs (`tests/integration/svg/test_installed_workflow.py`), the real
+launched `uvx --with weasyprint` MCP proof, and the real Pandoc route and
+integration proofs; `CROSS_NODES` is the real Pandoc round trip.
 The documentation scanner (`tests/docs/test_documentation.py`) executes every
 `sh` and `python` block of the top-level README, `docs/releasing.md` (its `sh`
 blocks), and—through the SVG example tests—every block of
