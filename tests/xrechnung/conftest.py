@@ -84,6 +84,7 @@ SAMPLE_ORIGIN = (
     "https://github.com/itplr-kosit/xrechnung-testsuite/archive/refs/tags/v2026-08-31.zip"
 )
 REPORTLAB_UVX = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[reportlab]' pyxsd-mcp"
+PDF_SUBJECT = "Server-side invoice rendering"
 VALIDATION_ACTIONS = ("ubl-xsd", "en16931", "xrechnung-rules")
 VALIDATION_SCHEMAS = (UBL_SCHEMA, EN16931_SCHEMA, XRECHNUNG_SCHEMA)
 VALIDATION_RESOURCES = {UBL_RESOURCE, EN16931_RESOURCE, XRECHNUNG_RESOURCE}
@@ -177,6 +178,45 @@ def pdf_text(pdf: bytes) -> str:
     """Extract all text from a PDF with pypdf (assertions only)."""
     reader = PdfReader(io.BytesIO(pdf))
     return "\n".join(page.extract_text() or "" for page in reader.pages)
+
+
+# Renderer-owned information ReportLab writes by default (producer, creator,
+# author, keyword, trapping entries, its header and trailer comment lines) and
+# the project's own name must not appear anywhere in an invoice PDF.
+LIBRARY_MARKERS = (
+    b"pyxsd",
+    b"reportlab",
+    b"producer",
+    b"creator",
+    b"generator",
+    b"/author",
+    b"anonymous",
+    b"unspecified",
+    b"keywords",
+    b"trapped",
+)
+
+
+def assert_document_owned_pdf(pdf: bytes, title: str) -> str:
+    """Assert a ReportLab invoice PDF carries only its document's information.
+
+    The information dictionary holds exactly the invoice title and the
+    presentation's subject, no raw byte names the renderer, and no page
+    content names the project. Returns the extracted page text.
+    """
+    assert pdf.startswith(b"%PDF") and len(pdf) > 1000
+    reader = PdfReader(io.BytesIO(pdf))
+    assert dict(reader.metadata or {}) == {"/Title": title, "/Subject": PDF_SUBJECT}
+    lowered = pdf.lower()
+    for marker in LIBRARY_MARKERS:
+        assert marker not in lowered, marker
+    text = pdf_text(pdf)
+    assert "pyxsd" not in text.lower()
+    for page in reader.pages:
+        contents = page.get_contents()
+        if contents is not None:
+            assert b"pyxsd" not in contents.get_data().lower()
+    return text
 
 
 @pytest.fixture(scope="session")

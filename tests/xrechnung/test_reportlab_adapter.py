@@ -28,16 +28,24 @@ from pyxsd_catalog.xrechnung.adapters import reportlab as rl
 from xrechnung.conftest import REPORTLAB_UVX
 from xrechnung.fakes import (
     ADAPTER_ID,
+    BLANK_COMMENTS,
+    BRANDED_COMMENTS,
+    BRANDED_HEADER,
+    BRANDED_TRAILER,
     CAPABILITY,
     CATALOG_PDF,
+    FAKE_INFO,
     PDF_FORMAT,
     PROVIDER_ID,
     RUNNER_MODULE,
+    FakeCanvas,
+    FakeInfo,
     SupplierNameOverride,
     binding,
     bound_document,
     drop_reportlab,
     extended_schema,
+    fake_pdf,
     fake_reportlab,
     grammar_only_schema,
     in_process_transform,
@@ -230,6 +238,8 @@ def test_loader_imports_the_reportlab_submodules(monkeypatch):
             TableStyle=renderer.table_style,
         ),
         "reportlab.lib.units": SimpleNamespace(mm=renderer.mm),
+        "reportlab.pdfgen.canvas": SimpleNamespace(Canvas=renderer.canvas),
+        "reportlab.pdfbase.pdfdoc": renderer.pdfdoc,
     }
     seen = []
     monkeypatch.setattr(
@@ -246,6 +256,10 @@ def test_loader_imports_the_reportlab_submodules(monkeypatch):
     assert loaded.spacer is renderer.spacer
     assert loaded.table is renderer.table
     assert loaded.table_style is renderer.table_style
+    assert loaded.canvas is renderer.canvas
+    assert issubclass(loaded.canvas, FakeCanvas)
+    assert loaded.pdfdoc is renderer.pdfdoc
+    assert loaded.pdfdoc.PDFInfo is FakeInfo
     assert seen == [
         "reportlab.lib.colors",
         "reportlab.lib.enums",
@@ -253,6 +267,8 @@ def test_loader_imports_the_reportlab_submodules(monkeypatch):
         "reportlab.lib.styles",
         "reportlab.platypus",
         "reportlab.lib.units",
+        "reportlab.pdfgen.canvas",
+        "reportlab.pdfbase.pdfdoc",
     ]
 
 
@@ -383,7 +399,7 @@ def test_renders_a_rich_invoice_to_pdf_bytes(monkeypatch):
         bindings={"ubl": binding(bound_document(rich_root(), schema=grammar_only_schema()))},
         action_id="render",
     )
-    assert pdf_of(result) == b"%PDF-fake-reportlab"
+    assert pdf_of(result) == fake_pdf()
     assert result.format == PDF_FORMAT
     assert result.provenance.parents == (document.provenance,)
     assert result.provenance.action_id == "render"
@@ -471,7 +487,7 @@ def test_binding_evidence_must_be_the_bound_invoice_document(monkeypatch):
         document,
         bindings={"ubl": binding(checked.root, validated_view=view, bound_document=checked)},
     )
-    assert pdf_of(result) == b"%PDF-fake-reportlab"
+    assert pdf_of(result) == fake_pdf()
 
     # The binding's own validity and the document's report are both checked.
     with pytest.raises(AdapterExecutionError, match="cannot render an invalid invoice") as caught:
@@ -506,7 +522,7 @@ def test_selected_methods_win_when_the_schema_binds_them(monkeypatch):
         rich_root(), schema=extended_schema(SupplierNameOverride), root_type=SupplierNameOverride
     )
     result = run_transform(transform, ubl_document(), bindings={"ubl": binding(overridden)})
-    assert pdf_of(result) == b"%PDF-fake-reportlab"
+    assert pdf_of(result) == fake_pdf()
     assert overridden.root.calls == [
         "invoice_parties",
         "monetary_total",
@@ -557,7 +573,7 @@ def test_public_render_helpers_share_the_transform_layout(monkeypatch):
     monkeypatch.setattr(presentation, "_load_reportlab", lambda: renderer)
     document = bound_document(invoice_root())
     direct = presentation.render_pdf_bytes(document)
-    assert direct == b"%PDF-fake-reportlab"
+    assert direct == fake_pdf()
     facts = invoice_facts(document)
     assert facts["totals"]["payable"] == "336.9"
     assert presentation.render_facts_pdf_bytes(facts) == direct
@@ -580,6 +596,83 @@ def test_render_failure_is_an_adapter_error(monkeypatch):
     assert caught.value.reason == "conversion"
     assert caught.value.__cause__ is error
     assert caught.value.adapter_id == ADAPTER_ID
+
+
+# ---------------------------------------------------------------------------
+# The output belongs to the document, not to the renderer
+# ---------------------------------------------------------------------------
+
+
+def test_layout_hands_the_template_a_document_owned_canvas_maker(monkeypatch):
+    renderer, state = fake_reportlab()
+    transform = in_process_transform(monkeypatch, renderer=renderer)
+    run_transform(transform, ubl_document(), bindings={"ubl": binding(bound_document(rich_root()))})
+    (template,) = state["templates"]
+    (canvas,) = state["canvases"]
+    # The template received a canvas maker of the renderer's own canvas class
+    # and built the document on the canvas it made.
+    assert issubclass(template.canvasmaker, renderer.canvas)
+    assert template.canvasmaker is not renderer.canvas
+    assert template.canvas is canvas
+    assert canvas.filename is template.filename
+    assert canvas.kwargs == {"pagesize": "A4"}
+    # The template applied its document arguments through the ordinary
+    # setters; the renderer's own information dictionary would then carry
+    # every default entry, while the document's dictionary keeps only the
+    # title and subject the layout set.
+    info = canvas._doc.info
+    assert isinstance(info, renderer.pdfdoc.PDFInfo)
+    assert type(info) is not renderer.pdfdoc.PDFInfo
+    # The template's document arguments arrived through the ordinary setters
+    # together with the renderer's placeholder defaults, yet only the
+    # document's own title and subject are written.
+    assert (info.title, info.subject) == ("Invoice INV-42", "Server-side invoice rendering")
+    assert info.author == "(anonymous)"
+    assert info.creator == "(unspecified)"
+    assert info.producer == "ReportLab PDF Library - (opensource)"
+    assert info.keywords == ""
+    assert info.format(None) == FAKE_INFO
+
+
+def test_layout_blanks_the_renderer_comment_lines_without_moving_a_byte(monkeypatch):
+    renderer, _state = fake_reportlab()
+    transform = in_process_transform(monkeypatch, renderer=renderer)
+    result = run_transform(
+        transform, ubl_document(), bindings={"ubl": binding(bound_document(rich_root()))}
+    )
+    pdf = pdf_of(result)
+    assert pdf == fake_pdf()
+    assert b"reportlab" not in pdf.lower()
+    # The document the fake template wrote, with its branded comments, has the
+    # same length: comment text was replaced in place, so no offset after the
+    # header comment moved.
+    branded = fake_pdf(FAKE_INFO, BRANDED_COMMENTS)
+    assert len(pdf) == len(branded)
+    assert pdf.splitlines()[1:] == [*BLANK_COMMENTS, *FAKE_INFO.splitlines(), b"trailer", b"%%EOF"]
+
+
+@pytest.mark.parametrize(
+    "comments",
+    [
+        (),
+        (BRANDED_HEADER,),
+        (BRANDED_TRAILER,),
+        (BRANDED_HEADER, BRANDED_HEADER, BRANDED_TRAILER),
+        (BRANDED_HEADER, BRANDED_TRAILER, BRANDED_TRAILER),
+    ],
+    ids=["none", "no-trailer", "no-header", "repeated-header", "repeated-trailer"],
+)
+def test_layout_fails_closed_unless_each_renderer_comment_appears_once(monkeypatch, comments):
+    renderer, _state = fake_reportlab(comments=comments)
+    transform = in_process_transform(monkeypatch, renderer=renderer)
+    with pytest.raises(AdapterExecutionError, match="ReportLab could not render PDF") as caught:
+        run_transform(
+            transform, ubl_document(), bindings={"ubl": binding(bound_document(rich_root()))}
+        )
+    assert caught.value.reason == "conversion"
+    assert caught.value.adapter_id == ADAPTER_ID
+    assert isinstance(caught.value.__cause__, RuntimeError)
+    assert "comment" in str(caught.value.__cause__)
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,9 @@ asset fails the shared fixtures outright. After the session store is provisioned
 explicitly, every request is denied, so each route execution is offline against
 verified bytes. One route execution re-runs the EN 16931 and XRechnung
 Schematron rules and takes on the order of a minute; module fixtures share each
-execution across tests.
+execution across tests. Every ReportLab PDF, in-process and through the real
+prepared interpreter, must carry only the invoice's own title and subject and
+no renderer information or comment in its metadata, raw bytes, or pages.
 
 The formula returns the direct ReportLab edge and the discovered
 UBL invoice -> XHTML -> package -> PDF candidates side by side: the family's
@@ -84,6 +86,7 @@ from xrechnung.conftest import (
     XHTML_TRANSFORM,
     XRECHNUNG_RESOURCE,
     XSLT_PROVIDER,
+    assert_document_owned_pdf,
     invalid_invoice,
     invoice_document,
     make_pipeline,
@@ -94,6 +97,8 @@ from xrechnung.conftest import (
 )
 
 XHTML_PDF_TRANSFORM = f"{NS}/transform/xhtml-pdf@1"
+# The KoSIT sample's ``cbc:ID`` is 123456XX, so the document owns this title.
+SAMPLE_TITLE = "Invoice 123456XX"
 
 CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
 CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
@@ -393,7 +398,8 @@ def _assert_clean_pdf(pdf: bytes) -> str:
 
 def test_direct_reportlab_route_renders_exact_lexical_values(direct_run):
     result = direct_run.result
-    text = _assert_clean_pdf(pdf_bytes(result))
+    # The in-process render carries only the invoice's own information.
+    text = assert_document_owned_pdf(pdf_bytes(result), SAMPLE_TITLE)
     # ReportLab formats the exact lexical "336.9" to two decimals at render time.
     assert "336.90" in text
     assert "[Seller trading name]" in text
@@ -466,7 +472,7 @@ def test_declared_ubl_methods_reach_the_reportlab_edge(selected_run):
     assert facts["supplier"]["name"] == "[Seller trading name]"
     assert facts["customer"]["name"] == "[Buyer name]"
     assert len(facts["lines"]) == 2
-    text = _assert_clean_pdf(pdf_bytes(result))
+    text = assert_document_owned_pdf(pdf_bytes(result), SAMPLE_TITLE)
     assert "336.90" in text
     assert "[Seller trading name]" in text
     assert "[Buyer name]" in text
@@ -533,7 +539,7 @@ def test_private_override_changes_one_fact_only_through_selected_methods(
             TransformInput(input_document, {"ubl": binding}, {}), AdapterContext("override-runner")
         )
     for output in (rendered, runner_rendered):
-        text = _assert_clean_pdf(base64.b64decode(output.xdm[0].lexical))
+        text = assert_document_owned_pdf(base64.b64decode(output.xdm[0].lexical), SAMPLE_TITLE)
         assert "Overridden Seller" in text
         assert "[Seller trading name]" not in text
         assert "336.90" in text
@@ -583,7 +589,9 @@ def test_prepared_runner_route(direct_run, runner_run):
     assert result.provenance.transport == "runner"
     assert result.provenance.step_transports == ("runner",)
     assert result.provenance.transform_ids == (REPORTLAB_TRANSFORM,)
-    text = _assert_clean_pdf(pdf_bytes(result))
+    # The prepared interpreter applies the same document-owned information
+    # policy as the in-process render.
+    text = assert_document_owned_pdf(pdf_bytes(result), SAMPLE_TITLE)
     assert "336.90" in text
     assert pdf_text(pdf_bytes(direct_run.result)) == text
 

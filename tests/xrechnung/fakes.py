@@ -128,9 +128,101 @@ def key(namespace: str, name: str) -> str:
     return f"{{{namespace}}}{name}"
 
 
-def fake_reportlab(*, build_error=None):
-    """A fake ReportLab renderer namespace plus its recording state."""
-    state = {"paragraphs": [], "tables": [], "templates": []}
+# The renderer's own document comment lines, which the family layout blanks,
+# and the fake document its fake canvas writes around the information dict.
+# Blanking keeps each line's comment prefix and byte length, so every offset
+# after it stays valid: 46 and 56 spaces replace the two branded sentences.
+BRANDED_HEADER = b"%\x93\x8c\x8b\x9e ReportLab Generated PDF document (opensource)"
+BRANDED_TRAILER = b"% ReportLab generated PDF document -- digest (opensource)"
+BRANDED_COMMENTS = (BRANDED_HEADER, BRANDED_TRAILER)
+BLANK_COMMENTS = (b"%\x93\x8c\x8b\x9e" + b" " * 46, b"%" + b" " * 56)
+assert [len(line) for line in BLANK_COMMENTS] == [len(line) for line in BRANDED_COMMENTS]
+FAKE_PDF_MAGIC = b"%PDF-fake-renderer"
+FAKE_INFO = b"/Title (Invoice INV-42)\n/Subject (Server-side invoice rendering)\n"
+
+
+def fake_pdf(info: bytes = FAKE_INFO, comments: tuple[bytes, ...] = BLANK_COMMENTS) -> bytes:
+    """The fake document: its magic, *comments*, information, and trailer."""
+    return b"\n".join((FAKE_PDF_MAGIC, *comments, info.rstrip(b"\n"))) + b"\ntrailer\n%%EOF\n"
+
+
+def _pdf_string(value: object) -> str:
+    return f"({value})"
+
+
+class _FakeDictionary:
+    def __init__(self, entries: dict[str, object]):
+        self.entries = entries
+
+    def format(self, document: object) -> bytes:
+        return "".join(f"/{name} {value}\n" for name, value in self.entries.items()).encode("ascii")
+
+
+class FakeInfo:
+    """The renderer's information dictionary: every entry is always written."""
+
+    title = "untitled"
+    author = "anonymous"
+    subject = "unspecified"
+    creator = "anonymous"
+    producer = "ReportLab PDF Library - (opensource)"
+    keywords = ""
+
+    def format(self, document: object) -> bytes:
+        return _FakeDictionary(
+            {
+                "Title": _pdf_string(self.title),
+                "Author": _pdf_string(self.author),
+                "CreationDate": _pdf_string("D:20000101000000"),
+                "ModDate": _pdf_string("D:20000101000000"),
+                "Producer": _pdf_string(self.producer),
+                "Creator": _pdf_string(self.creator),
+                "Subject": _pdf_string(self.subject),
+                "Keywords": _pdf_string(self.keywords),
+                "Trapped": "/False",
+            }
+        ).format(document)
+
+
+class FakeCanvas:
+    """The canvas surface the layout hook relies on: ``_doc`` and setters."""
+
+    def __init__(self, filename, **kwargs):
+        self.filename = filename
+        self.kwargs = kwargs
+        self._doc = SimpleNamespace(info=FakeInfo())
+
+    def setAuthor(self, author):
+        self._doc.info.author = "(anonymous)" if author is None else author
+
+    def setTitle(self, title):
+        self._doc.info.title = "(anonymous)" if title is None else title
+
+    def setSubject(self, subject):
+        self._doc.info.subject = "(unspecified)" if subject is None else subject
+
+    def setCreator(self, creator):
+        self._doc.info.creator = "(unspecified)" if creator is None else creator
+
+    def setProducer(self, producer):
+        self._doc.info.producer = producer or "ReportLab PDF Library - (opensource)"
+
+    def setKeywords(self, keywords):
+        if keywords is None:
+            keywords = ""
+        elif isinstance(keywords, (list, tuple)):
+            keywords = ", ".join(keywords)
+        self._doc.info.keywords = keywords
+
+
+def fake_reportlab(*, build_error=None, comments=BRANDED_COMMENTS):
+    """A fake ReportLab renderer namespace plus its recording state.
+
+    The fake template applies the template's document arguments through the
+    canvas setters exactly as the real one does and writes a document whose
+    only renderer markers are *comments* and the information dictionary.
+    """
+    state = {"paragraphs": [], "tables": [], "templates": [], "canvases": []}
 
     class FakeParagraph:
         def __init__(self, text, style=None):
@@ -165,18 +257,29 @@ def fake_reportlab(*, build_error=None):
             self.parent = parent
             self.kwargs = kwargs
 
+    class RecordingCanvas(FakeCanvas):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            state["canvases"].append(self)
+
     class FakeDocTemplate:
         def __init__(self, filename, **kwargs):
             self.filename = filename
             self.kwargs = kwargs
             self.story = None
+            self.canvasmaker = None
+            self.canvas = None
             state["templates"].append(self)
 
-        def build(self, story):
+        def build(self, story, canvasmaker=None):
             self.story = story
+            self.canvasmaker = canvasmaker
+            self.canvas = canvasmaker(self.filename, pagesize=self.kwargs["pagesize"])
+            for name in ("Author", "Title", "Subject", "Creator", "Producer", "Keywords"):
+                getattr(self.canvas, "set" + name)(self.kwargs.get(name.lower()))
             if build_error is not None:
                 raise build_error
-            self.filename.write(b"%PDF-fake-reportlab")
+            self.filename.write(fake_pdf(self.canvas._doc.info.format(None), comments))
 
     renderer = rl._Renderer(
         colors=SimpleNamespace(HexColor=lambda value: ("color", value)),
@@ -194,6 +297,10 @@ def fake_reportlab(*, build_error=None):
         spacer=FakeSpacer,
         table=FakeTable,
         table_style=FakeTableStyle,
+        canvas=RecordingCanvas,
+        pdfdoc=SimpleNamespace(
+            PDFInfo=FakeInfo, PDFDictionary=_FakeDictionary, PDFString=_pdf_string
+        ),
     )
     return renderer, state
 

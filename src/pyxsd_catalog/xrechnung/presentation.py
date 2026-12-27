@@ -14,6 +14,14 @@ renderer is explicitly loaded; importing this module never imports ReportLab.
 Rendering happens in memory (``BytesIO``) and returns a binary PDF document;
 nothing is written to a path.
 
+The output belongs to the invoice. ReportLab's default information entries
+(producer, creator, author, keywords, trapping flag, and dates) and the
+comment sentences it writes into the document header and trailer are
+suppressed: the information dictionary holds only the document's title and
+subject, and no byte of the file names the renderer. If the renderer's layout
+changes so that one of its comment sentences no longer appears exactly once,
+the render fails instead of publishing the renderer's name.
+
 Monetary and quantity values arrive as the document's exact lexical strings
 (``"336.9"`` is never converted to a float); two-decimal display formatting is
 a render-time decision applied with :class:`~decimal.Decimal`.
@@ -40,6 +48,12 @@ _MUTED = "#52606d"
 _RULE = "#e4e9ef"
 _PANEL = "#f8fafc"
 _HEADER_FILL = "#eef2f6"
+_SUBJECT = "Server-side invoice rendering"
+# Comment sentences ReportLab hard-codes into its document header and trailer.
+_RENDERER_COMMENTS = (
+    b"ReportLab Generated PDF document (opensource)",
+    b"ReportLab generated PDF document -- digest (opensource)",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +71,8 @@ class _Renderer:
     spacer: Any
     table: Any
     table_style: Any
+    canvas: Any
+    pdfdoc: Any
 
 
 def _load_reportlab() -> _Renderer:
@@ -67,6 +83,8 @@ def _load_reportlab() -> _Renderer:
     styles = import_module("reportlab.lib.styles")
     platypus = import_module("reportlab.platypus")
     units = import_module("reportlab.lib.units")
+    canvas = import_module("reportlab.pdfgen.canvas")
+    pdfdoc = import_module("reportlab.pdfbase.pdfdoc")
     return _Renderer(
         colors=colors,
         ta_left=enums.TA_LEFT,
@@ -79,6 +97,8 @@ def _load_reportlab() -> _Renderer:
         spacer=platypus.Spacer,
         table=platypus.Table,
         table_style=platypus.TableStyle,
+        canvas=canvas.Canvas,
+        pdfdoc=pdfdoc,
     )
 
 
@@ -378,8 +398,75 @@ def _story(renderer: _Renderer, facts: dict, styles: dict[str, Any]) -> list:
     return story
 
 
+# ---------------------------------------------------------------------------
+# Document-owned output: the renderer leaves no information of its own
+# ---------------------------------------------------------------------------
+
+
+def _document_canvas(renderer: _Renderer) -> type:
+    """Return the canvas class the layout hands to ``SimpleDocTemplate.build``.
+
+    ReportLab's document template instantiates the canvas for every build and
+    then applies the document's title and subject through its ordinary
+    setters. The canvas keeps a document-owned information dictionary that
+    writes only those two entries, instead of the renderer's default
+    producer, creator, author, keyword, trapping, and date entries.
+
+    The information object is the public ``info`` attribute of the canvas's
+    own document, reached exactly as ReportLab's template reaches it, and
+    ``PDFInfo.format`` is the serialization hook ReportLab calls when it
+    writes the dictionary.
+    """
+
+    class _DocumentInfo(renderer.pdfdoc.PDFInfo):
+        def format(self, document: object) -> bytes:
+            return renderer.pdfdoc.PDFDictionary(
+                {
+                    "Title": renderer.pdfdoc.PDFString(self.title),
+                    "Subject": renderer.pdfdoc.PDFString(self.subject),
+                }
+            ).format(document)
+
+    class _DocumentCanvas(renderer.canvas):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, **kwargs)
+            self._doc.info = _DocumentInfo()
+
+    return _DocumentCanvas
+
+
+def _without_renderer_comments(pdf: bytes) -> bytes:
+    """Blank the renderer's hard-coded comment sentences in *pdf*.
+
+    ReportLab writes its name into the binary header comment and into a
+    trailer comment beside ``/ID``; no template or canvas option removes
+    them. Comment text is ignored by PDF readers, and replacing each sentence
+    with spaces of the same length keeps every ``xref`` byte offset intact.
+    Each sentence must appear exactly once: an unexpected layout fails the
+    render instead of publishing the renderer's name.
+
+    :raises RuntimeError: A renderer comment sentence is missing or repeated.
+    """
+    for sentence in _RENDERER_COMMENTS:
+        if pdf.count(sentence) != 1:
+            raise RuntimeError(
+                f"ReportLab document layout changed: its comment {sentence!r} "
+                "does not appear exactly once"
+            )
+        pdf = pdf.replace(sentence, b" " * len(sentence))
+    return pdf
+
+
 def _render_facts_pdf_bytes(facts: Mapping[str, object], renderer: _Renderer) -> bytes:
-    """Render JSON-safe invoice *facts* to in-memory PDF bytes."""
+    """Render JSON-safe invoice *facts* to in-memory PDF bytes.
+
+    The document information holds only the invoice title and the
+    presentation subject; the renderer's default information entries and its
+    header and trailer comment sentences are not written.
+
+    :raises RuntimeError: The renderer's layout no longer carries each of its
+        comment sentences exactly once, so the comments cannot be blanked.
+    """
     facts = dict(facts)
     styles = _styles(renderer)
     buffer = BytesIO()
@@ -387,14 +474,14 @@ def _render_facts_pdf_bytes(facts: Mapping[str, object], renderer: _Renderer) ->
         buffer,
         pagesize=renderer.a4,
         title=_document_title(facts),
-        subject="Server-side invoice rendering",
+        subject=_SUBJECT,
         leftMargin=18 * renderer.mm,
         rightMargin=18 * renderer.mm,
         topMargin=18 * renderer.mm,
         bottomMargin=18 * renderer.mm,
     )
-    template.build(_story(renderer, facts, styles))
-    return buffer.getvalue()
+    template.build(_story(renderer, facts, styles), canvasmaker=_document_canvas(renderer))
+    return _without_renderer_comments(buffer.getvalue())
 
 
 def _render_pdf_bytes(document: Document, renderer: _Renderer) -> bytes:

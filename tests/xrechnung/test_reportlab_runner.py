@@ -37,7 +37,7 @@ from pyxsd_catalog.xrechnung import presentation
 from pyxsd_catalog.xrechnung import runners as runners_package
 from pyxsd_catalog.xrechnung.adapters import reportlab as rl
 from pyxsd_catalog.xrechnung.runners import reportlab as runner
-from xrechnung.conftest import REPORTLAB_UVX, pdf_text
+from xrechnung.conftest import REPORTLAB_UVX, assert_document_owned_pdf
 from xrechnung.fakes import (
     ADAPTER_ID,
     CAPABILITY,
@@ -657,8 +657,9 @@ def test_real_prepared_runner_renders_with_reportlab():
         action_id="real-runner",
     )
     pdf = pdf_of(result)
-    assert pdf.startswith(b"%PDF") and len(pdf) > 1000
-    text = pdf_text(pdf)
+    assert len(pdf) > 1000
+    # The prepared interpreter returns a PDF that owns only its information.
+    text = assert_document_owned_pdf(pdf, "Invoice INV-42")
     assert "336.90 EUR" in text
     assert "Supplier GmbH" in text
     assert "Customer AG" in text
@@ -671,6 +672,6 @@ def test_real_prepared_runner_renders_with_reportlab():
     result = run_transform(
         transform, ubl_document(), bindings={"ubl": binding(overridden)}, action_id="real-runner"
     )
-    text = pdf_text(pdf_of(result))
+    text = assert_document_owned_pdf(pdf_of(result), "Invoice INV-42")
     assert "Overridden Seller" in text
     assert "Supplier GmbH" not in text
