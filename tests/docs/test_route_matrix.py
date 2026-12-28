@@ -35,6 +35,7 @@ from pyxsd.catalog import (
     FormulaPreflight,
     ResourceCache,
     VerifiedResourceStore,
+    resolve_formula,
 )
 from pyxsd.pipeline import (
     DocumentProvenance,
@@ -321,6 +322,22 @@ def test_direct_and_indirect_routes_appear_without_generator_edits(generator, sy
     assert "No route is discovered for this formula." in text
     unused = _row(text, f"| `{NS}/format/unused@1` |")
     assert unused.endswith("| 0 | 0 |")
+    # The route table names the full source-to-target path, not only
+    # intermediate nodes, and the summary counts every documented section.
+    assert "| Format path |" in text
+    assert "| Intermediate formats |" not in text
+    for section in (
+        "Formats",
+        "Transform edges",
+        "Providers",
+        "Runtime requirements",
+        "Profiles",
+        "Formulas",
+    ):
+        assert f"| {section} |" in text, section
+    assert "| Profiles | 0 |" in text
+    indirect_row = _row(text, f"`{indirect.id}`")
+    assert f"{SOURCE}` → `{MID}` → `{TARGET}" in indirect_row, indirect_row
     # Every record the contribution declares is documented by canonical ID.
     for identity in (SOURCE, MID, TARGET, DIRECT, TO_MID, MID_TO_TARGET, PROVIDER, FORMULA):
         assert identity in text, identity
@@ -639,19 +656,78 @@ def test_committed_document_is_current_for_the_installed_catalog(generator, inst
     assert DOCUMENT.read_text(encoding="utf-8") == generator.render(catalog, store)
     committed = DOCUMENT.read_text(encoding="utf-8")
     preflight = FormulaPreflight(catalog, store)
+    counts = {"FormatRecord": 0, "TransformRecord": 0, "ProviderRecord": 0, "ProfileRecord": 0}
     for record in sorted(catalog.records.values(), key=lambda record: str(record.id)):
         kind = type(record).__name__
-        if kind in {"FormatRecord", "TransformRecord", "ProviderRecord", "ProfileRecord"}:
+        if kind in counts:
+            counts[kind] += 1
             assert str(record.id) in committed, str(record.id)
         elif kind == "FormulaRecord":
             assert str(record.id) in committed
             for route in preflight.describe(record).routes:
                 assert f"`{route.id}`" in committed, route.id
+    assert f"| Formats | {counts['FormatRecord']} |" in committed
+    assert f"| Transform edges | {counts['TransformRecord']} |" in committed
+    assert f"| Providers | {counts['ProviderRecord']} |" in committed
+    assert f"| Profiles | {counts['ProfileRecord']} |" in committed
+    assert "| Format path |" in committed
     assert not re.search(
         r"^\| `formula-route-[0-9a-f]{64}` \| (?:direct|indirect) \| `eligible` \| `(?!declared`)",
         committed,
         re.M,
     )
+
+
+def test_contributing_stylesheet_snippet_loads_and_describes_its_route(
+    generator, installed, tmp_path
+):
+    """The walkthrough's TOML snippet is a complete contribution as written."""
+    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    section = contributing.split("### Add a TOML-plus-stylesheet transform", 1)[1].split(
+        "### Add a fourth binding collection", 1
+    )[0]
+    snippets = [
+        body
+        for kind, body in re.findall(r"```(\w+)\n(.*?)```", section, re.DOTALL)
+        if kind == "toml"
+    ]
+    assert len(snippets) == 1
+    snippet = snippets[0]
+    assert "profile =" not in snippet
+    # Materialize the manifest and the manifest-anchored asset it declares,
+    # filling in the verified digest and size the walkthrough asks the author
+    # to compute.
+    asset = (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n'
+        b'<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">\n'
+        b'  <xsl:template match="/"><html xmlns="http://www.w3.org/1999/xhtml">'
+        b"<head><title>Foo</title></head><body><p>Foo</p></body></html></xsl:template>\n"
+        b"</xsl:stylesheet>\n"
+    )
+    package = tmp_path / "contribution"
+    (package / "foo/assets").mkdir(parents=True)
+    (package / "foo/assets/foo-xhtml.xsl").write_bytes(asset)
+    manifest = snippet.replace("<digest of the saved bytes>", hashlib.sha256(asset).hexdigest())
+    manifest = re.sub(r"byte_size = \d+", f"byte_size = {len(asset)}", manifest)
+    manifest_path = package / "publication.toml"
+    manifest_path.write_text(manifest, encoding="utf-8")
+    catalog = Catalog.discover(sources=[FileCatalogSource(manifest_path)])
+    assert str(catalog.get("catalog:pyxsd-catalog/format/foo@1").media_type) == (
+        "application/vnd.example.foo+xml"
+    )
+    formula = "catalog:pyxsd-catalog/formula/foo-xhtml@1"
+    assert str(resolve_formula(catalog, formula).formula.id) == formula
+    _installed, store = installed
+    report = FormulaPreflight(catalog, store).describe(formula)
+    assert len(report.routes) == 1
+    (route,) = report.routes
+    assert route.state == "declared"
+    assert [str(step.transform_id) for step in route.steps] == [
+        "catalog:pyxsd-catalog/transform/foo-xhtml@1"
+    ]
+    text = generator.render(catalog, store)
+    assert formula in text
+    assert f"`{route.id}`" in text
 
 
 def test_committed_document_check_mode_passes_from_the_command_line():

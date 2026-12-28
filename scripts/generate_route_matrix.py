@@ -274,7 +274,7 @@ def _formula_sections(reports: list[_FormulaReport]) -> Iterator[str]:
                     "Eligibility",
                     "Status",
                     "Steps (transport)",
-                    "Intermediate formats",
+                    "Format path",
                     "Resources",
                     "Structural remediation",
                 ),
@@ -332,6 +332,7 @@ def render(catalog: Catalog, store: VerifiedResourceStore) -> str:
                 ("Transform edges", str(len(transforms))),
                 ("Providers", str(len(_records(catalog, ProviderRecord)))),
                 ("Runtime requirements", str(len(_records(catalog, RequirementRecord)))),
+                ("Profiles", str(len(_records(catalog, ProfileRecord)))),
                 ("Formulas", str(len(formulas))),
                 (
                     "Route candidates",

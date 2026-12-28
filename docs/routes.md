@@ -23,6 +23,7 @@ or `blocked` verdict; local readiness never changes eligibility.
 | Transform edges | 17 |
 | Providers | 8 |
 | Runtime requirements | 9 |
+| Profiles | 2 |
 | Formulas | 4 |
 | Route candidates | 5 (5 eligible, 0 ineligible) |
 | Resources reached by routes | 7 |
@@ -126,7 +127,7 @@ Validate a self-contained static SVG Tiny 1.2 drawing and publish it to PDF thro
 | Preserves (every edge) | `resources` |
 | Shared requirements | — |
 
-| Route | Kind | Eligibility | Status | Steps (transport) | Intermediate formats | Resources | Structural remediation |
+| Route | Kind | Eligibility | Status | Steps (transport) | Format path | Resources | Structural remediation |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `formula-route-c9047ed0ca1b2de2d6e56d6a70a8204f8eb743a36e09961cc082af287beedb48` | indirect (2 steps) | `eligible` | `declared` | `catalog:pyxsd-catalog/transform/svg-xhtml-package@1` (`in-process`) → `catalog:pyxsd-catalog/transform/xhtml-pdf@1` (`in-process`) | `catalog:pyxsd-catalog/format/svg@1` → `catalog:pyxsd-catalog/format/xhtml-package@1` → `catalog:pyxsd-catalog/format/pdf@1` | `catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22` | — |
 
@@ -144,7 +145,7 @@ Validate a self-contained static SVG Tiny 1.2 drawing and render it to PNG with 
 | Preserves (every edge) | — |
 | Shared requirements | — |
 
-| Route | Kind | Eligibility | Status | Steps (transport) | Intermediate formats | Resources | Structural remediation |
+| Route | Kind | Eligibility | Status | Steps (transport) | Format path | Resources | Structural remediation |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `formula-route-ac46fa2593d01fd6453f71f5639c1426200bb18b5f8d993295fb1be5822b1094` | direct (1 step) | `eligible` | `declared` | `catalog:pyxsd-catalog/transform/svg-png-resvg@1` (`cli`) | `catalog:pyxsd-catalog/format/svg@1` → `catalog:pyxsd-catalog/format/png@1` | `catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22` | — |
 
@@ -162,7 +163,7 @@ Convert an XHTML document to DOCX through every compatible discovered Pandoc rou
 | Preserves (every edge) | — |
 | Shared requirements | — |
 
-| Route | Kind | Eligibility | Status | Steps (transport) | Intermediate formats | Resources | Structural remediation |
+| Route | Kind | Eligibility | Status | Steps (transport) | Format path | Resources | Structural remediation |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `formula-route-5b54a689427e849f47dfca964c4931574170431ea449df4497b5991cf808a710` | indirect (2 steps) | `eligible` | `declared` | `catalog:pyxsd-catalog/transform/xhtml-pandoc-ast@1` (`cli`) → `catalog:pyxsd-catalog/transform/pandoc-ast-docx@1` (`cli`) | `catalog:pyxsd-catalog/format/xhtml@1` → `catalog:pyxsd-catalog/format/pandoc-ast@1` → `catalog:pyxsd-catalog/format/docx@1` | `catalog:pyxsd-catalog/resource/pandoc-xml-validation-rnc@2` | — |
 
@@ -180,7 +181,7 @@ Render a validated XRechnung invoice to PDF.
 | Preserves (every edge) | `lexical-values` |
 | Shared requirements | — |
 
-| Route | Kind | Eligibility | Status | Steps (transport) | Intermediate formats | Resources | Structural remediation |
+| Route | Kind | Eligibility | Status | Steps (transport) | Format path | Resources | Structural remediation |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `formula-route-1c9fb2ba456011f366efbb93b181212b8702d30ecba10513ed69e482432ec4db` | indirect (3 steps) | `eligible` | `declared` | `catalog:pyxsd-catalog/transform/ubl-invoice-xhtml@1` (`in-process`) → `catalog:pyxsd-catalog/transform/xhtml-resources@1` (`in-process`) → `catalog:pyxsd-catalog/transform/xhtml-pdf@1` (`in-process`) | `catalog:pyxsd-catalog/format/ubl-invoice@1` → `catalog:pyxsd-catalog/format/xhtml@1` → `catalog:pyxsd-catalog/format/xhtml-package@1` → `catalog:pyxsd-catalog/format/pdf@1` | `catalog:pyxsd-catalog/resource/en16931-ubl-validation@validation-1.3.16`, `catalog:pyxsd-catalog/resource/ubl-invoice-2.3-xsd@2021-06-15`, `catalog:pyxsd-catalog/resource/ubl-invoice-xhtml-xsl@1`, `catalog:pyxsd-catalog/resource/xhtml-package-css@1`, `catalog:pyxsd-catalog/resource/xrechnung-ubl-validation@2.6.0` | — |
 | `formula-route-24d64a38c5aa64b4c8abfc674c28804a1042f132f515af7462236493a1c30bf0` | direct (1 step) | `eligible` | `declared` | `catalog:pyxsd-catalog/transform/xrechnung-reportlab-pdf@1` (`in-process`) | `catalog:pyxsd-catalog/format/ubl-invoice@1` → `catalog:pyxsd-catalog/format/pdf@1` | `catalog:pyxsd-catalog/resource/en16931-ubl-validation@validation-1.3.16`, `catalog:pyxsd-catalog/resource/ubl-invoice-2.3-xsd@2021-06-15`, `catalog:pyxsd-catalog/resource/xrechnung-ubl-validation@2.6.0` | — |

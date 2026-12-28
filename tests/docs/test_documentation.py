@@ -105,6 +105,14 @@ def _lower(text: str) -> str:
     return _flat(text).lower()
 
 
+def _has_sentence(text: str, *parts: str, lower: bool = False) -> bool:
+    sentences = re.split(r"(?<=[.!?])\s+", _flat(text))
+    if lower:
+        sentences = [sentence.lower() for sentence in sentences]
+        parts = tuple(part.lower() for part in parts)
+    return any(all(part in sentence for part in parts) for sentence in sentences)
+
+
 def _fences(document: str, *kinds: str) -> list[tuple[str, str]]:
     return [
         (match.group(1), match.group(2))
@@ -327,6 +335,8 @@ def test_readme_documents_the_declarative_contribution_model():
             "overrides=(goal,)",
             "installation or entry-point registration alone never activates",
             "never inherits the replaced record's supplier grant",
+            "`--catalog-override` requires `--catalog`",
+            "catalog_manifests",
         ),
         "version-1 locks": ("lock_version = 1", "there is no implementation field", "lock-stale"),
         "family ownership": (
@@ -979,6 +989,10 @@ def test_readme_documents_current_route_and_resource_contracts():
             "[contributing](contributing.md#what-you-can-contribute)",
             "scripts/generate_route_matrix.py --check",
         ),
+        "override cli and mcp": (
+            "`--catalog-override` requires `--catalog`",
+            "catalog_manifests",
+        ),
     }.items():
         missing = [phrase for phrase in phrases if phrase not in text]
         assert not missing, (concept, missing)
@@ -1114,7 +1128,7 @@ WALKTHROUGHS = {
         ),
         "keys": ("[formats.<name>]", 'representation = "', 'media_type = "'),
         "commands": (
-            '"$TEST_ENV/bin/python" -m pytest -q tests/formats/test_bare_formats.py',
+            '"$TEST_ENV/bin/python" -m pytest -q tests/packaging/test_wheel_contents.py',
             "python scripts/generate_route_matrix.py",
             "python scripts/generate_route_matrix.py --check",
         ),
@@ -1162,6 +1176,7 @@ WALKTHROUGHS = {
             "tests/foo/test_publication_routes.py",
         ),
         "keys": (
+            "[formats.foo]",
             "[resources.<name>]",
             "path = ",
             "sha256 = ",
@@ -1246,6 +1261,7 @@ WALKTHROUGHS = {
             "modes = [",
             "provider = <name>provider",
             '<name> = "pyxsd_catalog.foo.adapters.<name>:provider"',
+            "`bundle`",
         ),
         "commands": (
             '"$TEST_ENV/bin/python" -m pytest -q tests/foo/test_<name>_adapter.py',
@@ -1290,10 +1306,17 @@ def _walkthrough(heading: str) -> str:
     assert contributing.count(heading) == 1, heading
     start = contributing.index(heading) + len(heading)
     following = [
-        contributing.index(f"### {name}") for name in WALKTHROUGHS if f"### {name}" in contributing
+        offset
+        for offset in (
+            contributing.index(spec["heading"])
+            for spec in WALKTHROUGHS.values()
+            if spec["heading"] != heading
+        )
+        if offset > start
     ]
-    following = [offset for offset in following if offset > contributing.index(heading)]
-    return contributing[start : min(following) if following else len(contributing)]
+    section = contributing[start : min(following) if following else len(contributing)]
+    assert "\n### " not in section, heading
+    return section
 
 
 @pytest.mark.parametrize("name", sorted(WALKTHROUGHS))
@@ -1352,11 +1375,76 @@ def test_walkthroughs_are_complete_accurate_and_console_only():
             if command and not line.startswith("    "):
                 assert not command.startswith("pytest "), line
     # The private override walkthrough shows the exact scope in prose and the
-    # exact syntax in inline code.
+    # exact syntax in inline code, and names the CLI/MCP confirmation the
+    # override mechanism requires.
     override = _walkthrough(WALKTHROUGHS["replace one record for one application"]["heading"])
     assert '`project = FileCatalogSource(Path("private/override"), overrides=(GOAL,))`' in override
     assert '`GOAL = "catalog:pyxsd-catalog/formula/svg-png@1"`' in override
     assert 'catalog.overrides == {GOAL: "private/override/catalog.toml"}' in override
+    assert _has_sentence(override, "--catalog-override", "--catalog", "requires", lower=True)
+    assert "`--catalog PATH`" in override and "catalog_manifests" in override
+    # The stylesheet snippet declares its own input format and needs no
+    # undeclared profile record; the provider walkthrough names every valid
+    # requirement kind, including a composed `bundle`.
+    stylesheet = _walkthrough(WALKTHROUGHS["add a toml-plus-stylesheet transform"]["heading"])
+    assert "profile/foo@1" not in stylesheet
+    assert "[formats.foo]" in stylesheet
+    provider = _walkthrough(WALKTHROUGHS["add a reusable provider"]["heading"])
+    assert _has_sentence(provider, "`bundle`", "`data`", lower=True)
+
+
+def _console_lines(section: str) -> list[str]:
+    return [
+        line
+        for _, body in _fences(section, "console")
+        for line in body.splitlines()
+        if line.strip()
+    ]
+
+
+def _pytest_paths(line: str) -> list[str]:
+    return [token for token in line.split() if token.endswith(".py") and "/" in token]
+
+
+CONDITIONAL_MARKER = "# once created"
+
+
+def test_console_validation_paths_exist_or_are_marked_conditional():
+    """Every pytest path in a walkthrough command must exist, be the file the
+    walkthrough creates, or be explicitly conditional."""
+    declared = {
+        name: {item for item in spec["files"] if item.startswith(("tests/", "src/"))}
+        for name, spec in WALKTHROUGHS.items()
+    }
+    conditional: list[str] = []
+    for name, spec in WALKTHROUGHS.items():
+        section = _walkthrough(spec["heading"])
+        for line in _console_lines(section):
+            if "pytest" not in line:
+                continue
+            paths = _pytest_paths(line)
+            assert paths, line
+            for path in paths:
+                if (ROOT / path).is_file():
+                    continue
+                if CONDITIONAL_MARKER in line:
+                    conditional.append(path)
+                    continue
+                assert path in declared[name], (name, path)
+    assert "tests/formats/test_bare_formats.py" in conditional
+    # The bare-format validation block always runs an existing gate; only the
+    # focused format test is conditional on its creation.
+    bare = _walkthrough(WALKTHROUGHS["add a bare format"]["heading"])
+    unconditional = [
+        line for line in _console_lines(bare) if "pytest" in line and CONDITIONAL_MARKER not in line
+    ]
+    assert unconditional
+    assert all((ROOT / path).is_file() for line in unconditional for path in _pytest_paths(line))
+    conditional_lines = [
+        line for line in _console_lines(bare) if "pytest" in line and CONDITIONAL_MARKER in line
+    ]
+    assert len(conditional_lines) == 1
+    assert "tests/formats/test_bare_formats.py" in conditional_lines[0]
 
 
 def test_route_matrix_generator_contract_is_documented_and_shipped():
@@ -1385,5 +1473,14 @@ def test_route_matrix_generator_contract_is_documented_and_shipped():
     assert "python scripts/generate_route_matrix.py" in document
     assert "docs/superpowers" not in document
     assert not _fences(document, "sh", "python", "console")
+    # The route table names the full source-to-target path, not only
+    # intermediate nodes, and the summary counts every documented section.
+    assert "| Format path |" in document
+    assert "| Intermediate formats |" not in document
+    for section in ("Formats", "Transform edges", "Providers", "Runtime requirements", "Profiles"):
+        assert f"| {section} |" in document, section
+    generator = _text("scripts/generate_route_matrix.py")
+    assert '"Format path"' in generator and '"Profiles"' in generator
+    assert '"Intermediate formats"' not in generator
     for token in ("catalog_version = 2", "lock_version = 2", "ImplementationRecord"):
         assert token not in document

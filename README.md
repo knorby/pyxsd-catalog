@@ -549,10 +549,13 @@ and override chains fail closed. The replacement is confined to that
 replaced record's supplier grant. A different meaning needs a new record: a
 replacement that breaks a dependent contract (for example a transform whose
 ports no longer connect, or a schema whose language contradicts its binding)
-is a definition error, not a silent reroute. The CLI and MCP forms take the
-same explicit source with `--catalog-override FULL_ID` and `catalog_overrides`;
-a second definition of one ID in another explicit manifest is a conflict, not
-an override.
+is a definition error, not a silent reroute. The CLI passes
+`--catalog-override FULL_ID` together with `--catalog PATH`, the explicit
+source that defines the replacement: `--catalog-override` requires `--catalog`
+(a usage error without it), and `--installed-catalogs` only adds the installed
+records beside that explicit source. MCP takes the replacement manifest through
+`catalog_manifests` with `catalog_overrides`. A second definition of one ID in
+another explicit manifest is a conflict, not an override.
 
 ### Locks follow the selection
 

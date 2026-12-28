@@ -294,18 +294,24 @@ root_local_names = ["widget"]
 
 Create no package or `__init__.py`, edit no entry-point, and touch no
 provider, adapter, release-policy, or generator file; register nothing.
-Installed discovery
-reads the shared manifest recursively and `docs/routes.md` lists the node. The
-shipped revision pins that name the shared manifest in
+Installed discovery reads the shared manifest recursively and `docs/routes.md`
+lists the node. The shipped revision pins that name the shared manifest in
 `tests/packaging/test_wheel_contents.py`, `tests/pandoc/test_routes.py`,
 `tests/svg/test_publication_routes.py`, and `tests/xrechnung/test_records.py`
 record its current `manifest_revision` like a digest expectation and move with
 the bump.
 
 ```console
-$ "$TEST_ENV/bin/python" -m pytest -q tests/formats/test_bare_formats.py
+$ "$TEST_ENV/bin/python" -m pytest -q tests/packaging/test_wheel_contents.py
 $ python scripts/generate_route_matrix.py
 $ python scripts/generate_route_matrix.py --check
+```
+
+When the declaration needs its own regression, create the focused format test
+and run it as well:
+
+```console
+$ "$TEST_ENV/bin/python" -m pytest -q tests/formats/test_bare_formats.py  # once created
 ```
 
 ### Add a schema-only family
@@ -354,32 +360,49 @@ XSLT provider is core-owned and referenced by its full canonical ID
 - `src/pyxsd_catalog/foo/assets/<name>.xsl`: the stylesheet bytes.
 - `src/pyxsd_catalog/foo/manifests/publication.toml` with `catalog_version = 1`,
   `manifest_id = "foo/publication"`, `namespace = "pyxsd-catalog"`, and
-  `manifest_revision`. Declare the asset as a package-embedded
-  `[resources.<name>]` record with `revision`, `description`, `path = `
-  (package-root-relative), `sha256 = `, `byte_size = `, `media_type = `,
-  `license = `, and `role = `; the bytes are read lazily and verified on every
-  read. Declare one atomic edge in `[transforms.<name>]`: `revision`,
-  `description`, `input`, `output`, `provider = "catalog:pyxsd/provider/xslt@1"`,
+  `manifest_revision`. Declare the input format in the same manifest with
+  `[formats.<name>]` unless an installed family record already defines it; a
+  bare format is a record, not a package. Declare the asset as a
+  package-embedded `[resources.<name>]` record with `revision`, `description`,
+  `path = ` (package-root-relative), `sha256 = `, `byte_size = `,
+  `media_type = `, `license = `, and `role = `; the bytes are read lazily and
+  verified on every read. Declare one atomic edge in `[transforms.<name>]`:
+  `revision`, `description`, `input`, `output`,
+  `provider = "catalog:pyxsd/provider/xslt@1"`,
   `capability = "transform.xslt"`, `resources = { stylesheet = "resource/<name>@1" }`,
   `guarantees = [...]` (facts this edge establishes), and
   `preserves = [...]` (properties it carries through unchanged). Declare the goal
   in `[formulas.<name>]`: `revision`, `description`, `input`, `output`, and
   optionally `profile`, `required_bindings`, `resources`, `guarantees = `,
   `preserves = `, and `requirements`. A formula requires a property only when
-  every candidate edge declares it in `preserves`.
+  every candidate edge declares it in `preserves`. Add `profile = "profile/<name>@1"`
+  only when the family declares that profile and its `source_format` matches
+  the formula input; the snippet below omits it so the contribution stands on
+  its own.
 - `src/pyxsd_catalog/foo/SOURCES.md` with the asset's license evidence.
 - `tests/foo/test_publication_routes.py` for the route contract: the formula's
   candidates are structurally eligible, the edge composes with every compatible
   installed node, and the rendered output carries no library marker.
 
 Compute `sha256` and `byte_size` from the saved asset bytes (`shasum -a 256` and
-`wc -c`); the snippet below uses placeholders for them.
+`wc -c`); the snippet below uses placeholders for them. With the installed
+catalog and core, this manifest and asset load, `format/foo@1` and
+`catalog:pyxsd-catalog/formula/foo-xhtml@1` resolve, and the formula describes
+one structurally eligible route.
 
 ```toml
 catalog_version = 1
 manifest_id = "foo/publication"
 namespace = "pyxsd-catalog"
 manifest_revision = "1"
+
+[formats.foo]
+revision = "1"
+description = "Foo interchange document."
+representation = "xdm-document"
+media_type = "application/vnd.example.foo+xml"
+root_namespaces = ["urn:example:foo"]
+root_local_names = ["foo"]
 
 [resources.foo-xhtml-xsl]
 revision = "1"
@@ -407,7 +430,6 @@ revision = "1"
 description = "Present a validated Foo document as XHTML."
 input = "format/foo@1"
 output = "catalog:pyxsd-catalog/format/xhtml@1"
-profile = "profile/foo@1"
 preserves = ["lexical-values"]
 ```
 
@@ -492,7 +514,8 @@ calls family operations and never owns vocabulary semantics.
   `description`, `kind = "python"`, `distribution = "pyxsd-catalog"`,
   `entry_point = "<name>"`, and `capabilities = ["<capability>"]`. Declare each
   runtime prerequisite in `[requirements.<name>]` with `revision`,
-  `description`, `layer` (`python` or `non-python`), `kind` (`extra`,
+  `description`, `layer` (`data` for a `bundle`, `python`, or `non-python`),
+  `kind` (`bundle` composing another formula's content, `extra`,
   `distribution`, `runner`, `executable`, `native-library`, or `service`),
   `requires = { ... }`, and `setup = { summary = "...", channels = { ... } }`;
   the setup text is display-only guidance and nothing evaluates it. Content
@@ -599,10 +622,15 @@ not an override. Other applications are unchanged because nothing is
 registered or installed. Supplier trust stays bound to the replacement's own
 provenance: the replacement never inherits the replaced record's supplier
 grant, and a replacement that breaks a dependent contract is a definition
-error rather than a silent reroute. The CLI and MCP forms take the same
-explicit source with `--catalog-override FULL_ID` and `catalog_overrides`.
-The override is recorded in lock provenance; `docs/routes.md` documents the
-installed records and is unaffected.
+error rather than a silent reroute. The CLI passes `--catalog-override FULL_ID`
+together with `--catalog PATH`, naming the explicit source that defines the
+replacement: `--catalog-override` requires `--catalog` (a usage error without
+it), and `--installed-catalogs` only adds the installed records beside that
+explicit source. MCP takes the replacement manifest through `catalog_manifests`
+with `catalog_overrides`. A second definition of the same ID in another
+explicit manifest is a conflict, not an override. The override is recorded in
+lock provenance; `docs/routes.md` documents the installed records and is
+unaffected.
 
 ```console
 $ "$TEST_ENV/bin/python" -m pytest -q tests/integration/test_toml_formula.py
