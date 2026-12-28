@@ -68,7 +68,6 @@ FULL_IDS = (
     f"{NS}/format/pdf@1",
     f"{NS}/format/xhtml-package@1",
     f"{NS}/profile/svg-tiny-1.2@1",
-    f"{NS}/requirement/svg-tiny-1.2@1",
     f"{NS}/requirement/resvg-cli@1",
     f"{NS}/provider/resvg@1",
     f"{NS}/formula/svg-png@1",

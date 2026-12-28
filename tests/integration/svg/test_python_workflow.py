@@ -25,7 +25,6 @@ from workflow_support import (
     CLI_REQUIREMENT_ID,
     COLLECTION_KEY,
     CYCLE_DRAWING,
-    DATA_REQUIREMENT_ID,
     DRAWING,
     ENTRY_VALUE,
     INNER_RECTS_SELECT,
@@ -162,7 +161,7 @@ def test_metadata_and_preflight_need_no_process_network_or_supplier_import():
 
         catalog = Catalog.discover()
         for identifier in (
-            {SCHEMA_ID!r}, {RESOURCE_ID!r}, {PROFILE_ID!r}, {DATA_REQUIREMENT_ID!r},
+            {SCHEMA_ID!r}, {RESOURCE_ID!r}, {PROFILE_ID!r},
             {CLI_REQUIREMENT_ID!r}, {RESVG_PROVIDER_ID!r}, {WEASY_PROVIDER_ID!r},
             {SVG_PNG_TRANSFORM_ID!r}, {SVG_XHTML_TRANSFORM_ID!r},
             {XHTML_PDF_TRANSFORM_ID!r}, {SVG_PNG_FORMULA_ID!r}, {SVG_PDF_FORMULA_ID!r},
@@ -180,8 +179,10 @@ def test_metadata_and_preflight_need_no_process_network_or_supplier_import():
         assert all(candidate.state == "declared" for candidate in pdf_report.candidates)
         resolved = resolve_formula(catalog, {SVG_PNG_FORMULA_ID!r})
         assert resolved.profile is not None and str(resolved.profile.id) == {PROFILE_ID!r}
-        assert {DATA_REQUIREMENT_ID!r} in resolved.requirements
-        assert str(resolved.requirements[{DATA_REQUIREMENT_ID!r}].requires["resource"]) == "resource/svg-tiny-1.2@2008-12-22"
+        assert dict(resolved.requirements) == {{}}
+        assert [str(item.id) for item in catalog.schema_source({SCHEMA_ID!r}).closure] == [
+            {RESOURCE_ID!r}
+        ]
         for module in (
             "pyxsd_catalog.svg.geometry",
             "pyxsd_catalog.svg.extensions",
@@ -454,7 +455,7 @@ output = "catalog:pyxsd-catalog/format/xhtml@1"
     import_bundle(bundle_path, catalog=catalog, store=import_store)
     assert import_store.contains(resource)
 
-    # The W3C archive is a declared data requirement of the installed SVG
+    # The W3C archive is a direct schema-closure resource of the installed SVG
     # formulas; its bundle selections carry the verified archive source bytes.
     svg_catalog = Catalog.discover()
     svg_cache = shared_svg_cache()
@@ -462,7 +463,8 @@ output = "catalog:pyxsd-catalog/format/xhtml@1"
         ResourceCache(svg_cache), ResourceLimits(source_bytes=SOURCE_BYTES)
     )
     svg_resolved = resolve_formula(svg_catalog, SVG_PNG_FORMULA_ID)
-    assert DATA_REQUIREMENT_ID in svg_resolved.requirements
+    assert dict(svg_resolved.requirements) == {}
+    assert [str(item.id) for item in svg_catalog.schema_source(SCHEMA_ID).closure] == [RESOURCE_ID]
     svg_bundle = tmp_path / "svg-png.tar.zst"
     index = build_bundle(
         svg_resolved,

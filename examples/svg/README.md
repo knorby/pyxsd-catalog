@@ -32,7 +32,6 @@ is registered under the `pyxsd.bindings` entry-point group as `svg`
 | Verified archive | `catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22` |
 | Schema | `catalog:pyxsd-catalog/schema/svg-tiny-1.2@1` (RELAX NG from the dated W3C archive; `extensions = "declared"`) |
 | Shared validation profile | `catalog:pyxsd-catalog/profile/svg-tiny-1.2@1` (gate `svg-valid` on `svg-rng`, binding `svg`) |
-| Data requirement | `catalog:pyxsd-catalog/requirement/svg-tiny-1.2@1` |
 | PNG goal | `catalog:pyxsd-catalog/formula/svg-png@1` (one atomic edge, `transform/svg-png-resvg@1`, provider `provider/resvg@1`, capability `render.svg.png`, requirement `requirement/resvg-cli@1`: `resvg` `==0.51.0`) |
 | PNG format | `catalog:pyxsd-catalog/format/png@1` (`image/png`, `binary`) |
 | PDF goal | `catalog:pyxsd-catalog/formula/svg-pdf@1` (discovered chain: `transform/svg-xhtml-package@1` into `catalog:pyxsd-catalog/format/xhtml-package@1`, then the shared `transform/xhtml-pdf@1`; no chain is authored) |

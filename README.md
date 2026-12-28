@@ -510,7 +510,7 @@ override.mkdir(exist_ok=True)
     'manifest_revision = "1"\n\n[formulas."svg-png"]\nrevision = "1"\n'
     'description = "Project-local wording of the PNG goal; ports, profile, and constraints are unchanged."\n'
     'input = "format/svg@1"\noutput = "format/png@1"\nprofile = "profile/svg-tiny-1.2@1"\n'
-    'required_bindings = ["svg"]\nrequirements = ["requirement/svg-tiny-1.2@1"]\nguarantees = ["valid-svg"]\n',
+    'required_bindings = ["svg"]\nguarantees = ["valid-svg"]\n',
     encoding="utf-8",
 )
 baseline = FileCatalogSource("private")

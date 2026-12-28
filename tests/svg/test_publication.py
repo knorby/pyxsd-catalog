@@ -42,7 +42,6 @@ NS = f"catalog:{NAMESPACE}"
 SCHEMA_ID = f"{NS}/schema/svg-tiny-1.2@1"
 RESOURCE_ID = f"{NS}/resource/svg-tiny-1.2@2008-12-22"
 PROFILE_ID = f"{NS}/profile/svg-tiny-1.2@1"
-REQUIREMENT_ID = f"{NS}/requirement/svg-tiny-1.2@1"
 COLLECTION_KEY = f"{NAMESPACE}:svg@1"
 ENTRY_VALUE = "pyxsd_catalog.svg.extensions:svg_extensions"
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -417,9 +416,10 @@ def test_static_drawing_budgets_and_document_contract(monkeypatch: pytest.Monkey
         publication.static_drawing(stale_doc)
 
 
-def test_profile_policy_and_data_closure_target_svg_rng(catalog, svg_cache):
+def test_profile_policy_and_direct_resource_closure_target_svg_rng(catalog, svg_cache):
     assert publication.PROFILE_ID == PROFILE_ID
-    assert publication.REQUIREMENT_ID == REQUIREMENT_ID
+    assert not hasattr(publication, "REQUIREMENT_ID")
+    assert "REQUIREMENT_ID" not in publication.__all__
     for name in ("drawing_from_input", "drawing_viewport", "static_drawing", "svg_rng_factory"):
         doc = getattr(publication, name).__doc__
         assert doc and ":param" in doc and ":returns:" in doc
@@ -442,9 +442,14 @@ def test_profile_policy_and_data_closure_target_svg_rng(catalog, svg_cache):
     assert off.claims[0].operations_enabled is False
     assert off.claims[0].validation_enabled is False
 
-    # The shared data requirement resolves the pinned archive record closure.
-    requirement = catalog.get(REQUIREMENT_ID)
-    assert str(requirement.requires["resource"]) == "resource/svg-tiny-1.2@2008-12-22"
+    # The pinned archive is reached directly through the schema closure, with
+    # no synthetic data requirement record.
+    with pytest.raises(KeyError):
+        catalog.get(f"{NS}/requirement/svg-tiny-1.2@1")
+    schema = catalog.get(SCHEMA_ID)
+    assert [str(item.to_id()) for item in schema.closure] == [RESOURCE_ID]
+    source = catalog.schema_source(SCHEMA_ID)
+    assert [str(item.id) for item in source.closure] == [RESOURCE_ID]
     resource = catalog.get(RESOURCE_ID)
     assert resource.entry_sha256 == (
         "e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7"

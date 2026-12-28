@@ -97,14 +97,20 @@ assert sorted(path.name for path in (package_root / "manifests").glob("*.toml"))
 base = Path("cache")
 catalog = Catalog.discover()
 sources, records, formulas = sys.argv[1], sys.argv[2], sys.argv[3]
-assert catalog.sources == tuple(f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}" for manifest_id in sources.split())
+catalog_sources = tuple(source for source in catalog.sources if source.startswith("installed:pyxsd-catalog:"))
+assert catalog_sources == tuple(f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}" for manifest_id in sources.split())
+assert "installed:pyxsd:pyxsd:providers" in catalog.sources
 assert not catalog.aliases
 ids = {str(record_id) for record_id in catalog.records}
-assert records.split() and set(records.split()) <= ids
-assert all(record_id.startswith("catalog:pyxsd-catalog/") for record_id in ids)
+catalog_ids = {record_id for record_id in ids if record_id.startswith("catalog:pyxsd-catalog/")}
+assert records.split() and set(records.split()) <= catalog_ids
+assert ids - catalog_ids == {"catalog:pyxsd/provider/xslt@1"}
 
 points = {group: {ep.name: ep.value for ep in entry_points(group=group)} for group in ("pyxsd.catalog", "pyxsd.providers", "pyxsd.bindings")}
-assert points["pyxsd.catalog"] == {"pyxsd-catalog": "pyxsd_catalog.catalog:source"}
+assert points["pyxsd.catalog"] == {
+    "pyxsd": "pyxsd.catalog:core_catalog_source",
+    "pyxsd-catalog": "pyxsd_catalog.catalog:source",
+}
 assert points["pyxsd.providers"] == PROVIDERS
 assert points["pyxsd.bindings"] == BINDINGS
 assert not [value for values in points.values() for value in values.values() if value.startswith("pyxsd_catalog.adapters")]
@@ -134,7 +140,7 @@ for name in formulas.split(","):
     assert all(candidate.instructions for candidate in report.candidates), formula
 assert sorted(name for name in sys.modules if name.startswith("pyxsd_catalog")) == ["pyxsd_catalog", "pyxsd_catalog.catalog"]
 assert not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
-print("discovered", len(catalog.sources), "manifests and", len(ids), "records")
+print("discovered", len(catalog_sources), "manifests and", len(ids), "records")
 """
 
 
@@ -238,7 +244,7 @@ def test_installed_base_wheel_reports_missing_backends_without_installing(instal
     # ``info`` works with every backend absent and resolves nothing.
     declared = described.stdout
     for heading in (
-        "data/resource catalog:pyxsd-catalog/requirement/svg-tiny-1.2@1 declared",
+        "catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22 declared",
         "non-python/executable catalog:pyxsd-catalog/requirement/weasyprint-cli@1 declared",
         "python/extra catalog:pyxsd-catalog/requirement/weasyprint-python@1 declared",
         "python/runner catalog:pyxsd-catalog/requirement/weasyprint-runner@1 declared",
@@ -247,6 +253,7 @@ def test_installed_base_wheel_reports_missing_backends_without_installing(instal
         "catalog:pyxsd-catalog/transform/svg-xhtml-package@1 (in-process) declared",
     ):
         assert heading in declared, heading
+    assert "requirement/svg-tiny-1.2@1" not in declared
     (route,) = [
         line.strip() for line in declared.splitlines() if line.strip().startswith("formula-route-")
     ]
@@ -260,7 +267,7 @@ def test_installed_base_wheel_reports_missing_backends_without_installing(instal
     report = checked.stdout
     # ``check`` reports the actual states and never converts a document.
     for heading in (
-        "data/resource catalog:pyxsd-catalog/requirement/svg-tiny-1.2@1 missing",
+        "catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22 missing",
         "non-python/executable catalog:pyxsd-catalog/requirement/weasyprint-cli@1 missing",
         "python/extra catalog:pyxsd-catalog/requirement/weasyprint-python@1 incompatible",
         "python/runner catalog:pyxsd-catalog/requirement/weasyprint-runner@1 incompatible",
@@ -272,6 +279,7 @@ def test_installed_base_wheel_reports_missing_backends_without_installing(instal
         "catalog:pyxsd-catalog/transform/xhtml-pdf@1 (runner) blocked",
     ):
         assert heading in report, heading
+    assert "requirement/svg-tiny-1.2@1" not in report
     (route,) = [
         line.strip() for line in report.splitlines() if line.strip().startswith("formula-route-")
     ]

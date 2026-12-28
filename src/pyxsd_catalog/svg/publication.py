@@ -48,11 +48,9 @@ if TYPE_CHECKING:
     from pyxsd import ExtensionPolicy, Extensions
 
 PROFILE_ID = "catalog:pyxsd-catalog/profile/svg-tiny-1.2@1"
-REQUIREMENT_ID = "catalog:pyxsd-catalog/requirement/svg-tiny-1.2@1"
 
 __all__ = [
     "PROFILE_ID",
-    "REQUIREMENT_ID",
     "drawing_from_input",
     "drawing_viewport",
     "static_drawing",

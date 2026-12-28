@@ -99,9 +99,6 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         EN16931_SCHEMA,
         XRECHNUNG_SCHEMA,
         PROFILE,
-        f"{NS}/requirement/ubl-invoice-xsd@1",
-        f"{NS}/requirement/en16931-validation@1",
-        f"{NS}/requirement/xrechnung-validation@1",
     ):
         located[ref] = validation
     for ref in (
@@ -137,6 +134,19 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         assert record.provenance.entry_point == "pyxsd-catalog"
         assert record.provenance.base_directory is None
         assert record.provenance.package == PackageLocator("pyxsd_catalog", "")
+    for removed in (
+        f"{NS}/requirement/ubl-invoice-xsd@1",
+        f"{NS}/requirement/en16931-validation@1",
+        f"{NS}/requirement/xrechnung-validation@1",
+    ):
+        with pytest.raises(KeyError):
+            catalog.get(removed)
+    for schema_id, resource_id in (
+        (EN16931_SCHEMA, EN16931_RESOURCE),
+        (XRECHNUNG_SCHEMA, XRECHNUNG_RESOURCE),
+        (UBL_SCHEMA, UBL_RESOURCE),
+    ):
+        assert [str(item.id) for item in catalog.schema_source(schema_id).closure] == [resource_id]
 
 
 @pytest.mark.parametrize(
@@ -145,7 +155,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         (
             "xrechnung/manifests/validation.toml",
             "xrechnung/validation",
-            {"profiles", "requirements", "resources", "schemas"},
+            {"profiles", "resources", "schemas"},
         ),
         (
             "xrechnung/manifests/publication.toml",
@@ -419,26 +429,8 @@ def test_atomic_edges_own_bindings_resources_guarantees_and_modes(catalog: Catal
     assert package.modes == (TransformMode("in-process"),)
 
 
-def test_requirements_are_display_only_data(catalog: Catalog):
+def test_runtime_requirements_are_display_only_data(catalog: Catalog):
     expected = {
-        "ubl-invoice-xsd": (
-            "data",
-            "resource",
-            {"resource": "resource/ubl-invoice-2.3-xsd@2021-06-15"},
-            None,
-        ),
-        "en16931-validation": (
-            "data",
-            "resource",
-            {"resource": "resource/en16931-ubl-validation@validation-1.3.16"},
-            None,
-        ),
-        "xrechnung-validation": (
-            "data",
-            "resource",
-            {"resource": "resource/xrechnung-ubl-validation@2.6.0"},
-            None,
-        ),
         "reportlab-python": (
             "python",
             "extra",
@@ -470,6 +462,20 @@ def test_requirements_are_display_only_data(catalog: Catalog):
     assert isinstance(runner, RequirementRecord)
     assert runner.setup["uvx"] == REPORTLAB_UVX
     assert "channels" not in runner.setup
+    # Content resources are direct schema closures, not requirement records.
+    for removed in (
+        f"{NS}/requirement/ubl-invoice-xsd@1",
+        f"{NS}/requirement/en16931-validation@1",
+        f"{NS}/requirement/xrechnung-validation@1",
+    ):
+        with pytest.raises(KeyError):
+            catalog.get(removed)
+    for schema_id, resource_id in (
+        (EN16931_SCHEMA, EN16931_RESOURCE),
+        (XRECHNUNG_SCHEMA, XRECHNUNG_RESOURCE),
+        (UBL_SCHEMA, UBL_RESOURCE),
+    ):
+        assert [str(item.id) for item in catalog.schema_source(schema_id).closure] == [resource_id]
 
 
 def test_formula_is_a_goal_with_constraints_and_names_no_chain(catalog: Catalog):
@@ -483,11 +489,7 @@ def test_formula_is_a_goal_with_constraints_and_names_no_chain(catalog: Catalog)
     assert dict(formula.resources) == {}
     assert formula.required_bindings == ("ubl",)
     assert formula.guarantees == ("valid-invoice", "preserves-lexical-values")
-    assert [canonical(item) for item in formula.requirements] == [
-        f"{NS}/requirement/ubl-invoice-xsd@1",
-        f"{NS}/requirement/en16931-validation@1",
-        f"{NS}/requirement/xrechnung-validation@1",
-    ]
+    assert formula.requirements == ()
     assert set(formula.__dataclass_fields__) == {
         "_catalog_kind",
         "namespace",
@@ -502,6 +504,7 @@ def test_formula_is_a_goal_with_constraints_and_names_no_chain(catalog: Catalog)
         "resources",
         "required_bindings",
         "guarantees",
+        "preserves",
         "requirements",
     }
 
@@ -509,18 +512,24 @@ def test_formula_is_a_goal_with_constraints_and_names_no_chain(catalog: Catalog)
     assert resolved.formula is formula
     assert resolved.profile is catalog.get(PROFILE)
     assert dict(resolved.resources) == {}
-    assert sorted(str(item) for item in resolved.requirements) == [
-        f"{NS}/requirement/en16931-validation@1",
-        f"{NS}/requirement/ubl-invoice-xsd@1",
-        f"{NS}/requirement/xrechnung-validation@1",
-    ]
+    assert dict(resolved.requirements) == {}
+    assert {
+        str(item.id)
+        for item in catalog.schema_source(UBL_SCHEMA).closure
+        + catalog.schema_source(EN16931_SCHEMA).closure
+        + catalog.schema_source(XRECHNUNG_SCHEMA).closure
+    } == {UBL_RESOURCE, EN16931_RESOURCE, XRECHNUNG_RESOURCE}
     assert not hasattr(resolved, "implementations")
 
 
 def test_no_implementation_records_or_old_namespace_remain(catalog: Catalog):
     assert "implementation" not in {kind.value for kind in CatalogKind}
     assert not any("/implementation/" in str(record_id) for record_id in catalog.records)
-    assert {str(record.namespace) for record in catalog.records.values()} == {NAMESPACE}
+    core_records = [
+        record for record in catalog.records.values() if str(record.namespace) != NAMESPACE
+    ]
+    assert [str(record.id) for record in core_records] == ["catalog:pyxsd/provider/xslt@1"]
+    assert "pyxsd.official" not in {str(record.namespace) for record in catalog.records.values()}
 
 
 def test_old_xrechnung_files_and_flat_adapter_layout_are_absent():
@@ -611,6 +620,11 @@ def test_record_inspection_imports_no_adapter_or_renderer():
             "profile": str(resolved.profile.id),
             "requirements": sorted(str(key) for key in resolved.requirements),
             "resources": list(resolved.resources),
+            "validation_resources": sorted(
+                str(item.id)
+                for schema_id in ({EN16931_SCHEMA!r}, {XRECHNUNG_SCHEMA!r}, {UBL_SCHEMA!r})
+                for item in catalog.schema_source(schema_id).closure
+            ),
             "ids": ids,
         }}))
         """
@@ -630,12 +644,11 @@ def test_record_inspection_imports_no_adapter_or_renderer():
         "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/validation",
     ]
     assert payload["profile"] == PROFILE
-    assert payload["requirements"] == [
-        f"{NS}/requirement/en16931-validation@1",
-        f"{NS}/requirement/ubl-invoice-xsd@1",
-        f"{NS}/requirement/xrechnung-validation@1",
-    ]
+    assert payload["requirements"] == []
     assert payload["resources"] == []
+    assert payload["validation_resources"] == sorted(
+        [UBL_RESOURCE, EN16931_RESOURCE, XRECHNUNG_RESOURCE]
+    )
     assert set(payload["ids"]) == {
         FORMULA,
         PROFILE,
@@ -650,9 +663,6 @@ def test_record_inspection_imports_no_adapter_or_renderer():
         SAMPLE_RESOURCE,
         EN16931_SCHEMA,
         XRECHNUNG_SCHEMA,
-        f"{NS}/requirement/ubl-invoice-xsd@1",
-        f"{NS}/requirement/en16931-validation@1",
-        f"{NS}/requirement/xrechnung-validation@1",
         f"{NS}/requirement/reportlab-python@1",
         f"{NS}/requirement/reportlab-runner@1",
     }

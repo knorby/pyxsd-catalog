@@ -521,7 +521,11 @@ def test_asset_toml_outside_manifests_is_not_a_catalog_manifest(tmp_path, catalo
     assert "package:pyxsd_catalog:xrechnung/manifests/publication.toml" in payload["sources"]
     assert "package:pyxsd_catalog:xrechnung/manifests/validation.toml" in payload["sources"]
     assert not [source for source in payload["sources"] if "assets" in source]
-    assert payload["ids"] == sorted(str(record_id) for record_id in catalog.records)
+    assert payload["ids"] == sorted(
+        str(record_id)
+        for record_id in catalog.records
+        if str(record_id).startswith("catalog:pyxsd-catalog/")
+    )
 
 
 def test_private_file_backed_path_resources_stay_inside_their_manifest_directory(tmp_path):

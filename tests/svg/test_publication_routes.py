@@ -80,7 +80,6 @@ from pyxsd.xdm import XdmDocument
 from pyxsd_catalog.svg.publication import static_drawing
 from svg.conftest import (
     CLI_REQUIREMENT_ID,
-    DATA_REQUIREMENT_ID,
     ENTRY_VALUE,
     FIXTURES,
     NS,
@@ -118,7 +117,6 @@ BASE64_TYPE = "{http://www.w3.org/2001/XMLSchema}base64Binary"
 SVG_PUBLICATION = PACKAGE / "svg" / "manifests" / "publication.toml"
 SVG_PUBLICATION_IDS = {
     PROFILE_ID,
-    DATA_REQUIREMENT_ID,
     RESVG_PROVIDER_ID,
     CLI_REQUIREMENT_ID,
     SVG_PNG_TRANSFORM_ID,
@@ -258,8 +256,12 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
         assert record.provenance.package == PackageLocator("pyxsd_catalog", "")
     # T13's declarative SVG schema, resource, format, and operations collection remain.
     assert "installed:pyxsd-catalog:pyxsd-catalog:svg/operations" in catalog.sources
-    assert str(catalog.get(SCHEMA_ID).resource.to_id()) == RESOURCE_ID
+    schema = catalog.get(SCHEMA_ID)
+    assert str(schema.resource.to_id()) == RESOURCE_ID
+    assert [str(item.to_id()) for item in schema.closure] == [RESOURCE_ID]
     assert str(catalog.get(SVG_FORMAT_ID).id) == SVG_FORMAT_ID
+    with pytest.raises(KeyError):
+        catalog.get(f"{NS}/requirement/svg-tiny-1.2@1")
 
 
 def test_svg_publication_manifest_is_version_1_with_logical_identity():
@@ -324,7 +326,7 @@ def test_png_format_is_a_standalone_family_node_with_unique_shared_ports(catalog
             catalog.get(old)
 
 
-def test_profile_and_data_requirement_keep_exact_contract(catalog: Catalog):
+def test_profile_and_direct_resource_closure_keep_exact_contract(catalog: Catalog):
     assert isinstance(catalog.get(PROFILE_ID), ProfileRecord)
     profile = catalog.get(PROFILE_ID)
     assert profile.revision == "1"
@@ -339,12 +341,16 @@ def test_profile_and_data_requirement_keep_exact_contract(catalog: Catalog):
     assert profile.outputs == ()
     assert profile.metadata == {}
 
-    requirement = catalog.get(DATA_REQUIREMENT_ID)
-    assert isinstance(requirement, RequirementRecord)
-    assert requirement.revision == "1"
-    assert (requirement.layer, requirement.kind) == ("data", "resource")
-    assert requirement.requires["resource"] == "resource/svg-tiny-1.2@2008-12-22"
-    assert "W3C SVG Tiny 1.2" in requirement.setup["summary"]
+    # The archive is reached directly through the schema closure, with no
+    # synthetic data requirement record.
+    with pytest.raises(KeyError):
+        catalog.get(f"{NS}/requirement/svg-tiny-1.2@1")
+    schema = catalog.get(SCHEMA_ID)
+    assert str(schema.resource.to_id()) == RESOURCE_ID
+    assert [str(item.to_id()) for item in schema.closure] == [RESOURCE_ID]
+    source = catalog.schema_source(SCHEMA_ID)
+    assert [str(item.id) for item in source.closure] == [RESOURCE_ID]
+    assert source.extensions == "declared"
     resource = catalog.get(RESOURCE_ID)
     assert resource.entry_sha256 == (
         "e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7"
@@ -425,12 +431,13 @@ def test_formulas_are_goals_and_constraints_while_edges_are_atomic(catalog: Cata
         assert str(formula.profile.to_id()) == PROFILE_ID
         assert formula.required_bindings == ("svg",)
         assert formula.guarantees == ("valid-svg",)
-        assert [str(ref.to_id()) for ref in formula.requirements] == [DATA_REQUIREMENT_ID]
+        assert formula.requirements == ()
         assert dict(formula.resources) == {}
         assert not hasattr(formula, "steps")
         resolved = resolve_formula(catalog, formula_id)
         assert str(resolved.profile.id) == PROFILE_ID
-        assert set(resolved.requirements) == {DATA_REQUIREMENT_ID}
+        assert dict(resolved.requirements) == {}
+        assert [str(item.id) for item in catalog.schema_source(SCHEMA_ID).closure] == [RESOURCE_ID]
         assert not hasattr(resolved, "implementations")
 
     assert "implementation" not in {kind.value for kind in CatalogKind}
@@ -494,7 +501,8 @@ def test_old_flat_svg_layout_removed_and_family_modules_present():
     from pyxsd_catalog.svg import publication
 
     assert publication.PROFILE_ID == PROFILE_ID
-    assert publication.REQUIREMENT_ID == DATA_REQUIREMENT_ID
+    assert not hasattr(publication, "REQUIREMENT_ID")
+    assert "REQUIREMENT_ID" not in publication.__all__
     # src layout is gone from the working tree as well.
     assert not (ROOT / "src" / "pyxsd_catalog" / "adapters" / "resvg").exists()
     assert not (ROOT / "src" / "pyxsd_catalog" / "adapters" / "svg_xhtml").exists()
@@ -615,6 +623,7 @@ def test_inspection_preflight_metadata_and_locks_import_no_adapter_renderer_or_s
             described[formula] = {{
                 "routes": len(report.routes),
                 "candidates": sorted(item.requirement_id for item in report.candidates),
+                "resources": sorted(item.resource_id for item in report.resources),
             }}
         CatalogLock.create(
             catalog, {SVG_PNG_FORMULA_ID!r}, transforms=[{SVG_PNG_TRANSFORM_ID!r}]
@@ -652,8 +661,12 @@ def test_inspection_preflight_metadata_and_locks_import_no_adapter_renderer_or_s
         PUBLICATION_SOURCE,
     ]
     for formula in (SVG_PNG_FORMULA_ID, SVG_PDF_FORMULA_ID):
-        assert payload["resolved"][formula] == [PROFILE_ID, [DATA_REQUIREMENT_ID]]
-        assert DATA_REQUIREMENT_ID in payload["described"][formula]["candidates"]
+        assert payload["resolved"][formula] == [PROFILE_ID, []]
+        assert payload["described"][formula]["resources"] == [RESOURCE_ID]
+        assert not any(
+            "requirement/svg-tiny-1.2@" in candidate
+            for candidate in payload["described"][formula]["candidates"]
+        )
         assert payload["described"][formula]["routes"] >= 1
     assert CLI_REQUIREMENT_ID in payload["described"][SVG_PNG_FORMULA_ID]["candidates"]
     assert CLI_REQUIREMENT_ID not in payload["described"][SVG_PDF_FORMULA_ID]["candidates"]
