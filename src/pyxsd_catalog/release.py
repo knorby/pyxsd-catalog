@@ -437,6 +437,8 @@ def _package_contents(
             data = read(member)
             if not data.strip():
                 _fail(f"family notice {member} is empty")
+            if len(data) != size:
+                _fail(f"family notice {member} size does not match its member header")
             notices[member] = {
                 "member": member,
                 "sha256": hashlib.sha256(data).hexdigest(),
@@ -456,7 +458,10 @@ def _package_contents(
             _fail(f"declared package asset {member} is missing")
         if members[member] != entry["size"]:
             _fail(f"package asset {member} size does not match its declaration")
-        if hashlib.sha256(read(member)).hexdigest() != entry["sha256"]:
+        data = read(member)
+        if len(data) != entry["size"]:
+            _fail(f"package asset {member} size does not match its member header")
+        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
             _fail(f"package asset {member} digest does not match its declaration")
         family = member.split("/")[1]
         notice = f"{_PACKAGE_PREFIX}{family}/SOURCES.md"
@@ -496,10 +501,10 @@ def _wheel_contents(
         member = prefix + "licenses/" + entry["member"]
         if member not in members:
             _fail(f"wheel is missing legal file {entry['member']}")
-        if (
-            members[member] != entry["size"]
-            or hashlib.sha256(archive.read(member)).hexdigest() != entry["sha256"]
-        ):
+        if members[member] != entry["size"]:
+            _fail(f"wheel legal file {entry['member']} size does not match release metadata")
+        data = archive.read(member)
+        if len(data) != entry["size"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
             _fail(f"wheel legal file {entry['member']} does not match release metadata")
     return _package_contents(
         {name: size for name, size in members.items() if name.startswith(_PACKAGE_PREFIX)},

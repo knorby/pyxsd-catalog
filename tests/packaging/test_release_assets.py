@@ -1294,6 +1294,52 @@ def test_verify_rejects_wheel_package_asset_or_notice_tampering(
         release.verify_release_assets(directory, core_version="1.6.0")
 
 
+@pytest.mark.parametrize("kind", ["asset", "family notice", "legal file"])
+def test_verify_checks_member_size_against_actual_bytes_and_zip_directory(synthetic_release, kind):
+    directory, document = synthetic_release
+    wheel = directory / WHEEL_NAME
+    wheel_index = document["assets"]["wheel"]
+    if kind == "asset":
+        member = SITE_ASSET
+        index_entry = wheel_index["package_assets"][0]
+    elif kind == "family notice":
+        member = SITE_NOTICE
+        index_entry = wheel_index["family_notices"][0]
+    else:
+        member = f"pyxsd_catalog-{VERSION}.dist-info/licenses/LICENSE"
+        index_entry = next(item for item in document["legal"] if item["member"] == "LICENSE")
+    with zipfile.ZipFile(wheel) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    original_size = len(members[member])
+    claimed_size = original_size + 1
+    if kind == "asset":
+        declaration = "pyxsd_catalog/demo/manifests/source.toml"
+        members[declaration] = members[declaration].replace(
+            f"byte_size = {original_size}".encode(), f"byte_size = {claimed_size}".encode()
+        )
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for name, data in sorted(members.items()):
+            archive.writestr(name, data)
+    # A central-directory file header is 46 bytes before the name; the
+    # four-byte uncompressed size field is at byte 24 in that header.
+    raw = bytearray(wheel.read_bytes())
+    central_directory = raw.index(b"PK\x01\x02")
+    filename = raw.index(member.encode(), central_directory)
+    size_offset = filename - 46 + 24
+    assert int.from_bytes(raw[size_offset : size_offset + 4], "little") == original_size
+    raw[size_offset : size_offset + 4] = claimed_size.to_bytes(4, "little")
+    wheel.write_bytes(raw)
+    with zipfile.ZipFile(wheel) as archive:
+        assert archive.getinfo(member).file_size == claimed_size
+        assert archive.read(member) == members[member]
+    index_entry["size"] = claimed_size
+    wheel_index.update(sha256=_hash_bytes(raw), size=len(raw))
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    _rewrite_sums(directory)
+    with pytest.raises(ReleaseMetadataError, match=f"{kind}.*size|{kind}.*metadata"):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
 def test_verify_rejects_bad_index_and_checksums_sorting(synthetic_release):
     directory, document = synthetic_release
     document["catalog"]["tag"] = "v9.9.9"
