@@ -113,16 +113,18 @@ $ uv pip install --python "$SCRATCH/release-env/bin/python" \
 
 The standalone release asset builder (`scripts/build_release_assets.py` with
 `pyxsd_catalog.release`) works from that installed snapshot. It enumerates
-every declared formula route discovered through core
-`FormulaPreflight.describe`, builds one deterministic selected-route bundle for
-each route whose closure declares content, rebuilds the wheel from the
-checkout, and writes the rich `release-manifest.json`, the strict version-1
-`release.json`, and `SHA256SUMS` into an output directory that must be absent
-or empty. It rejects an editable catalog checkout and a source snapshot that
-differs from the installed wheel. Missing verified cache bytes are fetched only
-when `--allow-network` is explicitly passed; without it the build stays offline
-and fails on anything missing. Build twice, compare, and verify, exactly as the
-release workflow does:
+every formula route discovered through core `FormulaPreflight.describe`, builds
+one deterministic selected-route bundle for each structurally eligible route
+whose closure declares content, rebuilds the wheel from the checkout, and
+writes the rich `release-manifest.json`, the strict version-1 `release.json`,
+and `SHA256SUMS` into an output directory that must be absent or empty. A route
+core reports as structurally ineligible is never bundled; a malformed record,
+an exhausted search budget, or a lock failure aborts the build instead of
+narrowing the selection. It rejects an editable catalog checkout and a source
+snapshot that differs from the installed wheel. Missing verified cache bytes
+are fetched only when `--allow-network` is explicitly passed; without it the
+build stays offline and fails on anything missing. Build twice, compare, and
+verify, exactly as the release workflow does:
 
 ```console
 $ "$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py build \

@@ -2,12 +2,14 @@
 
 Run ``build`` inside an environment that has a candidate pyxsd wheel and the
 built base pyxsd-catalog wheel installed (never an editable checkout). The
-build discovers the installed catalog snapshot, enumerates every declared
-formula route, builds one selected-route content bundle for each route whose
-closure declares content, writes the standalone strict version-1
-``release.json`` and rich ``release-manifest.json``, and writes ``SHA256SUMS``
-beside the Python/TOML/asset wheel and bundles. ``verify`` checks the
-resulting directory and its core compatibility separately.
+build discovers the installed catalog snapshot, enumerates every formula route
+core reports, builds one selected-route content bundle for each structurally
+eligible route whose closure declares content, writes the standalone strict
+version-1 ``release.json`` and rich ``release-manifest.json``, and writes
+``SHA256SUMS`` beside the Python/TOML/asset wheel and bundles. Structurally
+ineligible candidates stay out of the release; a malformed record, an
+exhausted search budget, or a lock failure aborts the build. ``verify`` checks
+the resulting directory and its core compatibility separately.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from pyxsd.catalog import (
     build_bundle,
     resolve_formula,
 )
+from pyxsd.pipeline import RoutePlanningError
 from pyxsd.remote import RemoteLimits, RemoteResourcePolicy
 from pyxsd_catalog import release
 
@@ -169,6 +172,16 @@ def _snapshot(catalog: Catalog) -> tuple[list[str], list[str]]:
 
 
 def _selected_bundles(catalog: Catalog, store: VerifiedResourceStore) -> list[_SelectedBundle]:
+    """Select every structurally eligible formula route whose closure declares content.
+
+    Core's preflight enumerates each formula's complete candidate set in
+    declared-only mode, so local readiness never enters the selection. A route
+    core reports ``ineligible`` cannot be selected in any environment and is
+    skipped before any lock is attempted; every other candidate, direct or
+    indirect, is locked for its exact resource closure. Definition, planning,
+    and lock errors propagate and abort the build rather than narrowing the
+    selection.
+    """
     preflight = FormulaPreflight(catalog, store)
     entries: list[_SelectedBundle] = []
     formulas = sorted(
@@ -179,6 +192,8 @@ def _selected_bundles(catalog: Catalog, store: VerifiedResourceStore) -> list[_S
         resolved = resolve_formula(catalog, record)
         report = preflight.describe(record, extension_policy="off")
         for route in report.routes:
+            if route.state == "ineligible":
+                continue
             transforms = tuple(step.transform_id for step in route.steps)
             lock = json.loads(
                 CatalogLock.create(
@@ -530,6 +545,7 @@ def main(argv: list[str] | None = None) -> int:
             _check_release_lock(args.lock)
     except (
         CatalogError,
+        RoutePlanningError,
         OSError,
         RuntimeError,
         release.ReleaseMetadataError,

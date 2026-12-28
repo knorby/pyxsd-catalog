@@ -6,7 +6,9 @@ the SVG-to-XHTML-package edge writes the shared package port consumed by the
 shared XHTML-to-PDF edge. No implementation record or authored SVG-to-PDF
 chain exists. Route discovery keeps direct and indirect candidates, probes
 only providers on candidate edges, and reports blocked alternatives with
-display-only setup guidance.
+display-only setup guidance. Release selection consumes that complete core
+eligibility unchanged: ineligible alternatives are skipped and every eligible
+route stays packageable whatever the local renderer state.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import importlib.metadata as metadata
 import importlib.util
 import json
 import os
+import runpy
 import shlex
 import shutil
 import socket
@@ -49,6 +52,7 @@ from pyxsd.catalog import (
     ProviderRecord,
     RequirementRecord,
     ResourceCache,
+    ResourceVerificationError,
     TransformMode,
     TransformRecord,
     VerifiedResourceStore,
@@ -107,6 +111,7 @@ from svg.conftest import (
     XHTML_PACKAGE_FORMAT,
     XHTML_PACKAGE_FORMAT_ID,
     XHTML_PDF_TRANSFORM_ID,
+    XHTML_RESOURCES_TRANSFORM_ID,
     make_pipeline,
     offline_policy,
     svg_document,
@@ -926,6 +931,180 @@ def test_direct_and_indirect_svg_pdf_candidates_are_all_retained(catalog, svg_ca
     assert pandoc_candidate.formula_id is None
     if pandoc_candidate.status == "blocked":
         assert pandoc_candidate.remediation
+
+
+# Every chain the synthetic Foo edges add to the SVG PDF formula. Each one
+# contains an edge without the formula's required ``resources`` preservation,
+# so core reports it ineligible while the installed edges fan out normally.
+FOO_PDF_CHAINS = {
+    ("catalog:foo-catalog/transform/foo-svg-pdf@1",),
+    (
+        "catalog:foo-catalog/transform/foo-svg-xhtml@1",
+        XHTML_RESOURCES_TRANSFORM_ID,
+        XHTML_PDF_TRANSFORM_ID,
+    ),
+    (
+        "catalog:foo-catalog/transform/foo-svg-xhtml@1",
+        f"{NS}/transform/xhtml-pandoc-ast@1",
+        "catalog:foo-catalog/transform/foo-pandoc-pdf@1",
+    ),
+    (
+        "catalog:foo-catalog/transform/foo-svg-pandoc@1",
+        "catalog:foo-catalog/transform/foo-pandoc-pdf@1",
+    ),
+    (
+        "catalog:foo-catalog/transform/foo-svg-pandoc@1",
+        f"{NS}/transform/pandoc-ast-xhtml@1",
+        XHTML_RESOURCES_TRANSFORM_ID,
+        XHTML_PDF_TRANSFORM_ID,
+    ),
+    (
+        "catalog:foo-catalog/transform/foo-svg-pandoc@1",
+        f"{NS}/transform/pandoc-ast-pandoc-json@1",
+        f"{NS}/transform/pandoc-json-xhtml@1",
+        XHTML_RESOURCES_TRANSFORM_ID,
+        XHTML_PDF_TRANSFORM_ID,
+    ),
+}
+
+
+def test_release_selection_uses_complete_core_eligibility_for_svg_routes(
+    catalog, svg_cache, tmp_path, monkeypatch
+):
+    """Release selection keeps every core-eligible SVG route and nothing else.
+
+    With the Foo alternatives installed, core lists an ineligible candidate
+    first and one eligible chain fifth for the SVG PDF formula. The release
+    builder selects from that complete enumeration, locks only eligible
+    routes, leaves unrelated formulas unchanged, and still packages the PNG
+    route while its renderer is missing locally. A digest failure aborts.
+    """
+    manifest = tmp_path / "foo.toml"
+    manifest.write_text(FOO_MANIFEST, encoding="utf-8")
+    extended = Catalog.discover(sources=[FileCatalogSource(manifest)])
+    builder = runpy.run_path(str(ROOT / "scripts" / "build_release_assets.py"))
+    limits = builder["STORE_LIMITS"]
+    store = VerifiedResourceStore(ResourceCache(svg_cache), limits)
+    observed: list[tuple[str, object]] = []
+    locks: list[tuple[str, ...]] = []
+    describe = FormulaPreflight.describe
+    create = CatalogLock.create
+
+    def describing(self, formula, **options):
+        report = describe(self, formula, **options)
+        observed.extend((report.formula, route) for route in report.routes)
+        return report
+
+    def locking(cls, subject, profile, **options):
+        locks.append(tuple(str(item) for item in options.get("transforms", ())))
+        return create(subject, profile, **options)
+
+    monkeypatch.setattr(FormulaPreflight, "describe", describing)
+    monkeypatch.setattr(CatalogLock, "create", classmethod(locking))
+    selections = builder["_selected_bundles"](extended, store)
+    pdf = [route for formula, route in observed if formula == SVG_PDF_FORMULA_ID]
+    assert len(pdf) == 7
+    assert pdf[0].state == "ineligible"
+    ineligible = [route for route in pdf if route.state == "ineligible"]
+    assert {tuple(step.transform_id for step in route.steps) for route in ineligible} == (
+        FOO_PDF_CHAINS
+    )
+    assert all(
+        any("does not preserve resources" in item.command for item in route.instructions)
+        for route in ineligible
+    )
+    (eligible,) = [route for route in pdf if route.state != "ineligible"]
+    assert eligible.state == "declared"
+    assert tuple(step.transform_id for step in eligible.steps) == (
+        SVG_XHTML_TRANSFORM_ID,
+        XHTML_PDF_TRANSFORM_ID,
+    )
+    assert all(not any("/transform/foo-" in transform for transform in lock) for lock in locks), (
+        locks
+    )
+    svg = {
+        str(item.formula.id): item
+        for item in selections
+        if str(item.formula.id) in {SVG_PDF_FORMULA_ID, SVG_PNG_FORMULA_ID}
+    }
+    assert set(svg) == {SVG_PDF_FORMULA_ID, SVG_PNG_FORMULA_ID}
+    assert svg[SVG_PDF_FORMULA_ID].route == eligible.id
+    assert svg[SVG_PDF_FORMULA_ID].transforms == (
+        SVG_XHTML_TRANSFORM_ID,
+        XHTML_PDF_TRANSFORM_ID,
+    )
+    assert svg[SVG_PDF_FORMULA_ID].resources == (RESOURCE_ID,)
+    assert svg[SVG_PNG_FORMULA_ID].transforms == (SVG_PNG_TRANSFORM_ID,)
+    assert svg[SVG_PNG_FORMULA_ID].resources == (RESOURCE_ID,)
+
+    # Unrelated formulas select exactly as they do from the installed catalog.
+    installed = builder["_selected_bundles"](
+        catalog, VerifiedResourceStore(ResourceCache(tmp_path / "installed"), limits)
+    )
+
+    def unrelated(items):
+        return [
+            (str(item.formula.id), item.transforms)
+            for item in items
+            if str(item.formula.id) not in svg
+        ]
+
+    assert unrelated(selections) == unrelated(installed)
+    assert len(unrelated(installed)) == 3
+
+    # The PNG route is eligible but blocked while resvg is missing locally.
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.delenv("PYXSD_RESVG_CLI", raising=False)
+    monkeypatch.setenv("PATH", str(empty))
+    registry = ProviderRegistry(catalog=extended)
+    registry.configure(
+        RESVG_PROVIDER_ID,
+        paths={"resvg-cli": str(tmp_path / "missing-resvg")},
+        environment={"PATH": str(empty)},
+    )
+    checked = FormulaPreflight(
+        extended, store, providers=registry, policy=offline_policy(extended, svg_cache)
+    ).check(SVG_PNG_FORMULA_ID, extension_policy="off")
+    (png,) = checked.routes
+    assert png.id == svg[SVG_PNG_FORMULA_ID].route
+    assert png.state == "blocked"
+    assert any("Provide a compatible resvg CLI" in item.command for item in png.instructions)
+    # It still produces its lock and bundle asset without the renderer.
+    lock = CatalogLock.create(
+        extended,
+        extended.get(SVG_PNG_FORMULA_ID),
+        transforms=[SVG_PNG_TRANSFORM_ID],
+        extension_policy="off",
+    )
+    assert set(json.loads(lock.to_json())["resources"]) == {RESOURCE_ID}
+    out = tmp_path / "assets"
+    out.mkdir()
+    asset = builder["_build_bundle_asset"](extended, store, out, svg[SVG_PNG_FORMULA_ID], "0.1.0")
+    assert asset["transforms"] == [SVG_PNG_TRANSFORM_ID]
+    assert asset["core_providers"] == []
+    assert [item["resource_id"] for item in asset["resources"]] == [RESOURCE_ID]
+    assert (
+        asset["name"] == f"pyxsd_catalog-svg-png-1-{png.id.rsplit('-', 1)[-1][:12]}-0.1.0.tar.zst"
+    )
+    assert (out / asset["name"]).is_file()
+
+    # Cached bytes that no longer match the pinned digest abort the asset.
+    tampered = tmp_path / "tampered-cache"
+    shutil.copytree(svg_cache, tampered)
+    digest = extended.get(RESOURCE_ID).sha256
+    (objection,) = list((tampered / "objects").rglob(digest))
+    data = bytearray(objection.read_bytes())
+    data[0] ^= 0xFF
+    objection.write_bytes(bytes(data))
+    with pytest.raises(ResourceVerificationError, match=RESOURCE_ID):
+        builder["_build_bundle_asset"](
+            extended,
+            VerifiedResourceStore(ResourceCache(tampered), limits),
+            out,
+            svg[SVG_PNG_FORMULA_ID],
+            "0.1.0",
+        )
 
 
 def test_resvg_availability_is_selective_and_does_not_probe_unrelated_renderers(

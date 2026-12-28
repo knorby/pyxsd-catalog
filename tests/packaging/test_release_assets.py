@@ -21,13 +21,32 @@ import pytest
 
 from pyxsd.catalog import (
     Catalog,
+    CatalogConflict,
     CatalogId,
+    CatalogLock,
+    CatalogResourcePolicy,
+    FetchMode,
     FileCatalogSource,
+    FormulaPreflight,
+    ProviderRecord,
     ResourceCache,
+    ResourceVerificationError,
     VerifiedResourceStore,
     core_catalog_source,
     import_bundle,
+    resolve_formula,
 )
+from pyxsd.pipeline import (
+    DocumentProvenance,
+    FormatRef,
+    PipelineDocument,
+    RoutePlanner,
+    RoutePlanningError,
+    RoutePreferences,
+    SourceRef,
+)
+from pyxsd.providers import ProviderProbe, ProviderRegistry
+from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.resource_policy import ResourceData
 from pyxsd_catalog import release
 from pyxsd_catalog.release import ReleaseMetadataError
@@ -1408,6 +1427,486 @@ def test_read_bundle_members_reports_missing_members(builder, tmp_path):
         writer.close()
     with pytest.raises(RuntimeError, match="missing members"):
         builder._read_bundle_members(path, {"bundle.json"})
+
+
+# ---------------------------------------------------------------------------
+# release selection uses complete core eligibility
+# ---------------------------------------------------------------------------
+
+NS = "catalog:pyxsd-catalog"
+OUTPUT_FORMULA = "catalog:demo/formula/output@1"
+DEMO_RESOURCE = "catalog:demo/resource/data@1"
+DEMO_PROVIDER = "catalog:demo/provider/demo@1"
+DEMO_CONTENT = b"verified synthetic resource bytes\n"
+# Core orders candidates by canonical route ID. For these names the candidate
+# that drops the required preservation sorts first and the eligible original
+# sorts after it, so a selection that stops at the first structural candidate
+# never reaches a selectable route.
+LEXICAL_DROP = "catalog:demo/transform/lexical-drop@1"
+ELIGIBLE_TRANSFORM = "catalog:demo/transform/eligible@1"
+BLOCKED_TRANSFORM = "catalog:demo/transform/blocked@1"
+ALTERNATIVE_TRANSFORMS = tuple(
+    f"catalog:demo/transform/alt-{index:02d}@1" for index in range(1, 32)
+)
+# The original plus 32 alternatives: 33 one-step routes satisfy the formula.
+# One of them is eligible but declares a CLI mode that needs an executable no
+# environment here installs; it is the locally blocked eligible candidate.
+PRESERVING_TRANSFORMS = (ELIGIBLE_TRANSFORM, *ALTERNATIVE_TRANSFORMS, BLOCKED_TRANSFORM)
+OFFICIAL_SELECTIONS = [
+    (
+        f"{NS}/formula/svg-pdf@1",
+        (f"{NS}/transform/svg-xhtml-package@1", f"{NS}/transform/xhtml-pdf@1"),
+    ),
+    (f"{NS}/formula/svg-png@1", (f"{NS}/transform/svg-png-resvg@1",)),
+    (
+        f"{NS}/formula/xhtml-docx@1",
+        (f"{NS}/transform/xhtml-pandoc-ast@1", f"{NS}/transform/pandoc-ast-docx@1"),
+    ),
+    (
+        f"{NS}/formula/xrechnung-invoice-pdf@1",
+        (
+            f"{NS}/transform/ubl-invoice-xhtml@1",
+            f"{NS}/transform/xhtml-resources@1",
+            f"{NS}/transform/xhtml-pdf@1",
+        ),
+    ),
+    (
+        f"{NS}/formula/xrechnung-invoice-pdf@1",
+        (f"{NS}/transform/xrechnung-reportlab-pdf@1",),
+    ),
+]
+
+
+def _eligibility_manifest(path: Path, *, malformed: str | None = None) -> Path:
+    """Write one formula with 34 candidates over one verified resource.
+
+    Every edge is an atomic ``source -> target`` transform, so each candidate
+    is a distinct one-step route. ``lexical-drop`` omits the preservation the
+    formula requires; 33 others declare it. ``malformed`` names a transform
+    that receives an unknown fidelity, which core reports as a planning error
+    rather than ineligibility.
+    """
+
+    def edge(name: str, *, preserves: bool, modes: str = "") -> str:
+        lines = [
+            f"[transforms.{name}]",
+            'revision = "1"',
+            'input = "format/source@1"',
+            'output = "format/target@1"',
+            'provider = "provider/demo@1"',
+            'capability = "convert"',
+            'resources = { data = "resource/data@1" }',
+        ]
+        if name == malformed:
+            lines.append('fidelity = "bogus"')
+        if preserves:
+            lines.append('preserves = ["lexical-values"]')
+        if modes:
+            lines.append(modes)
+        return "\n".join(lines) + "\n\n"
+
+    header = f"""\
+catalog_version = 1
+manifest_id = "release/demo"
+namespace = "demo"
+manifest_revision = "1"
+
+[resources.data]
+revision = "1"
+url = "https://example.invalid/data.txt"
+sha256 = "{_hash_bytes(DEMO_CONTENT)}"
+byte_size = {len(DEMO_CONTENT)}
+media_type = "text/plain"
+license = "Apache-2.0"
+
+[formats.source]
+revision = "1"
+representation = "xdm-document"
+media_type = "application/xml"
+
+[formats.target]
+revision = "1"
+representation = "xdm-document"
+media_type = "application/xml"
+
+[providers.demo]
+revision = "1"
+kind = "python"
+distribution = "demo"
+entry_point = "demo"
+capabilities = ["convert"]
+
+[requirements.absent-engine]
+revision = "1"
+description = "Executable that no test environment installs."
+layer = "non-python"
+kind = "executable"
+requires = {{ executable = "absent-demo-engine" }}
+setup = {{ summary = "Install the synthetic engine; the blocked route stays eligible without it.", package = "absent-demo-engine", channels = {{ manual = "https://example.invalid/engine" }} }}
+
+"""
+    footer = """\
+[formulas.output]
+revision = "1"
+input = "format/source@1"
+output = "format/target@1"
+preserves = ["lexical-values"]
+"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        header
+        + edge("lexical-drop", preserves=False)
+        + edge("eligible", preserves=True)
+        + "".join(edge(f"alt-{index:02d}", preserves=True) for index in range(1, 32))
+        + edge(
+            "blocked",
+            preserves=True,
+            modes=(
+                'modes = [{ transport = "cli", requirements = ["requirement/absent-engine@1"] }]'
+            ),
+        )
+        + footer,
+        encoding="utf-8",
+    )
+    return path
+
+
+class DemoProvider:
+    """An in-process synthetic provider that tells local readiness apart."""
+
+    def probe(self, context):
+        return ProviderProbe(
+            context.provider_id, True, frozenset({"convert"}), None, None, {}, None
+        )
+
+    def supports_transport(self, transport, policy, context=None):
+        return transport == "in-process"
+
+    def transform(self, record, *, resources, context):
+        pytest.fail("release selection must never execute a transform")
+
+
+def _eligibility_catalog(tmp_path: Path, *, malformed: str | None = None):
+    """Return the synthetic catalog, a store holding its resource, and the cache root."""
+    manifest = _eligibility_manifest(tmp_path / "manifest.toml", malformed=malformed)
+    catalog = Catalog.load([FileCatalogSource(manifest)])
+    cache_root = tmp_path / "cache"
+    store = VerifiedResourceStore(ResourceCache(cache_root), load_builder().STORE_LIMITS)
+    record = catalog.get(DEMO_RESOURCE)
+    store.put(record, ResourceData(record.url, DEMO_CONTENT), provenance=record.provenance)
+    return catalog, store, cache_root
+
+
+def _local_readiness(catalog, store):
+    """A provider registry and offline policy that make local readiness observable."""
+    registry = ProviderRegistry(catalog=catalog)
+    registry.register(catalog.get(DEMO_PROVIDER), DemoProvider)
+    policy = CatalogResourcePolicy(
+        catalog, RemoteResourcePolicy(), store=store, fetch_mode=FetchMode.OFFLINE
+    )
+    return registry, policy
+
+
+def _plan(catalog, registry, policy, preferences):
+    """Plan the synthetic formula the way an interactive caller does."""
+    resolved = resolve_formula(catalog, OUTPUT_FORMULA)
+    source = FormatRef(
+        "application/xml",
+        catalog_id="catalog:demo/format/source@1",
+        representation="xdm-document",
+    )
+    target = FormatRef(
+        "application/xml",
+        catalog_id="catalog:demo/format/target@1",
+        representation="xdm-document",
+    )
+    document = PipelineDocument((), source, provenance=DocumentProvenance(SourceRef("release")))
+    planner = RoutePlanner(catalog, providers=registry, resource_policy=policy)
+    return planner.routes(
+        document,
+        target,
+        source=source,
+        formula=resolved,
+        preferences=preferences,
+        extension_policy="off",
+        declared_only=True,
+    )
+
+
+def _transform(route):
+    return str(route.steps[0].transform_id)
+
+
+def _observe_core(monkeypatch):
+    """Record every route core returns and every lock the builder requests."""
+    observed: list[tuple[str, object]] = []
+    locks: list[tuple[str, ...]] = []
+    describe = FormulaPreflight.describe
+    create = CatalogLock.create
+
+    def describing(self, formula, **options):
+        report = describe(self, formula, **options)
+        observed.extend((report.formula, route) for route in report.routes)
+        return report
+
+    def locking(cls, subject, profile, **options):
+        locks.append(tuple(str(item) for item in options.get("transforms", ())))
+        return create(subject, profile, **options)
+
+    monkeypatch.setattr(FormulaPreflight, "describe", describing)
+    monkeypatch.setattr(CatalogLock, "create", classmethod(locking))
+    return observed, locks
+
+
+def test_core_returns_34_candidates_while_the_interactive_cap_hides_two(builder, tmp_path):
+    catalog, store, _cache_root = _eligibility_catalog(tmp_path)
+    registry, policy = _local_readiness(catalog, store)
+    capped = _plan(catalog, registry, policy, RoutePreferences())
+    assert (len(capped.available), len(capped.blocked)) == (32, 0)
+    assert (capped.omitted_available, capped.omitted_blocked) == (1, 1)
+    complete = _plan(catalog, registry, policy, RoutePreferences(max_routes=None))
+    assert (len(complete.available), len(complete.blocked)) == (33, 1)
+    assert (complete.omitted_available, complete.omitted_blocked) == (0, 0)
+    candidates = {_transform(route): route for route in complete.available}
+    candidates.update({_transform(route): route for route in complete.blocked})
+    assert len(candidates) == 34
+    dropped = candidates[LEXICAL_DROP]
+    assert (dropped.eligibility, dropped.status) == ("ineligible", "blocked")
+    assert [item.summary for item in dropped.structural_remediation] == [
+        f"transform {LEXICAL_DROP} does not preserve lexical-values"
+    ]
+    for transform in PRESERVING_TRANSFORMS:
+        assert candidates[transform].eligibility == "eligible"
+        assert candidates[transform].structural_remediation == ()
+    # Local readiness is a separate verdict. With the provider present, only
+    # the route whose executable is absent is blocked, and it stays eligible.
+    checked = FormulaPreflight(catalog, store, providers=registry, policy=policy).check(
+        OUTPUT_FORMULA, extension_policy="off"
+    )
+    states = {_transform(route): route.state for route in checked.routes}
+    assert len(states) == 34
+    assert states[LEXICAL_DROP] == "ineligible"
+    assert states[BLOCKED_TRANSFORM] == "blocked"
+    assert all(
+        states[transform] == "available"
+        for transform in PRESERVING_TRANSFORMS
+        if transform != BLOCKED_TRANSFORM
+    )
+
+
+def test_release_selection_filters_core_ineligible_candidates_after_complete_enumeration(
+    builder, tmp_path, monkeypatch
+):
+    catalog, store, _cache_root = _eligibility_catalog(tmp_path)
+    registry, policy = _local_readiness(catalog, store)
+    observed, locks = _observe_core(monkeypatch)
+    selections = builder._selected_bundles(catalog, store)
+    routes = [route for formula, route in observed if formula == OUTPUT_FORMULA]
+    assert len(observed) == len(routes) == 34
+    assert _transform(routes[0]) == LEXICAL_DROP
+    assert routes[0].state == "ineligible"
+    assert [item.command for item in routes[0].instructions] == [
+        f"transform {LEXICAL_DROP} does not preserve lexical-values"
+    ]
+    assert [route.id for route in routes] == sorted(route.id for route in routes)
+    structurally_ineligible = [route for route in routes if route.state == "ineligible"]
+    eligible = [route for route in routes if route.state != "ineligible"]
+    assert [_transform(route) for route in structurally_ineligible] == [LEXICAL_DROP]
+    assert {_transform(route) for route in eligible} == set(PRESERVING_TRANSFORMS)
+    # Declared-only discovery: nothing was probed, so local readiness never
+    # entered the selection and every eligible route is merely declared.
+    assert all(route.state == "declared" for route in eligible)
+    assert [(str(item.formula.id), item.route, item.transforms) for item in selections] == [
+        (OUTPUT_FORMULA, route.id, (_transform(route),)) for route in eligible
+    ]
+    selected = next(item for item in selections if item.transforms == (ELIGIBLE_TRANSFORM,))
+    assert str(selected.formula.id) == OUTPUT_FORMULA
+    assert selected.transforms == (ELIGIBLE_TRANSFORM,)
+    assert selected.resources == (DEMO_RESOURCE,)
+    # The ineligible candidate never reached a lock; each eligible one did.
+    assert len(locks) == 33
+    assert all(LEXICAL_DROP not in lock for lock in locks)
+    assert {lock[0] for lock in locks} == set(PRESERVING_TRANSFORMS)
+    # The locally blocked eligible candidate is observed and selected.
+    checked = FormulaPreflight(catalog, store, providers=registry, policy=policy).check(
+        OUTPUT_FORMULA, extension_policy="off"
+    )
+    locally_blocked = next(
+        route for route in checked.routes if _transform(route) == BLOCKED_TRANSFORM
+    )
+    assert locally_blocked.state == "blocked"
+    assert any(
+        "Install the synthetic engine" in item.command for item in locally_blocked.instructions
+    )
+    assert locally_blocked.id not in {route.id for route in structurally_ineligible}
+    assert any(route.id == locally_blocked.id for route in eligible)
+
+
+def _install_eligibility_builder(builder, monkeypatch, catalog):
+    monkeypatch.setattr(builder.Catalog, "discover", lambda: catalog)
+    monkeypatch.setattr(builder, "_verify_installed_snapshot", lambda root, version: None)
+    monkeypatch.setattr(builder, "_build_wheel", _fake_release_wheel)
+    monkeypatch.setattr(
+        builder,
+        "_snapshot",
+        lambda discovered: (
+            sorted(str(record_id) for record_id in discovered.records),
+            [DEMO_RESOURCE],
+        ),
+    )
+
+
+def _forbid_provider_access(monkeypatch):
+    def forbidden(self, record, *args, **kwargs):
+        pytest.fail(f"release build loaded or probed provider {record.id}")
+
+    monkeypatch.setattr(ProviderRegistry, "_execution_snapshot", forbidden)
+    monkeypatch.setattr(ProviderRegistry, "_load_adapter", forbidden)
+
+
+def test_build_packages_every_eligible_route_including_a_locally_blocked_one(
+    builder, tmp_path, monkeypatch, capsys
+):
+    catalog, _store, cache_root = _eligibility_catalog(tmp_path / "synthetic")
+    _install_eligibility_builder(builder, monkeypatch, catalog)
+    _forbid_provider_access(monkeypatch)
+    observed, locks = _observe_core(monkeypatch)
+    out = tmp_path / "release-out"
+    document = builder.build_release_assets(out, cache_root=cache_root)
+    bundles = document["assets"]["bundles"]
+    assert len(observed) == 34 and len(locks) == 33
+    assert len(bundles) == 33
+    assert list(bundles) == sorted(bundles)
+    assert {tuple(entry["transforms"]) for entry in bundles.values()} == {
+        (transform,) for transform in PRESERVING_TRANSFORMS
+    }
+    assert all(entry["formula"] == OUTPUT_FORMULA for entry in bundles.values())
+    assert all(entry["core_providers"] == [] for entry in bundles.values())
+    ineligible_id = next(route.id for _formula, route in observed if route.state == "ineligible")
+    assert ineligible_id not in bundles
+    # The strict projection defaults to the first eligible route in sorted
+    # order, not to the ineligible candidate core listed first.
+    assert ineligible_id < min(bundles)
+    core = release.core_release_index(document)
+    assert list(core["assets"]) == [OUTPUT_FORMULA]
+    assert core["assets"][OUTPUT_FORMULA] == {
+        key: bundles[min(bundles)][key] for key in ("name", "sha256", "size")
+    }
+    blocked_route = next(
+        route for route, entry in bundles.items() if entry["transforms"] == [BLOCKED_TRANSFORM]
+    )
+    blocked_entry = bundles[blocked_route]
+    assert [item["resource_id"] for item in blocked_entry["resources"]] == [DEMO_RESOURCE]
+    # The locally blocked route produced an importable bundle without any
+    # provider probe or executable lookup.
+    fresh = VerifiedResourceStore(ResourceCache(tmp_path / "import-cache"), builder.STORE_LIMITS)
+    report = import_bundle(out / blocked_entry["name"], catalog=catalog, store=fresh)
+    assert report.formula == OUTPUT_FORMULA
+    assert report.imported == (DEMO_RESOURCE,)
+    assert builder.main(["verify", "--directory", str(out), "--core-version", "1.6.0"]) == 0
+    assert json.loads(capsys.readouterr().out)["bundles"] == sorted(bundles)
+    repeat = tmp_path / "release-repeat"
+    assert builder.build_release_assets(repeat, cache_root=cache_root) == document
+    assert {path.name: path.read_bytes() for path in repeat.iterdir()} == {
+        path.name: path.read_bytes() for path in out.iterdir()
+    }
+
+
+def test_release_selection_over_the_installed_catalog_is_complete_and_deterministic(
+    builder, tmp_path, monkeypatch
+):
+    catalog = Catalog.discover()
+    observed, locks = _observe_core(monkeypatch)
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "unused"), builder.STORE_LIMITS)
+
+    def project(items):
+        return [
+            (str(item.formula.id), item.route, item.transforms, item.resources) for item in items
+        ]
+
+    first = builder._selected_bundles(catalog, store)
+    assert [(item[0], item[2]) for item in project(first)] == OFFICIAL_SELECTIONS
+    assert [route.id for _formula, route in observed] == [item.route for item in first]
+    assert all(route.state == "declared" for _formula, route in observed)
+    assert locks == [transforms for _formula, transforms in OFFICIAL_SELECTIONS]
+    second = builder._selected_bundles(catalog, store)
+    assert project(second) == project(first)
+    assert [route.id for _formula, route in observed[5:]] == [item.route for item in second]
+    # Catalog-owned records keep their provenance and the core provider stays
+    # out of catalog ownership while a selected invoice edge references it.
+    records, resources = builder._snapshot(catalog)
+    assert isinstance(catalog.get(CORE_XSLT), ProviderRecord) and CORE_XSLT not in records
+    assert not [record for record in records if record.startswith("catalog:pyxsd/")]
+    assert set(records) == {
+        str(record.id)
+        for record in catalog.records.values()
+        if record.provenance.distribution == release.DISTRIBUTION
+    }
+    assert all(
+        catalog.get(record).provenance.entry_point == release.DISTRIBUTION for record in records
+    )
+    assert str(catalog.get(f"{NS}/transform/ubl-invoice-xhtml@1").provider.to_id()) == CORE_XSLT
+    assert resources == sorted(
+        str(record.id) for record in catalog.records.values() if record.id.kind.value == "resource"
+    )
+
+
+@pytest.mark.parametrize(
+    "problem",
+    ["malformed-record", "search-budget", "lock-integrity", "digest-failure"],
+)
+def test_release_build_aborts_on_core_errors_instead_of_selecting_another_route(
+    builder, tmp_path, monkeypatch, capsys, problem
+):
+    if problem == "malformed-record":
+        catalog, _store, cache_root = _eligibility_catalog(
+            tmp_path / "malformed", malformed="alt-05"
+        )
+    else:
+        catalog, _store, cache_root = _eligibility_catalog(tmp_path / "synthetic")
+    _install_eligibility_builder(builder, monkeypatch, catalog)
+    expected = {
+        "malformed-record": (RoutePlanningError, "unknown fidelity 'bogus'"),
+        "search-budget": (RoutePlanningError, "max_expansions=1"),
+        "lock-integrity": (CatalogConflict, "verified against"),
+        "digest-failure": (ResourceVerificationError, DEMO_RESOURCE),
+    }[problem]
+    if problem == "search-budget":
+
+        def exhausted(self, formula, **options):
+            raise RoutePlanningError("route-search-limit", "route search exceeded max_expansions=1")
+
+        monkeypatch.setattr(FormulaPreflight, "describe", exhausted)
+    elif problem == "lock-integrity":
+        create = CatalogLock.create
+
+        def tampered(cls, subject, profile, **options):
+            if tuple(str(item) for item in options.get("transforms", ())) == (BLOCKED_TRANSFORM,):
+                raise CatalogConflict(
+                    f"the resolved resource {DEMO_RESOURCE} was verified against "
+                    f"{'0' * 64}, the catalog records {'1' * 64}"
+                )
+            return create(subject, profile, **options)
+
+        monkeypatch.setattr(CatalogLock, "create", classmethod(tampered))
+    elif problem == "digest-failure":
+        # The pinned resource's cached bytes no longer match their digest.
+        for path in (cache_root / "objects").rglob("*"):
+            if path.is_file():
+                data = bytearray(path.read_bytes())
+                data[0] ^= 0xFF
+                path.write_bytes(bytes(data))
+    out = tmp_path / "release-out"
+    with pytest.raises(expected[0], match=re.escape(expected[1])):
+        builder.build_release_assets(out, cache_root=cache_root)
+    assert not any(out.iterdir()), "an aborted build must leave no bundle or index behind"
+    with pytest.raises(SystemExit) as error:
+        builder.main(
+            ["build", "--out-dir", str(tmp_path / "cli-out"), "--cache-root", str(cache_root)]
+        )
+    assert error.value.code == 1
+    assert expected[1] in capsys.readouterr().err
+    assert not any((tmp_path / "cli-out").iterdir())
 
 
 # ---------------------------------------------------------------------------
