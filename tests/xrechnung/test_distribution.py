@@ -103,7 +103,10 @@ def test_wheel_build_config_ships_the_whole_family_package():
     # No transitional exclusion remains: every family ships its own manifests
     # and assets, and the flat packages are gone from the source tree.
     assert wheel == {"packages": ["src/pyxsd_catalog"]}
-    assert not (ROOT / "src" / "pyxsd_catalog" / "manifests").exists()
+    assert not (ROOT / "src" / "pyxsd_catalog" / "manifests" / "__init__.py").exists()
+    assert sorted(
+        path.name for path in (ROOT / "src" / "pyxsd_catalog" / "manifests").glob("*.toml")
+    ) == ["formats.toml"]
     assert not (ROOT / "src" / "pyxsd_catalog" / "adapters").exists()
 
 

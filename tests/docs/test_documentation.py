@@ -46,8 +46,6 @@ FAMILIES = (
     "musicxml",
     "opendrive",
     "pandoc",
-    "pdf",
-    "png",
     "svg",
     "ubl",
     "xhtml",
@@ -228,20 +226,30 @@ def test_installed_source_is_recursive_family_manifests_only():
     assert package.is_relative_to(Path(sys.prefix).resolve())
     manifests = sorted(package.glob("**/manifests/*.toml"))
     assert manifests, "installed package carries no family manifests"
-    assert {path.relative_to(package).parts[0] for path in manifests} <= set(FAMILIES)
-    assert not (package / "manifests").exists()
+    assert {path.relative_to(package).parts[0] for path in manifests} <= {
+        *FAMILIES,
+        "manifests",
+    }
+    assert not (package / "manifests" / "__init__.py").exists()
+    assert sorted(path.name for path in (package / "manifests").glob("*.toml")) == ["formats.toml"]
     assert not (package / "adapters").exists()
     logical = []
     for path in manifests:
         manifest = tomllib.loads(path.read_text(encoding="utf-8"))
         assert manifest["catalog_version"] == 1
         assert manifest["namespace"] == "pyxsd-catalog"
-        assert manifest["manifest_id"] == f"{path.parent.parent.name}/{path.stem}"
+        if path.parent.parent == package:
+            assert manifest["manifest_id"] == path.stem
+        else:
+            assert manifest["manifest_id"] == f"{path.parent.parent.name}/{path.stem}"
         logical.append(manifest["manifest_id"])
     assert len(set(logical)) == len(logical)
     catalog = Catalog.discover(installed=True)
-    assert catalog.sources == tuple(
-        f"installed:pyxsd-catalog:pyxsd-catalog:{item}" for item in sorted(logical)
+    catalog_sources = tuple(
+        source for source in catalog.sources if source.startswith("installed:pyxsd-catalog:")
+    )
+    assert catalog_sources == tuple(
+        f"installed:pyxsd-catalog:pyxsd-catalog:{item}" for item in logical
     )
 
 
@@ -810,8 +818,9 @@ def test_family_directories_match_the_documented_layout():
     package = ROOT / "src" / "pyxsd_catalog"
     assert sorted(
         path.name for path in package.iterdir() if path.is_dir() and path.name != "__pycache__"
-    ) == sorted((*FAMILIES, "runners"))
-    assert not (package / "manifests").exists()
+    ) == sorted((*FAMILIES, "manifests", "runners"))
+    assert not (package / "manifests" / "__init__.py").exists()
+    assert sorted(path.name for path in (package / "manifests").glob("*.toml")) == ["formats.toml"]
     for family in FAMILIES:
         directory = package / family
         if (directory / "manifests").is_dir():

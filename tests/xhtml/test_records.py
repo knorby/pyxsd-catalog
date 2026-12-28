@@ -386,8 +386,11 @@ def test_old_flat_xhtml_files_and_layout_are_absent():
         "manifests/xhtml-publication.toml",
     ):
         assert not (PACKAGE / relative).exists(), relative
-    # No flat manifest bucket remains: every record is owned by a family.
-    assert not (ROOT / "src" / "pyxsd_catalog" / "manifests").exists()
+    # The root manifest tree is data-only and carries only shared bare formats.
+    assert not (ROOT / "src" / "pyxsd_catalog" / "manifests" / "__init__.py").exists()
+    assert sorted(
+        path.name for path in (ROOT / "src" / "pyxsd_catalog" / "manifests").glob("*.toml")
+    ) == ["formats.toml"]
     for path in sorted((PACKAGE / "xhtml").rglob("*.py")):
         text = path.read_text(encoding="utf-8")
         assert "pyxsd.official" not in text, path.name

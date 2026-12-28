@@ -20,6 +20,7 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/citygml/manifests/schema.toml",
     "pyxsd_catalog/html/manifests/format.toml",
     "pyxsd_catalog/html/manifests/provider.toml",
+    "pyxsd_catalog/manifests/formats.toml",
     "pyxsd_catalog/musicxml/manifests/schema.toml",
     "pyxsd_catalog/opendrive/manifests/schema.toml",
     "pyxsd_catalog/pandoc/manifests/xml.toml",
@@ -28,7 +29,6 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/svg/manifests/schema.toml",
     "pyxsd_catalog/svg/manifests/operations.toml",
     "pyxsd_catalog/svg/manifests/publication.toml",
-    "pyxsd_catalog/png/manifests/format.toml",
     "pyxsd_catalog/ubl/manifests/schema.toml",
     "pyxsd_catalog/ubl/manifests/operations.toml",
     "pyxsd_catalog/xrechnung/manifests/validation.toml",
@@ -36,8 +36,19 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/xslt/manifests/provider.toml",
     "pyxsd_catalog/xhtml/manifests/format.toml",
     "pyxsd_catalog/xhtml/manifests/publication.toml",
-    "pyxsd_catalog/pdf/manifests/format.toml",
 )
+BARE_FORMATS = {
+    "pdf": ("application/pdf", "binary", ("pdf",)),
+    "png": ("image/png", "binary", ("png",)),
+    "docx": (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "binary",
+        ("docx",),
+    ),
+    "docbook": ("application/docbook+xml", "xdm-document", ("dbk", "docbook")),
+    "latex": ("application/x-latex", "xdm-sequence", ("tex", "latex")),
+    "markdown": ("text/markdown", "xdm-sequence", ("md", "markdown")),
+}
 # Shared XHTML family modules: composition, the family-local resources and
 # WeasyPrint adapters with their transports, and the prepared runner.
 XHTML_MODULES = (
@@ -67,15 +78,13 @@ SVG_MODULES = (
     "svg/adapters/__init__.py",
     "svg/adapters/resvg.py",
     "svg/adapters/xhtml.py",
-    "png/__init__.py",
 )
-# Retired flat layout: the cross-family manifest bucket and adapter package
-# that preceded family ownership. Nothing may ship from either of them.
-RETIRED_FLAT_PREFIXES = ("pyxsd_catalog/manifests/", "pyxsd_catalog/adapters/")
+# Retired flat adapter layout: the cross-family adapter package that preceded
+# family ownership. The data-only root manifests tree carries no package init.
+RETIRED_FLAT_PREFIXES = ("pyxsd_catalog/adapters/",)
 RETIRED_FLAT_FILES = (
     "pyxsd_catalog/manifests/__init__.py",
     "pyxsd_catalog/manifests/core.toml",
-    "pyxsd_catalog/manifests/formats.toml",
     "pyxsd_catalog/manifests/html5lib.toml",
     "pyxsd_catalog/adapters/__init__.py",
     "pyxsd_catalog/adapters/html5lib/__init__.py",
@@ -193,6 +202,125 @@ def distributions(tmp_path_factory):
     return wheel, sdist
 
 
+def _source_manifests() -> tuple[dict[str, dict], dict[str, list[tuple[str, dict]]]]:
+    """Read source manifests and index canonical format IDs without catalog helpers."""
+    manifests: dict[str, dict] = {}
+    formats: dict[str, list[tuple[str, dict]]] = {}
+    source_root = ROOT / "src"
+    for path in sorted((source_root / "pyxsd_catalog").glob("**/manifests/*.toml")):
+        relative = path.relative_to(source_root).as_posix()
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        manifests[relative] = raw
+        for name, record in raw.get("formats", {}).items():
+            identity = f"catalog:{raw['namespace']}/format/{name}@{record['revision']}"
+            formats.setdefault(identity, []).append((relative, record))
+    return manifests, formats
+
+
+def test_source_bare_formats_share_one_manifest_and_no_package_init():
+    manifests, formats = _source_manifests()
+    formats_path = "pyxsd_catalog/manifests/formats.toml"
+    raw = manifests[formats_path]
+    assert raw["catalog_version"] == 1
+    assert raw["manifest_id"] == "formats"
+    assert raw["namespace"] == "pyxsd-catalog"
+    assert raw["manifest_revision"] == "2026-12-27"
+    assert set(raw) == {
+        "catalog_version",
+        "manifest_id",
+        "namespace",
+        "manifest_revision",
+        "formats",
+    }
+    assert set(raw["formats"]) == set(BARE_FORMATS)
+    for name, (media_type, representation, extensions) in BARE_FORMATS.items():
+        identity = f"catalog:pyxsd-catalog/format/{name}@1"
+        occurrences = formats[identity]
+        assert len(occurrences) == 1, (identity, [path for path, _ in occurrences])
+        path, record = occurrences[0]
+        assert path == formats_path, identity
+        assert record["media_type"] == media_type
+        assert record["representation"] == representation
+        assert tuple(record["extensions"]) == extensions
+        assert record["description"]
+    assert "svg" not in raw["formats"]["png"]["description"].lower()
+
+    # The converter-specific AST formats remain with Pandoc, and every source
+    # catalog record identity is unique.
+    pandoc_formats = set()
+    identities = []
+    for path, manifest in manifests.items():
+        for kind in (
+            "formats",
+            "providers",
+            "requirements",
+            "resources",
+            "transforms",
+            "formulas",
+            "schemas",
+            "profiles",
+        ):
+            for name, record in manifest.get(kind, {}).items():
+                if not isinstance(record, dict) or "revision" not in record:
+                    continue
+                identities.append(
+                    f"catalog:{manifest['namespace']}/{kind}/{name}@{record['revision']}"
+                )
+                if kind == "formats" and "/pandoc/" in path:
+                    pandoc_formats.add(f"{name}@{record['revision']}")
+    assert len(identities) == len(set(identities))
+    assert pandoc_formats == {"pandoc-ast@1", "pandoc-json@1"}
+
+    package = ROOT / "src" / "pyxsd_catalog"
+    assert not (package / "pdf").exists()
+    assert not (package / "png").exists()
+    assert not (package / "manifests" / "__init__.py").exists()
+
+
+def test_data_only_contribution_discovers_without_package_init(tmp_path, monkeypatch):
+    from pyxsd.catalog import Catalog, PackageCatalogSource
+
+    package = tmp_path / "data_only_format_fixture"
+    root_manifests = package / "manifests"
+    family_manifests = package / "demo" / "manifests"
+    root_manifests.mkdir(parents=True)
+    family_manifests.mkdir(parents=True)
+    (package / "__init__.py").write_text(
+        '"""Data-only fixture distribution."""\n', encoding="utf-8"
+    )
+    (root_manifests / "formats.toml").write_text(
+        'catalog_version = 1\nmanifest_id = "formats"\n'
+        'namespace = "data-only-fixture"\nmanifest_revision = "1"\n\n'
+        '[formats.probe]\nrevision = "1"\ndescription = "Data-only format fixture."\n'
+        'representation = "binary"\nmedia_type = "application/x-data-only-fixture"\n'
+        'extensions = ["probe"]\n',
+        encoding="utf-8",
+    )
+    (family_manifests / "formats.toml").write_text(
+        'catalog_version = 1\nmanifest_id = "demo/formats"\n'
+        'namespace = "data-only-fixture"\nmanifest_revision = "1"\n\n'
+        '[formats.other]\nrevision = "1"\ndescription = "Nested data-only format fixture."\n'
+        'representation = "binary"\nmedia_type = "application/x-other-fixture"\n'
+        'extensions = ["other"]\n',
+        encoding="utf-8",
+    )
+    assert not (root_manifests / "__init__.py").exists()
+    assert not (package / "demo" / "__init__.py").exists()
+
+    monkeypatch.syspath_prepend(str(tmp_path))
+    catalog = Catalog.load([PackageCatalogSource("data_only_format_fixture", recursive=True)])
+    probe = catalog.get("catalog:data-only-fixture/format/probe@1")
+    assert probe.media_type == "application/x-data-only-fixture"
+    assert probe.extensions == ("probe",)
+    assert probe.provenance is not None
+    assert probe.provenance.manifest_path == "manifests/formats.toml"
+    other = catalog.get("catalog:data-only-fixture/format/other@1")
+    assert other.provenance is not None
+    assert other.provenance.manifest_path == "demo/manifests/formats.toml"
+    assert not (root_manifests / "__init__.py").exists()
+    assert not (package / "demo" / "__init__.py").exists()
+
+
 def test_wheel_contains_generic_source_and_migrated_family_manifests(distributions):
     wheel, _ = distributions
     source_root = ROOT / "src"
@@ -211,6 +339,12 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
         } == set(MIGRATED_MANIFESTS)
         assert not {name for name in names if name.startswith(RETIRED_FLAT_PREFIXES)}
         assert set(RETIRED_FLAT_FILES).isdisjoint(names)
+        assert "pyxsd_catalog/pdf/__init__.py" not in names
+        assert "pyxsd_catalog/png/__init__.py" not in names
+        assert "pyxsd_catalog/manifests/__init__.py" not in names
+        assert not {
+            name for name in names if name.startswith(("pyxsd_catalog/pdf/", "pyxsd_catalog/png/"))
+        }
         assert "pyxsd_catalog/_schemas.py" not in names
         assert not {name for name in names if "pyxsd_catalog/adapters/pandoc/" in name}
         for name in (
@@ -355,6 +489,12 @@ def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):
         } == set(MIGRATED_MANIFESTS)
         assert not {name for name in packaged if name.startswith(RETIRED_FLAT_PREFIXES)}
         assert set(RETIRED_FLAT_FILES).isdisjoint(packaged)
+        assert not {
+            name
+            for name in packaged
+            if name.startswith(("pyxsd_catalog/pdf/", "pyxsd_catalog/png/"))
+        }
+        assert "pyxsd_catalog/manifests/__init__.py" not in packaged
         for name in XHTML_MODULES:
             assert f"src/pyxsd_catalog/{name}" in files
         for name in SVG_MODULES:

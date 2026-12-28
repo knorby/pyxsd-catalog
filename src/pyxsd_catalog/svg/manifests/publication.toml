@@ -1,7 +1,7 @@
 catalog_version = 1
 manifest_id = "svg/publication"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-26"
+manifest_revision = "2026-12-27"
 
 # SVG publication goals and atomic edges. The static drawing profile validates
 # and binds one checked SVG document; each transform is a single reusable edge
@@ -20,14 +20,6 @@ actions = [
   { id = "svg-valid", kind = "gate", require = ["svg-rng"] },
 ]
 bindings = ["svg"]
-
-[requirements."svg-tiny-1.2"]
-revision = "1"
-description = "Pinned W3C SVG Tiny 1.2 Recommendation archive closure for offline RELAX NG validation."
-layer = "data"
-kind = "resource"
-requires = { resource = "resource/svg-tiny-1.2@2008-12-22" }
-setup = { summary = "Fetch and verify the dated W3C SVG Tiny 1.2 archive into the catalog store (or import an offline bundle) before running offline." }
 
 [providers.resvg]
 revision = "1"
@@ -65,7 +57,6 @@ input = "format/svg@1"
 output = "format/png@1"
 profile = "profile/svg-tiny-1.2@1"
 required_bindings = ["svg"]
-requirements = ["requirement/svg-tiny-1.2@1"]
 guarantees = ["valid-svg"]
 
 [providers.svg-xhtml]
@@ -93,5 +84,4 @@ input = "format/svg@1"
 output = "format/pdf@1"
 profile = "profile/svg-tiny-1.2@1"
 required_bindings = ["svg"]
-requirements = ["requirement/svg-tiny-1.2@1"]
 guarantees = ["valid-svg"]

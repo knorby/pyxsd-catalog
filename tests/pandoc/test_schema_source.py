@@ -269,7 +269,8 @@ def test_installed_catalog_discovers_pandoc_xml_manifest_and_schema(archive_byte
         assert raw["catalog_version"] == 1
         assert raw["manifest_id"] == identity
         assert raw["namespace"] == NAMESPACE
-        assert raw["manifest_revision"] == "2026-12-26"
+        expected_revision = "2026-12-27" if identity == "pandoc/conversion" else "2026-12-26"
+        assert raw["manifest_revision"] == expected_revision
         assert set(raw) == {
             "catalog_version",
             "manifest_id",

@@ -733,7 +733,7 @@ def test_lock_pins_the_discovered_route_and_logical_manifests(catalog, granted_c
         "xrechnung/validation",
         "xrechnung/publication",
         "ubl/schema",
-        "pdf/format",
+        "formats",
     }
     assert set(document["resources"]) == VALIDATION_RESOURCES
     assert lock.verify(catalog) == ()

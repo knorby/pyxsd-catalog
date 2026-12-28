@@ -87,7 +87,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
     assert "installed:pyxsd-catalog:pyxsd-catalog:xslt/provider" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/format" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication" in catalog.sources
-    assert "installed:pyxsd-catalog:pyxsd-catalog:pdf/format" in catalog.sources
+    assert "installed:pyxsd-catalog:pyxsd-catalog:formats" in catalog.sources
 
     validation = ("xrechnung/validation", "xrechnung/manifests/validation.toml")
     publication = ("xrechnung/publication", "xrechnung/manifests/publication.toml")
@@ -121,7 +121,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         (UBL_FORMAT_ID, ("ubl/schema", "ubl/manifests/schema.toml")),
         (XSLT_PROVIDER, ("xslt/provider", "xslt/manifests/provider.toml")),
         (str(XHTML_FORMAT.catalog_id), ("xhtml/format", "xhtml/manifests/format.toml")),
-        (str(PDF_FORMAT.catalog_id), ("pdf/format", "pdf/manifests/format.toml")),
+        (str(PDF_FORMAT.catalog_id), ("formats", "manifests/formats.toml")),
     ):
         located[ref] = location
     for ref, (manifest_id, path) in located.items():
@@ -131,7 +131,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         assert record.provenance.manifest_id == manifest_id, ref
         assert record.provenance.manifest_path == path, ref
         if manifest_id.startswith("xrechnung/"):
-            assert record.provenance.manifest_revision == "2026-12-26", ref
+            assert record.provenance.manifest_revision == "2026-12-27", ref
         assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}"
         assert record.provenance.distribution == "pyxsd-catalog"
         assert record.provenance.entry_point == "pyxsd-catalog"
@@ -154,7 +154,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         ),
         ("xslt/manifests/provider.toml", "xslt/provider", {"providers"}),
         ("xhtml/manifests/format.toml", "xhtml/format", {"formats"}),
-        ("pdf/manifests/format.toml", "pdf/format", {"formats"}),
+        ("manifests/formats.toml", "formats", {"formats"}),
     ],
 )
 def test_family_manifests_are_version_1_with_logical_identities(relative, identity, tables):
@@ -162,7 +162,12 @@ def test_family_manifests_are_version_1_with_logical_identities(relative, identi
     assert raw["catalog_version"] == 1
     assert raw["manifest_id"] == identity
     assert raw["namespace"] == NAMESPACE
-    assert raw["manifest_revision"] == "2026-12-26"
+    expected_revision = (
+        "2026-12-27"
+        if identity in {"formats", "xrechnung/publication", "xrechnung/validation"}
+        else "2026-12-26"
+    )
+    assert raw["manifest_revision"] == expected_revision
     assert set(raw) == {"catalog_version", "manifest_id", "namespace", "manifest_revision", *tables}
     assert not set(raw) & {"extensions", "aliases", "required_extensions", "implementations"}
     manifest = ManifestReader.read(
@@ -541,10 +546,11 @@ def test_old_xrechnung_files_and_flat_adapter_layout_are_absent():
 
 def test_xrechnung_records_live_only_in_the_family_manifests():
     package = ROOT / "src" / "pyxsd_catalog"
-    assert not (package / "manifests").exists()
+    assert not (package / "manifests" / "__init__.py").exists()
+    assert sorted(path.name for path in (package / "manifests").glob("*.toml")) == ["formats.toml"]
     headers = [
         (path, line)
-        for path in sorted(package.glob("*/manifests/*.toml"))
+        for path in sorted((*package.glob("*/manifests/*.toml"), *package.glob("manifests/*.toml")))
         for line in path.read_text(encoding="utf-8").splitlines()
         if line.startswith("[")
     ]
@@ -560,7 +566,7 @@ def test_xrechnung_records_live_only_in_the_family_manifests():
     assert publication.count("resource/xrechnung-invoice-css@1") == 1
     assert not any(
         "resource/xrechnung-invoice-css@1" in path.read_text(encoding="utf-8")
-        for path in sorted(package.glob("*/manifests/*.toml"))
+        for path in sorted((*package.glob("*/manifests/*.toml"), *package.glob("manifests/*.toml")))
         if path.parent.parent.name != "xrechnung"
     )
 

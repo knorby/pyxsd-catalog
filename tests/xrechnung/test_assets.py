@@ -177,15 +177,16 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
             "pyxsd_catalog/xslt/manifests/provider.toml",
             "pyxsd_catalog/xhtml/manifests/format.toml",
             "pyxsd_catalog/xhtml/manifests/publication.toml",
-            "pyxsd_catalog/pdf/manifests/format.toml",
+            "pyxsd_catalog/manifests/formats.toml",
         ):
             assert member in names
         assert not {name for name in names if name.startswith("components/")}
-        assert not {
+        assert {
             name
             for name in names
             if name.startswith("pyxsd_catalog/manifests/") and name.endswith(".toml")
-        }
+        } == {"pyxsd_catalog/manifests/formats.toml"}
+        assert "pyxsd_catalog/manifests/__init__.py" not in names
         assert not {name for name in names if "xrechnung_reportlab" in name}
         metadata = archive.read(f"{DIST_INFO}/METADATA").decode("utf-8")
         assert "Provides-Extra: xrechnung" not in metadata

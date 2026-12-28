@@ -1,7 +1,7 @@
 catalog_version = 1
 manifest_id = "xrechnung/publication"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-26"
+manifest_revision = "2026-12-27"
 
 # Package-embedded presentation assets. `path` is relative to the installed
 # `pyxsd_catalog` package root and is read lazily through importlib.resources;
@@ -99,8 +99,3 @@ output = "format/pdf@1"
 profile = "profile/xrechnung-invoice@1"
 required_bindings = ["ubl"]
 guarantees = ["valid-invoice", "preserves-lexical-values"]
-requirements = [
-  "requirement/ubl-invoice-xsd@1",
-  "requirement/en16931-validation@1",
-  "requirement/xrechnung-validation@1",
-]

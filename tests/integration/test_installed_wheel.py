@@ -29,13 +29,12 @@ MANIFEST_IDS = (
     "citygml/schema",
     "html/format",
     "html/provider",
+    "formats",
     "musicxml/schema",
     "opendrive/schema",
     "pandoc/conversion",
     "pandoc/operations",
     "pandoc/xml",
-    "pdf/format",
-    "png/format",
     "svg/operations",
     "svg/publication",
     "svg/schema",
@@ -87,8 +86,13 @@ from pyxsd.catalog import Catalog, FormulaPreflight, ResourceCache, VerifiedReso
 HttpClientTransport.fetch = forbidden
 for package in (pyxsd, pyxsd_catalog):
     assert Path(package.__file__).resolve().is_relative_to(Path(sys.prefix)), package.__file__
-for retired in ("pyxsd_catalog.adapters", "pyxsd_catalog.manifests"):
+for retired in ("pyxsd_catalog.adapters",):
     assert find_spec(retired) is None, retired
+package_root = Path(pyxsd_catalog.__file__).resolve().parent
+assert not (package_root / "manifests" / "__init__.py").exists()
+assert sorted(path.name for path in (package_root / "manifests").glob("*.toml")) == [
+    "formats.toml"
+]
 
 base = Path("cache")
 catalog = Catalog.discover()
@@ -218,7 +222,7 @@ def test_installed_wheel_discovers_the_family_catalog_without_backends(installed
         f"{NAMESPACE}/format/html@1 {NAMESPACE}/provider/html5lib@1",
         ",".join(FORMULAS),
     )
-    assert "discovered 21 manifests and" in completed.stdout, completed.stdout
+    assert "discovered 20 manifests and" in completed.stdout, completed.stdout
 
 
 def test_installed_base_wheel_reports_missing_backends_without_installing(installed):

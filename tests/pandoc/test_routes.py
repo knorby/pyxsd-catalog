@@ -11,6 +11,7 @@ tools produce display-only setup notes and block only dependent routes.
 from __future__ import annotations
 
 import subprocess
+import tomllib
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from pyxsd.providers import ProviderProbe, ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.xdm import as_xdm
 
+ROOT = Path(__file__).resolve().parents[2]
 NS = "catalog:pyxsd-catalog"
 XML_AST_ID = f"{NS}/format/pandoc-ast@1"
 JSON_AST_ID = f"{NS}/format/pandoc-json@1"
@@ -240,6 +242,66 @@ def _foo_document():
 
 def _chain(route):
     return tuple(step.transform_id.name for step in route.steps)
+
+
+def _string_values(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _string_values(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _string_values(item)
+
+
+def test_installed_catalog_discovers_bare_formats_from_shared_manifest():
+    catalog = Catalog.discover()
+    expected = {
+        "pdf": ("application/pdf", ("pdf",)),
+        "png": ("image/png", ("png",)),
+        "docx": (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ("docx",),
+        ),
+        "docbook": ("application/docbook+xml", ("dbk", "docbook")),
+        "latex": ("application/x-latex", ("tex", "latex")),
+        "markdown": ("text/markdown", ("md", "markdown")),
+    }
+    for name, (media_type, extensions) in expected.items():
+        record = catalog.get(f"{NS}/format/{name}@1")
+        assert record.media_type == media_type
+        assert record.extensions == extensions
+        assert record.provenance is not None
+        assert record.provenance.manifest_id == "formats"
+        assert record.provenance.manifest_path == "manifests/formats.toml"
+        assert record.provenance.manifest_revision == "2026-12-27"
+        assert record.provenance.source_id == "installed:pyxsd-catalog:pyxsd-catalog:formats"
+    assert catalog.get(XML_AST_ID).provenance.manifest_id == "pandoc/xml"
+    json_ast = catalog.get(JSON_AST_ID)
+    assert json_ast.provenance.manifest_id == "pandoc/conversion"
+    assert json_ast.provenance.manifest_revision == "2026-12-27"
+
+
+def test_installed_pandoc_svg_xhtml_format_references_resolve():
+    catalog = Catalog.discover()
+    referenced = set()
+    source = ROOT / "src" / "pyxsd_catalog"
+    for family in ("pandoc", "svg", "xhtml"):
+        for path in sorted((source / family / "manifests").glob("*.toml")):
+            raw = tomllib.loads(path.read_text(encoding="utf-8"))
+            for value in _string_values(raw):
+                if value.startswith("format/") and "@" in value:
+                    catalog.get(f"{NS}/{value}")
+                    referenced.add(value)
+    assert {
+        "format/pdf@1",
+        "format/png@1",
+        "format/docx@1",
+        "format/docbook@1",
+        "format/latex@1",
+        "format/markdown@1",
+    } <= referenced
 
 
 def test_foo_reader_fans_out_to_every_compatible_pandoc_writer(

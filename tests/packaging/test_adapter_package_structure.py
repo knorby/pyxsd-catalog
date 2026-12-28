@@ -43,10 +43,12 @@ def _find_spec(name: str):
 
 def test_flat_adapter_and_manifest_packages_are_gone():
     package_root = Path(_module("pyxsd_catalog").__file__).resolve().parent
-    for module_name in ("pyxsd_catalog.adapters", "pyxsd_catalog.manifests"):
-        assert importlib.util.find_spec(module_name) is None, module_name
+    assert importlib.util.find_spec("pyxsd_catalog.adapters") is None
+    manifest_module = _find_spec("pyxsd_catalog.manifests")
+    assert manifest_module is None or manifest_module.origin is None
     assert not (package_root / "adapters").exists()
-    assert not (package_root / "manifests").exists()
+    assert not (package_root / "manifests" / "__init__.py").exists()
+    assert [path.name for path in (package_root / "manifests").iterdir()] == ["formats.toml"]
     # The generic runner protocol stays shared by the family runners.
     assert importlib.util.find_spec("pyxsd_catalog.runners._protocol") is not None
 
@@ -219,8 +221,6 @@ FAMILY_MODULES_WITHOUT_OPTIONAL_RENDERERS = (
     "pyxsd_catalog.pandoc.ast",
     "pyxsd_catalog.pandoc.conversion",
     "pyxsd_catalog.pandoc.extensions",
-    "pyxsd_catalog.pdf",
-    "pyxsd_catalog.png",
     "pyxsd_catalog.runners",
     "pyxsd_catalog.runners._protocol",
     "pyxsd_catalog.svg",
