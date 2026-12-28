@@ -260,7 +260,7 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
         revision = {
             "svg/publication": "2026-12-29",
             "xhtml/publication": "2026-12-29",
-            "svg/schema": "2026-12-27",
+            "svg/schema": "2026-12-28",
             "formats": "2026-12-27",
         }.get(manifest_id, "2026-12-26")
         assert record.provenance.manifest_revision == revision, record_id

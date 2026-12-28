@@ -215,7 +215,7 @@ def test_installed_catalog_discovers_svg_schema_and_operations_manifests(discove
     assert schema.provenance is not None
     assert schema.provenance.manifest_id == "svg/schema"
     assert schema.provenance.manifest_path == "svg/manifests/schema.toml"
-    assert schema.provenance.manifest_revision == "2026-12-27"
+    assert schema.provenance.manifest_revision == "2026-12-28"
     assert schema.provenance.source_id == "installed:pyxsd-catalog:pyxsd-catalog:svg/schema"
     assert schema.language == "rng"
     assert str(schema.resource.to_id()) == RESOURCE_ID
@@ -269,7 +269,7 @@ def test_installed_catalog_discovers_svg_schema_and_operations_manifests(discove
     )
     assert schema_manifest.manifest_id == "svg/schema"
     assert schema_manifest.namespace == NAMESPACE
-    assert schema_manifest.manifest_revision == "2026-12-27"
+    assert schema_manifest.manifest_revision == "2026-12-28"
     assert schema_manifest.extension_data == {}
     operations_manifest = ManifestReader.read(
         (manifests / "operations.toml").read_bytes(),
