@@ -32,9 +32,9 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from tests.pandoc.fixtures import PANDOC_COMPONENT_ID, PANDOC_COMPONENT_URL, seed_pandoc_component
 
 import pyxsd_catalog
+from pandoc.fixtures import PANDOC_COMPONENT_ID, PANDOC_COMPONENT_URL, seed_pandoc_component
 from pyxsd.catalog import (
     Catalog,
     FileCatalogSource,
