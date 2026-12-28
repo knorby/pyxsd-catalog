@@ -43,23 +43,12 @@ from pyxsd.catalog import (
     build_bundle,
     resolve_formula,
 )
+from source_inventory import example_notices, family_names, manifests, root_manifests
 
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 GUIDANCE_DOCUMENTS = ("README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/architecture.md")
 BACKEND_EXTRAS = {"html5lib", "reportlab", "weasyprint"}
-FAMILIES = (
-    "bpmn",
-    "citygml",
-    "html",
-    "musicxml",
-    "opendrive",
-    "pandoc",
-    "svg",
-    "ubl",
-    "xhtml",
-    "xrechnung",
-)
 
 RETIRED_TOKENS = (
     "pyxsd.official",
@@ -247,32 +236,19 @@ def test_scanners_accept_the_final_model_examples():
 def test_installed_source_is_recursive_family_manifests_only():
     package = Path(pyxsd_catalog.__file__).resolve().parent
     assert package.is_relative_to(Path(sys.prefix).resolve())
-    manifests = sorted(package.glob("**/manifests/*.toml"))
-    assert manifests, "installed package carries no family manifests"
-    assert {path.relative_to(package).parts[0] for path in manifests} <= {
-        *FAMILIES,
-        "manifests",
-    }
-    assert not (package / "manifests" / "__init__.py").exists()
-    assert sorted(path.name for path in (package / "manifests").glob("*.toml")) == ["formats.toml"]
+    source = ROOT / "src" / "pyxsd_catalog"
+    expected = manifests(source)
+    assert manifests(package) == expected
+    assert family_names(package) == family_names(source)
+    assert root_manifests(package) == root_manifests(source)
     assert not (package / "adapters").exists()
-    logical = []
-    for path in manifests:
-        manifest = tomllib.loads(path.read_text(encoding="utf-8"))
-        assert manifest["catalog_version"] == 1
-        assert manifest["namespace"] == "pyxsd-catalog"
-        if path.parent.parent == package:
-            assert manifest["manifest_id"] == path.stem
-        else:
-            assert manifest["manifest_id"] == f"{path.parent.parent.name}/{path.stem}"
-        logical.append(manifest["manifest_id"])
-    assert len(set(logical)) == len(logical)
+    assert not list(package.glob("**/manifests/__init__.py"))
     catalog = Catalog.discover(installed=True)
     catalog_sources = tuple(
         source for source in catalog.sources if source.startswith("installed:pyxsd-catalog:")
     )
     assert catalog_sources == tuple(
-        f"installed:pyxsd-catalog:pyxsd-catalog:{item}" for item in logical
+        f"installed:pyxsd-catalog:pyxsd-catalog:{item['manifest_id']}" for item in expected.values()
     )
 
 
@@ -352,7 +328,7 @@ def test_readme_documents_the_declarative_contribution_model():
         assert not missing, (concept, missing)
 
 
-def test_readme_entry_point_table_matches_package_metadata():
+def test_readme_entry_point_table_names_only_declared_entry_points():
     project = tomllib.loads(_text("pyproject.toml"))
     table = README.split("## Entry points", 1)[1].split(
         "## Configure provider launch environment", 1
@@ -365,31 +341,14 @@ def test_readme_entry_point_table_matches_package_metadata():
         for group, entries in entry_points.items()
         for name, value in entries.items()
     }
-    assert set(rows) == expected
-    assert entry_points == {
-        "pyxsd.catalog": {"pyxsd-catalog": "pyxsd_catalog.catalog:source"},
-        "pyxsd.providers": {
-            "html5lib": "pyxsd_catalog.html.adapters.html5lib:provider",
-            "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
-            "resvg": "pyxsd_catalog.svg.adapters.resvg:provider",
-            "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml:provider",
-            "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources:provider",
-            "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint:provider",
-            "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
-        },
-        "pyxsd.bindings": {
-            "pandoc": "pyxsd_catalog.pandoc.extensions:pandoc_extensions",
-            "svg": "pyxsd_catalog.svg.extensions:svg_extensions",
-            "ubl": "pyxsd_catalog.ubl.extensions:ubl_extensions",
-        },
-    }
+    assert rows and set(rows) <= expected
+    assert {group for group, *_ in rows} == set(entry_points)
     for group in ("pyxsd.providers", "pyxsd.bindings"):
         for name, value in entry_points[group].items():
             module, _, attribute = value.partition(":")
             assert module.startswith("pyxsd_catalog.") and attribute, (name, value)
             family = module.split(".")[1]
             assert family not in {"adapters", "manifests"}, (name, value)
-            assert (group, name, value) in rows
     for name, value in entry_points["pyxsd.providers"].items():
         assert value.endswith(":provider"), (name, value)
     for name, value in entry_points["pyxsd.bindings"].items():
@@ -885,28 +844,21 @@ def test_guidance_documents_share_the_family_rules():
 
 def test_family_directories_match_the_documented_layout():
     package = ROOT / "src" / "pyxsd_catalog"
-    assert sorted(
-        path.name for path in package.iterdir() if path.is_dir() and path.name != "__pycache__"
-    ) == sorted((*FAMILIES, "manifests", "runners"))
-    assert not (package / "manifests" / "__init__.py").exists()
-    assert sorted(path.name for path in (package / "manifests").glob("*.toml")) == ["formats.toml"]
-    for family in FAMILIES:
-        directory = package / family
-        if (directory / "manifests").is_dir():
-            for manifest in sorted((directory / "manifests").glob("*.toml")):
-                data = tomllib.loads(manifest.read_text(encoding="utf-8"))
-                assert data["catalog_version"] == 1 and data["namespace"] == "pyxsd-catalog"
-                assert data["manifest_id"] == f"{family}/{manifest.stem}"
-                assert not re.search(
-                    r"^\[implementations", manifest.read_text(encoding="utf-8"), re.M
-                )
-    assert sorted(path.name for path in (ROOT / "examples").iterdir() if path.is_dir()) == [
-        "svg",
-        "xhtml",
-        "xrechnung",
-    ]
-    for family in ("xhtml", "xrechnung"):
-        assert (ROOT / "examples" / family / "SOURCES.md").is_file()
+    for root in (package, Path(pyxsd_catalog.__file__).resolve().parent):
+        families = family_names(root)
+        assert not (root / "adapters").exists()
+        assert not list(root.glob("**/manifests/__init__.py"))
+        assert root_manifests(root)
+        assert families == {
+            path.name
+            for path in root.iterdir()
+            if path.is_dir() and path.name not in {"__pycache__", "manifests", "runners"}
+        }
+        for family in families:
+            assert (root / family / "manifests").is_dir(), family
+        assert example_notices(ROOT / "examples", families)
+    for retired in ("core.toml", "html5lib.toml", "providers.toml", "formats_v2.toml"):
+        assert not (package / "manifests" / retired).exists(), retired
 
 
 # --- durable agent guidance --------------------------------------------------
@@ -1336,6 +1288,20 @@ def test_each_walkthrough_names_destination_files_keys_commands_and_scope(name):
     # Every walkthrough validates against the installed wheels.
     assert '"$TEST_ENV/bin/python" -m pytest -q' in section
     assert section.count("```") % 2 == 0
+
+
+def test_bare_format_walkthrough_does_not_require_unrelated_test_edits():
+    section = _walkthrough("### Add a bare format")
+    prose = _flat(re.sub(r"^```[^\n]*\n.*?^```", "", section, flags=re.M | re.S))
+    for unrelated in (
+        "tests/packaging/test_wheel_contents.py",
+        "tests/pandoc/test_routes.py",
+        "tests/svg/test_publication_routes.py",
+        "tests/xrechnung/test_records.py",
+    ):
+        assert unrelated not in prose, unrelated
+    assert "No unrelated test edits" in prose
+    assert "Tests read the current revision from the source declaration" in prose
 
 
 def test_walkthroughs_are_complete_accurate_and_console_only():

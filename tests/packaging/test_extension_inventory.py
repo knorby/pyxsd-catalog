@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from pyxsd import Extensions
+from source_inventory import manifests as source_manifests
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "generate_extension_inventory.py"
@@ -888,7 +889,17 @@ def test_shipped_manifests_check_clean_and_regenerate_reproducibly(tmp_path: Pat
         if BEGIN in path.read_text(encoding="utf-8").splitlines()
     }
     assert set(selected) == marked
-    assert {path.parent.parent.name for path in selected} == {"svg", "ubl", "pandoc"}
+    declared = {
+        PACKAGE / path
+        for path, data in source_manifests(PACKAGE).items()
+        if any(
+            "entry_point" in collection
+            for collection in data.get("extensions", {})
+            .get("pyxsd.bindings.v1", {})
+            .get("collections", [])
+        )
+    }
+    assert set(selected) == declared
     env = _env()
 
     def run(*args: object) -> subprocess.CompletedProcess[str]:

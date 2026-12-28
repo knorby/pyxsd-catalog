@@ -84,6 +84,7 @@ from pyxsd.providers.local import (
 from pyxsd.xdm import XdmDocument
 from pyxsd_catalog.svg.adapters.binding import drawing_from_input
 from pyxsd_catalog.svg.publication import static_drawing
+from source_inventory import manifest_revisions
 from svg.conftest import (
     CLI_REQUIREMENT_ID,
     ENTRY_VALUE,
@@ -258,13 +259,10 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
         assert record.provenance is not None, record_id
         assert record.provenance.manifest_id == manifest_id, record_id
         assert record.provenance.manifest_path == manifest_path, record_id
-        revision = {
-            "svg/publication": "2026-12-29",
-            "xhtml/publication": "2026-12-29",
-            "svg/schema": "2026-12-28",
-            "formats": "2026-12-27",
-        }.get(manifest_id, "2026-12-26")
-        assert record.provenance.manifest_revision == revision, record_id
+        assert (
+            record.provenance.manifest_revision
+            == manifest_revisions(ROOT / "src" / "pyxsd_catalog")[manifest_id]
+        ), record_id
         assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}"
         assert record.provenance.distribution == "pyxsd-catalog"
         assert record.provenance.entry_point == "pyxsd-catalog"

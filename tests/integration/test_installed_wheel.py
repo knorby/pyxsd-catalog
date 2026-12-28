@@ -14,58 +14,35 @@ import os
 import shutil
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 import pytest
 
 from candidate_wheels import candidate_wheels
+from source_inventory import (
+    declared_entry_points,
+    entry_points,
+    family_names,
+    formula_ids,
+    manifests,
+    record_ids,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "pyxsd_catalog"
 NAMESPACE = "catalog:pyxsd-catalog"
-# Every family manifest, by logical identity, in installed discovery order.
-MANIFEST_IDS = (
-    "bpmn/schema",
-    "citygml/schema",
-    "html/format",
-    "html/provider",
-    "formats",
-    "musicxml/schema",
-    "opendrive/schema",
-    "pandoc/conversion",
-    "pandoc/operations",
-    "pandoc/xml",
-    "svg/operations",
-    "svg/publication",
-    "svg/schema",
-    "ubl/operations",
-    "ubl/schema",
-    "xhtml/format",
-    "xhtml/publication",
-    "xrechnung/publication",
-    "xrechnung/validation",
-)
 BACKENDS = ("html5lib", "reportlab", "weasyprint")
 FORBIDDEN_DISTRIBUTIONS = ("html5lib", "mcp", "pypdfium2", "reportlab", "weasyprint")
-PROVIDER_ENTRY_POINTS = {
-    "html5lib": "pyxsd_catalog.html.adapters.html5lib:provider",
-    "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
-    "resvg": "pyxsd_catalog.svg.adapters.resvg:provider",
-    "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml:provider",
-    "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources:provider",
-    "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint:provider",
-    "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
-}
-BINDING_ENTRY_POINTS = {
-    "pandoc": "pyxsd_catalog.pandoc.extensions:pandoc_extensions",
-    "svg": "pyxsd_catalog.svg.extensions:svg_extensions",
-    "ubl": "pyxsd_catalog.ubl.extensions:ubl_extensions",
-}
-FORMULAS = ("svg-pdf", "svg-png", "xhtml-docx", "xrechnung-invoice-pdf")
+SOURCE_MANIFESTS = tuple(data["manifest_id"] for data in manifests(PACKAGE).values())
+SOURCE_RECORDS = tuple(sorted(record_ids(PACKAGE)))
+SOURCE_FORMULAS = formula_ids(PACKAGE)
+ENTRY_POINTS = entry_points(ROOT)
+PROVIDERS = ENTRY_POINTS["pyxsd.providers"]
+BINDINGS = ENTRY_POINTS["pyxsd.bindings"]
+CATALOG_POINT = ENTRY_POINTS["pyxsd.catalog"]["pyxsd-catalog"]
 
 DISCOVERY = """
-import socket, subprocess, sys
+import socket, subprocess, sys, tomllib
 from importlib.metadata import entry_points, metadata, version
 from importlib.util import find_spec
 from pathlib import Path
@@ -89,10 +66,13 @@ for package in (pyxsd, pyxsd_catalog):
 for retired in ("pyxsd_catalog.adapters",):
     assert find_spec(retired) is None, retired
 package_root = Path(pyxsd_catalog.__file__).resolve().parent
-assert not (package_root / "manifests" / "__init__.py").exists()
-assert sorted(path.name for path in (package_root / "manifests").glob("*.toml")) == [
-    "formats.toml"
-]
+assert not list(package_root.glob("**/manifests/__init__.py"))
+root_manifests = sorted((package_root / "manifests").glob("*.toml"))
+assert root_manifests
+for manifest_path in root_manifests:
+    data = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    assert data["catalog_version"] == 1 and data["namespace"] == "pyxsd-catalog"
+    assert data["manifest_id"] == manifest_path.stem
 
 base = Path("cache")
 catalog = Catalog.discover()
@@ -103,7 +83,7 @@ assert "installed:pyxsd:pyxsd:providers" in catalog.sources
 assert not catalog.aliases
 ids = {str(record_id) for record_id in catalog.records}
 catalog_ids = {record_id for record_id in ids if record_id.startswith("catalog:pyxsd-catalog/")}
-assert records.split() and set(records.split()) <= catalog_ids
+assert records.split() and catalog_ids == set(records.split())
 assert ids - catalog_ids == {"catalog:pyxsd/provider/xslt@1"}
 (xslt,) = (
     record for record in catalog.records.values()
@@ -118,7 +98,7 @@ assert catalog.get("catalog:pyxsd-catalog/transform/ubl-invoice-xhtml@1").provid
 points = {group: {ep.name: ep.value for ep in entry_points(group=group)} for group in ("pyxsd.catalog", "pyxsd.providers", "pyxsd.bindings")}
 assert points["pyxsd.catalog"] == {
     "pyxsd": "pyxsd.catalog:core_catalog_source",
-    "pyxsd-catalog": "pyxsd_catalog.catalog:source",
+    "pyxsd-catalog": CATALOG_POINT,
 }
 assert points["pyxsd.providers"] == PROVIDERS
 assert points["pyxsd.bindings"] == BINDINGS
@@ -139,8 +119,7 @@ assert requirement.requires["extra"] == "html5lib" and requirement.requires["dis
 
 store = VerifiedResourceStore(ResourceCache(base))
 preflight = FormulaPreflight(catalog, store)
-for name in formulas.split(","):
-    formula = f"catalog:pyxsd-catalog/formula/{name}@1"
+for formula in formulas.split(","):
     report = preflight.describe(formula)
     assert report.formula == formula and report.routes, formula
     assert all(route.state == "declared" for route in report.routes), formula
@@ -151,17 +130,6 @@ assert sorted(name for name in sys.modules if name.startswith("pyxsd_catalog")) 
 assert not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
 print("discovered", len(catalog_sources), "manifests and", len(ids), "records")
 """
-
-
-def _source_manifest_ids() -> tuple[str, ...]:
-    """Logical identities of every family manifest in the source tree."""
-    identities = []
-    for path in sorted(PACKAGE.glob("**/manifests/*.toml")):
-        manifest = tomllib.loads(path.read_text(encoding="utf-8"))
-        assert manifest["catalog_version"] == 1, path
-        assert manifest["namespace"] == "pyxsd-catalog", path
-        identities.append(manifest["manifest_id"])
-    return tuple(identities)
 
 
 @pytest.fixture(scope="module")
@@ -249,15 +217,24 @@ def test_catalog_install_resolves_the_candidate_core_dependency(tmp_path):
         assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_source_tree_declares_every_family_manifest():
-    assert _source_manifest_ids() == MANIFEST_IDS
+def test_source_tree_declares_valid_manifests_and_referenced_entry_points():
+    source = manifests(PACKAGE)
+    identities = [data["manifest_id"] for data in source.values()]
+    assert len(identities) == len(set(identities))
+    declared = declared_entry_points(PACKAGE)
+    assert declared["pyxsd.providers"] == set(PROVIDERS)
+    assert declared["pyxsd.bindings"] == set(BINDINGS)
+    families = family_names(PACKAGE)
+    for family in families:
+        assert (PACKAGE / family / "manifests").is_dir(), family
 
 
 def test_installed_wheel_discovers_the_family_catalog_without_backends(installed):
     _home, python, run = installed
     script = (
-        f"PROVIDERS = {PROVIDER_ENTRY_POINTS!r}\n"
-        f"BINDINGS = {BINDING_ENTRY_POINTS!r}\n"
+        f"PROVIDERS = {PROVIDERS!r}\n"
+        f"BINDINGS = {BINDINGS!r}\n"
+        f"CATALOG_POINT = {CATALOG_POINT!r}\n"
         f"BACKENDS = {BACKENDS!r}\n"
         f"ABSENT = {FORBIDDEN_DISTRIBUTIONS!r}\n" + DISCOVERY
     )
@@ -266,11 +243,12 @@ def test_installed_wheel_discovers_the_family_catalog_without_backends(installed
         "-I",
         "-c",
         script,
-        " ".join(MANIFEST_IDS),
-        f"{NAMESPACE}/format/html@1 {NAMESPACE}/provider/html5lib@1",
-        ",".join(FORMULAS),
+        " ".join(SOURCE_MANIFESTS),
+        " ".join(SOURCE_RECORDS),
+        ",".join(SOURCE_FORMULAS),
     )
-    assert "discovered 19 manifests and" in completed.stdout, completed.stdout
+    expected = f"discovered {len(SOURCE_MANIFESTS)} manifests and {len(SOURCE_RECORDS) + 1} records"
+    assert expected in completed.stdout, completed.stdout
 
 
 def test_only_the_installed_core_xslt_declaration_is_automatically_bound(installed, tmp_path):

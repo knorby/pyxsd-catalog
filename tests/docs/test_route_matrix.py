@@ -47,6 +47,7 @@ from pyxsd.pipeline import (
 from pyxsd.providers import ProviderProbe, ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.resource_policy import ResourceData
+from source_inventory import family_names
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "generate_route_matrix.py"
@@ -72,20 +73,8 @@ ALTERNATIVES = tuple(f"{NS}/transform/alt-{index:02d}@1" for index in range(1, 3
 CANDIDATES = 35
 CONTENT = b"verified synthetic resource bytes\n"
 # Catalog families and provider tools the generator must never name.
-FAMILY_NAMES = (
-    "bpmn",
-    "citygml",
-    "html",
-    "musicxml",
-    "opendrive",
-    "pandoc",
-    "svg",
-    "ubl",
-    "xhtml",
-    "xrechnung",
-    "resvg",
-    "weasyprint",
-    "reportlab",
+FAMILY_NAMES = tuple(
+    sorted(family_names(ROOT / "src" / "pyxsd_catalog") | {"resvg", "weasyprint", "reportlab"})
 )
 # The only catalog modules ordinary discovery may import: the package and its
 # generic source factory. Every other ``pyxsd_catalog`` module is a provider,

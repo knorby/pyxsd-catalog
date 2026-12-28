@@ -295,11 +295,9 @@ root_local_names = ["widget"]
 Create no package or `__init__.py`, edit no entry-point, and touch no
 provider, adapter, release-policy, or generator file; register nothing.
 Installed discovery reads the shared manifest recursively and `docs/routes.md`
-lists the node. The shipped revision pins that name the shared manifest in
-`tests/packaging/test_wheel_contents.py`, `tests/pandoc/test_routes.py`,
-`tests/svg/test_publication_routes.py`, and `tests/xrechnung/test_records.py`
-record its current `manifest_revision` like a digest expectation and move with
-the bump.
+lists the node. Regenerate the route matrix after bumping the shared manifest.
+Tests read the current revision from the source declaration. No unrelated test
+edits are required; add a focused regression only if the format needs one.
 
 ```console
 $ "$TEST_ENV/bin/python" -m pytest -q tests/packaging/test_wheel_contents.py

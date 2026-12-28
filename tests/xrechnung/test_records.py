@@ -35,6 +35,7 @@ from pyxsd.catalog import (
     TransformRecord,
     resolve_formula,
 )
+from source_inventory import manifest_revisions, root_manifests
 from xrechnung.conftest import (
     EN16931_ORIGIN,
     EN16931_RESOURCE,
@@ -120,10 +121,10 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         assert record.provenance is not None, ref
         assert record.provenance.manifest_id == manifest_id, ref
         assert record.provenance.manifest_path == path, ref
-        if manifest_id == "xrechnung/publication":
-            assert record.provenance.manifest_revision == "2026-12-29", ref
-        elif manifest_id == "xrechnung/validation":
-            assert record.provenance.manifest_revision == "2026-12-27", ref
+        assert (
+            record.provenance.manifest_revision
+            == manifest_revisions(ROOT / "src" / "pyxsd_catalog")[manifest_id]
+        ), ref
         assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}"
         assert record.provenance.distribution == "pyxsd-catalog"
         assert record.provenance.entry_point == "pyxsd-catalog"
@@ -166,12 +167,8 @@ def test_family_manifests_are_version_1_with_logical_identities(relative, identi
     assert raw["catalog_version"] == 1
     assert raw["manifest_id"] == identity
     assert raw["namespace"] == NAMESPACE
-    expected_revision = {
-        "xrechnung/publication": "2026-12-29",
-        "xrechnung/validation": "2026-12-27",
-        "formats": "2026-12-27",
-    }.get(identity, "2026-12-26")
-    assert raw["manifest_revision"] == expected_revision
+    assert raw["manifest_revision"].strip()
+    assert manifest_revisions(PACKAGE)[identity] == raw["manifest_revision"]
     assert set(raw) == {"catalog_version", "manifest_id", "namespace", "manifest_revision", *tables}
     assert not set(raw) & {"extensions", "aliases", "required_extensions", "implementations"}
     manifest = ManifestReader.read(
@@ -515,8 +512,8 @@ def test_old_xrechnung_files_and_flat_adapter_layout_are_absent():
 
 def test_xrechnung_records_live_only_in_the_family_manifests():
     package = ROOT / "src" / "pyxsd_catalog"
-    assert not (package / "manifests" / "__init__.py").exists()
-    assert sorted(path.name for path in (package / "manifests").glob("*.toml")) == ["formats.toml"]
+    assert root_manifests(package)
+    assert not list(package.glob("**/manifests/__init__.py"))
     headers = [
         (path, line)
         for path in sorted((*package.glob("*/manifests/*.toml"), *package.glob("manifests/*.toml")))

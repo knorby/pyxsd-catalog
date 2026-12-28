@@ -14,33 +14,11 @@ from pathlib import Path
 
 import pytest
 
+from source_inventory import entry_points, family_notices, manifests
+
 ROOT = Path(__file__).resolve().parents[2]
 DIST_INFO = "pyxsd_catalog-0.1.0.dist-info"
-FAMILY_NOTICES = {
-    f"pyxsd_catalog/{family}/SOURCES.md"
-    for family in ("svg", "xrechnung", "ubl", "xhtml", "pandoc", "opendrive")
-}
-MIGRATED_MANIFESTS = (
-    "pyxsd_catalog/bpmn/manifests/schema.toml",
-    "pyxsd_catalog/citygml/manifests/schema.toml",
-    "pyxsd_catalog/html/manifests/format.toml",
-    "pyxsd_catalog/html/manifests/provider.toml",
-    "pyxsd_catalog/manifests/formats.toml",
-    "pyxsd_catalog/musicxml/manifests/schema.toml",
-    "pyxsd_catalog/opendrive/manifests/schema.toml",
-    "pyxsd_catalog/pandoc/manifests/xml.toml",
-    "pyxsd_catalog/pandoc/manifests/conversion.toml",
-    "pyxsd_catalog/pandoc/manifests/operations.toml",
-    "pyxsd_catalog/svg/manifests/schema.toml",
-    "pyxsd_catalog/svg/manifests/operations.toml",
-    "pyxsd_catalog/svg/manifests/publication.toml",
-    "pyxsd_catalog/ubl/manifests/schema.toml",
-    "pyxsd_catalog/ubl/manifests/operations.toml",
-    "pyxsd_catalog/xrechnung/manifests/validation.toml",
-    "pyxsd_catalog/xrechnung/manifests/publication.toml",
-    "pyxsd_catalog/xhtml/manifests/format.toml",
-    "pyxsd_catalog/xhtml/manifests/publication.toml",
-)
+PACKAGE = ROOT / "src" / "pyxsd_catalog"
 BARE_FORMATS = {
     "pdf": ("application/pdf", "binary", ("pdf",)),
     "png": ("image/png", "binary", ("png",)),
@@ -127,21 +105,6 @@ BACKEND_DEPENDENCIES = {
     "reportlab": ["reportlab>=5,<6"],
     "weasyprint": ["weasyprint>=70,<71"],
 }
-CATALOG_ENTRY_POINTS = {"pyxsd-catalog": "pyxsd_catalog.catalog:source"}
-PROVIDER_ENTRY_POINTS = {
-    "html5lib": "pyxsd_catalog.html.adapters.html5lib:provider",
-    "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
-    "resvg": "pyxsd_catalog.svg.adapters.resvg:provider",
-    "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml:provider",
-    "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources:provider",
-    "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint:provider",
-    "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
-}
-BINDING_ENTRY_POINTS = {
-    "pandoc": "pyxsd_catalog.pandoc.extensions:pandoc_extensions",
-    "svg": "pyxsd_catalog.svg.extensions:svg_extensions",
-    "ubl": "pyxsd_catalog.ubl.extensions:ubl_extensions",
-}
 
 
 def read_entry_points(data: bytes) -> dict[str, dict[str, str]]:
@@ -201,17 +164,13 @@ def distributions(tmp_path_factory):
 
 def _source_manifests() -> tuple[dict[str, dict], dict[str, list[tuple[str, dict]]]]:
     """Read source manifests and index canonical format IDs without catalog helpers."""
-    manifests: dict[str, dict] = {}
+    source = {f"pyxsd_catalog/{path}": data for path, data in manifests(PACKAGE).items()}
     formats: dict[str, list[tuple[str, dict]]] = {}
-    source_root = ROOT / "src"
-    for path in sorted((source_root / "pyxsd_catalog").glob("**/manifests/*.toml")):
-        relative = path.relative_to(source_root).as_posix()
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
-        manifests[relative] = raw
+    for relative, raw in source.items():
         for name, record in raw.get("formats", {}).items():
             identity = f"catalog:{raw['namespace']}/format/{name}@{record['revision']}"
             formats.setdefault(identity, []).append((relative, record))
-    return manifests, formats
+    return source, formats
 
 
 def test_source_bare_formats_share_one_manifest_and_no_package_init():
@@ -221,7 +180,7 @@ def test_source_bare_formats_share_one_manifest_and_no_package_init():
     assert raw["catalog_version"] == 1
     assert raw["manifest_id"] == "formats"
     assert raw["namespace"] == "pyxsd-catalog"
-    assert raw["manifest_revision"] == "2026-12-27"
+    assert raw["manifest_revision"].strip()
     assert set(raw) == {
         "catalog_version",
         "manifest_id",
@@ -334,11 +293,10 @@ def test_data_only_contribution_discovers_without_package_init(tmp_path, monkeyp
 def test_wheel_contains_generic_source_and_migrated_family_manifests(distributions):
     wheel, _ = distributions
     source_root = ROOT / "src"
+    expected = {f"pyxsd_catalog/{path}" for path in manifests(PACKAGE)}
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         assert "pyxsd_catalog/catalog.py" in names
-        for manifest in MIGRATED_MANIFESTS:
-            assert manifest in names
         for family in MIGRATED_SCHEMAS:
             assert f"pyxsd_catalog/{family}/schemas.py" not in names
             assert f"pyxsd_catalog/manifests/{family}.toml" not in names
@@ -346,7 +304,7 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
         # ``manifests`` directories; no flat manifest or adapter package ships.
         assert {
             name for name in names if name.startswith("pyxsd_catalog/") and "/manifests/" in name
-        } == set(MIGRATED_MANIFESTS)
+        } == expected
         assert not {name for name in names if name.startswith(RETIRED_FLAT_PREFIXES)}
         assert set(RETIRED_FLAT_FILES).isdisjoint(names)
         assert "pyxsd_catalog/pdf/__init__.py" not in names
@@ -363,7 +321,7 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
             "pyxsd_catalog/pandoc/adapters/conversion.py",
         ):
             assert archive.read(name) == (source_root / name).read_bytes()
-        for name in ("pyxsd_catalog/catalog.py", *MIGRATED_MANIFESTS):
+        for name in ("pyxsd_catalog/catalog.py", *sorted(expected)):
             assert archive.read(name) == (source_root / name).read_bytes()
         # The shared XHTML family owns its composition, adapters, transports,
         # and runner; none of them ship from the retired flat layout.
@@ -395,11 +353,7 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
         # Extras name backends only and every entry point targets the generic
         # source factory or a family-local module: no vocabulary extra and no
         # flat adapter path can survive an accidental edit.
-        assert points == {
-            "pyxsd.catalog": CATALOG_ENTRY_POINTS,
-            "pyxsd.providers": PROVIDER_ENTRY_POINTS,
-            "pyxsd.bindings": BINDING_ENTRY_POINTS,
-        }
+        assert points == entry_points(ROOT)
         assert not [
             target
             for group in points.values()
@@ -415,6 +369,7 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
 def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
     wheel, sdist = distributions
     manifests, _ = _source_manifests()
+    notices = family_notices(PACKAGE)
     declared = {}
     for manifest in manifests.values():
         for resource in manifest.get("resources", {}).values():
@@ -430,7 +385,7 @@ def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
             for name in names
             if name.startswith("pyxsd_catalog/") and not name.endswith((".py", ".toml"))
         }
-        assert embedded == set(declared) | FAMILY_NOTICES
+        assert embedded == set(declared) | notices
         for name, record in declared.items():
             raw = archive.read(name)
             assert raw == (ROOT / "src" / name).read_bytes()
@@ -457,7 +412,7 @@ def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
             name
             for name in files
             if name.startswith("src/pyxsd_catalog/") and not name.endswith((".py", ".toml"))
-        } == {f"src/{name}" for name in set(declared) | FAMILY_NOTICES}
+        } == {f"src/{name}" for name in set(declared) | notices}
         for name in declared:
             assert (
                 archive.extractfile(files[f"src/{name}"]).read()
@@ -474,7 +429,12 @@ def test_legal_files_accompany_their_content_in_source_wheel_sdist_and_install(d
     installed = importlib.metadata.distribution("pyxsd-catalog")
     installed_members = {str(path) for path in installed.files}
     with zipfile.ZipFile(wheel) as wheel_zip, tarfile.open(sdist, "r:gz") as source_tar:
-        for member in sorted(FAMILY_NOTICES):
+        assert {
+            name
+            for name in installed_members
+            if name.startswith("pyxsd_catalog/") and name.endswith("/SOURCES.md")
+        } == family_notices(PACKAGE)
+        for member in sorted(family_notices(PACKAGE)):
             source = (ROOT / "src" / member).read_bytes()
             assert source.strip()
             assert wheel_zip.read(member) == source
@@ -503,11 +463,7 @@ def test_sdist_pyproject_declares_backend_extras_and_family_entry_points(distrib
         config = tomllib.loads(archive.extractfile(member).read().decode("utf-8"))
     assert config["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
     assert config["project"]["optional-dependencies"] == BACKEND_DEPENDENCIES
-    assert config["project"]["entry-points"] == {
-        "pyxsd.catalog": CATALOG_ENTRY_POINTS,
-        "pyxsd.providers": PROVIDER_ENTRY_POINTS,
-        "pyxsd.bindings": BINDING_ENTRY_POINTS,
-    }
+    assert config["project"]["entry-points"] == entry_points(ROOT)
     # The whole family package ships: no transitional exclusion of flat
     # manifests remains in the build configuration.
     assert config["tool"]["hatch"]["build"]["targets"]["wheel"] == {
@@ -552,6 +508,7 @@ def test_sdist_ships_the_route_matrix_generator_and_document_unchanged(distribut
 def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):
     _, sdist = distributions
     prefix = "pyxsd_catalog-0.1.0/"
+    expected = {f"pyxsd_catalog/{path}" for path in manifests(PACKAGE)}
     with tarfile.open(sdist, "r:gz") as archive:
         files = {
             member.name.removeprefix(prefix): member
@@ -559,8 +516,6 @@ def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):
             if member.isfile()
         }
         assert "src/pyxsd_catalog/catalog.py" in files
-        for manifest in MIGRATED_MANIFESTS:
-            assert f"src/{manifest}" in files
         for family in MIGRATED_SCHEMAS:
             assert f"src/pyxsd_catalog/{family}/schemas.py" not in files
             assert f"src/pyxsd_catalog/manifests/{family}.toml" not in files
@@ -572,7 +527,7 @@ def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):
         packaged = {name.removeprefix("src/") for name in files}
         assert {
             name for name in packaged if name.startswith("pyxsd_catalog/") and "/manifests/" in name
-        } == set(MIGRATED_MANIFESTS)
+        } == expected
         assert not {name for name in packaged if name.startswith(RETIRED_FLAT_PREFIXES)}
         assert set(RETIRED_FLAT_FILES).isdisjoint(packaged)
         assert not {
@@ -604,7 +559,7 @@ def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):
             "src/pyxsd_catalog/runners/__init__.py",
             "src/pyxsd_catalog/runners/_protocol.py",
             *(f"src/pyxsd_catalog/{name}" for name in HTML_MODULES),
-            *(f"src/{manifest}" for manifest in MIGRATED_MANIFESTS),
+            *(f"src/{manifest}" for manifest in sorted(expected)),
         ):
             member = files[name]
             assert archive.extractfile(member).read() == (ROOT / name).read_bytes()

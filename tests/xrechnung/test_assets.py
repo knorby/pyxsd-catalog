@@ -39,6 +39,7 @@ from pyxsd.catalog import (
 )
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.xslt import SerializationParameters, encode_xdm
+from source_inventory import root_manifests
 from xrechnung.conftest import (
     NS,
     STORE_LIMITS,
@@ -183,15 +184,18 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
             "pyxsd_catalog/xrechnung/runners/reportlab.py",
             "pyxsd_catalog/xhtml/manifests/format.toml",
             "pyxsd_catalog/xhtml/manifests/publication.toml",
-            "pyxsd_catalog/manifests/formats.toml",
         ):
             assert member in names
         assert not {name for name in names if name.startswith("components/")}
+        expected_root = {
+            f"pyxsd_catalog/{path}" for path in root_manifests(ROOT / "src" / "pyxsd_catalog")
+        }
+        assert expected_root
         assert {
             name
             for name in names
             if name.startswith("pyxsd_catalog/manifests/") and name.endswith(".toml")
-        } == {"pyxsd_catalog/manifests/formats.toml"}
+        } == expected_root
         assert "pyxsd_catalog/manifests/__init__.py" not in names
         assert not {name for name in names if "xrechnung_reportlab" in name}
         metadata = archive.read(f"{DIST_INFO}/METADATA").decode("utf-8")

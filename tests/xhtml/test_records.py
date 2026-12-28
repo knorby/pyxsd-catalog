@@ -35,6 +35,7 @@ from pyxsd.catalog import (
     TransformRecord,
 )
 from pyxsd.providers import ProviderRegistry
+from source_inventory import root_manifests
 from xhtml.conftest import NS, PUBLICATION_SOURCE
 from xhtml.fakes import (
     PACKAGE_FORMAT,
@@ -388,11 +389,10 @@ def test_old_flat_xhtml_files_and_layout_are_absent():
         "manifests/xhtml-publication.toml",
     ):
         assert not (PACKAGE / relative).exists(), relative
-    # The root manifest tree is data-only and carries only shared bare formats.
-    assert not (ROOT / "src" / "pyxsd_catalog" / "manifests" / "__init__.py").exists()
-    assert sorted(
-        path.name for path in (ROOT / "src" / "pyxsd_catalog" / "manifests").glob("*.toml")
-    ) == ["formats.toml"]
+    # Root manifests are data-only and every root declaration is valid.
+    source = ROOT / "src" / "pyxsd_catalog"
+    assert root_manifests(source)
+    assert not list(source.glob("**/manifests/__init__.py"))
     for path in sorted((PACKAGE / "xhtml").rglob("*.py")):
         text = path.read_text(encoding="utf-8")
         assert "pyxsd.official" not in text, path.name

@@ -44,6 +44,7 @@ from pyxsd.pipeline import (
 from pyxsd.providers import ProviderProbe, ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.xdm import as_xdm
+from source_inventory import manifest_revisions
 
 ROOT = Path(__file__).resolve().parents[2]
 PANDOC_MANIFESTS = ROOT / "src" / "pyxsd_catalog" / "pandoc" / "manifests"
@@ -298,12 +299,18 @@ def test_installed_catalog_discovers_bare_formats_from_shared_manifest():
         assert record.provenance is not None
         assert record.provenance.manifest_id == "formats"
         assert record.provenance.manifest_path == "manifests/formats.toml"
-        assert record.provenance.manifest_revision == "2026-12-27"
+        assert (
+            record.provenance.manifest_revision
+            == manifest_revisions(ROOT / "src" / "pyxsd_catalog")["formats"]
+        )
         assert record.provenance.source_id == "installed:pyxsd-catalog:pyxsd-catalog:formats"
     assert catalog.get(XML_AST_ID).provenance.manifest_id == "pandoc/xml"
     json_ast = catalog.get(JSON_AST_ID)
     assert json_ast.provenance.manifest_id == "pandoc/conversion"
-    assert json_ast.provenance.manifest_revision == "2026-12-28"
+    assert (
+        json_ast.provenance.manifest_revision
+        == manifest_revisions(ROOT / "src" / "pyxsd_catalog")["pandoc/conversion"]
+    )
 
 
 def test_installed_pandoc_svg_xhtml_format_references_resolve():

@@ -6,30 +6,14 @@ import ast
 import importlib
 import re
 import tokenize
-import tomllib
 from pathlib import Path
 
 import pytest
 
+from source_inventory import declared_entry_points, entry_points, family_names, root_manifests
+
 ROOT = Path(__file__).resolve().parents[2]
-# Provider entry points that target one concrete family-local module each.
-FAMILY_MODULES = {
-    "html5lib": "pyxsd_catalog.html.adapters.html5lib",
-    "resvg": "pyxsd_catalog.svg.adapters.resvg",
-    "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml",
-    "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources",
-    "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint",
-    "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab",
-}
-ENTRY_POINTS = {
-    "html5lib": "pyxsd_catalog.html.adapters.html5lib:provider",
-    "pandoc": "pyxsd_catalog.pandoc.adapters:provider",
-    "resvg": "pyxsd_catalog.svg.adapters.resvg:provider",
-    "svg-xhtml": "pyxsd_catalog.svg.adapters.xhtml:provider",
-    "xhtml-resources": "pyxsd_catalog.xhtml.adapters.resources:provider",
-    "weasyprint": "pyxsd_catalog.xhtml.adapters.weasyprint:provider",
-    "xrechnung-reportlab": "pyxsd_catalog.xrechnung.adapters.reportlab:provider",
-}
+PACKAGE_ROOT = ROOT / "src" / "pyxsd_catalog"
 
 
 def _module(name: str):
@@ -50,35 +34,56 @@ def test_flat_adapter_and_manifest_packages_are_gone():
     manifest_module = _find_spec("pyxsd_catalog.manifests")
     assert manifest_module is None or manifest_module.origin is None
     assert not (package_root / "adapters").exists()
-    assert not (package_root / "manifests" / "__init__.py").exists()
-    assert [path.name for path in (package_root / "manifests").iterdir()] == ["formats.toml"]
+    assert not list(package_root.glob("**/manifests/__init__.py"))
+    assert root_manifests(package_root) == {
+        path.relative_to(package_root).as_posix()
+        for path in (package_root / "manifests").glob("*.toml")
+    }
+    for retired in ("core.toml", "html5lib.toml", "providers.toml"):
+        assert not (package_root / "manifests" / retired).exists()
     # The generic runner protocol stays shared by the family runners.
     assert importlib.util.find_spec("pyxsd_catalog.runners._protocol") is not None
 
 
-def test_provider_entry_points_resolve_through_package_and_adapter():
-    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert config["project"]["entry-points"]["pyxsd.providers"] == ENTRY_POINTS
-    for name, target in ENTRY_POINTS.items():
+def test_provider_and_binding_entry_points_resolve_through_family_modules():
+    points = entry_points(ROOT)
+    declared = declared_entry_points(PACKAGE_ROOT)
+    assert set(points["pyxsd.providers"]) == declared["pyxsd.providers"]
+    assert set(points["pyxsd.bindings"]) == declared["pyxsd.bindings"]
+    package_root = Path(_module("pyxsd_catalog").__file__).resolve().parent
+    families = family_names(PACKAGE_ROOT)
+    for name, target in points["pyxsd.providers"].items():
         module_name, attribute = target.split(":")
-        package = _module(module_name)
-        assert getattr(package, attribute) is package.provider
-        if name in FAMILY_MODULES:
-            # A family-local provider is one concrete adapter module that
-            # owns discovery, transports, and invocation; no flat package
-            # re-exports it.
-            assert module_name == FAMILY_MODULES[name]
-            assert Path(package.__file__).resolve().name == f"{module_name.rpartition('.')[2]}.py"
-            continue
-        assert name == "pandoc"
-        # The Pandoc provider is family-local under pandoc/adapters/.
-        assert module_name == "pyxsd_catalog.pandoc.adapters"
-        assert Path(package.__file__).resolve().name == "__init__.py"
-        assert Path(package.__file__).resolve().parent.name == "adapters"
-        adapter = _module("pyxsd_catalog.pandoc.adapters.adapter")
-        _module("pyxsd_catalog.pandoc.adapters.conversion")
-        assert package.provider is adapter.provider
-        assert getattr(package, attribute) is adapter.provider
+        assert attribute == "provider" and name, target
+        parts = module_name.split(".")
+        assert parts[0] == "pyxsd_catalog" and len(parts) >= 3, target
+        family = parts[1]
+        assert family in families and family not in {"adapters", "manifests"}, target
+        module = _module(module_name)
+        assert getattr(module, attribute) is module.provider, target
+        relative = Path(module.__file__).resolve().relative_to(package_root)
+        assert relative.parts[0] == family and relative.parts[1] == "adapters", relative
+        if relative.name == "__init__.py":
+            assert len(relative.parts) == 3
+        else:
+            assert relative.name == f"{parts[-1]}.py", relative
+    for name, target in points["pyxsd.bindings"].items():
+        module_name, attribute = target.split(":")
+        assert attribute == f"{name}_extensions", target
+        parts = module_name.split(".")
+        assert parts[0] == "pyxsd_catalog" and len(parts) >= 3, target
+        family = parts[1]
+        assert family in families and family not in {"adapters", "manifests"}, target
+        module = _module(module_name)
+        assert callable(getattr(module, attribute)), target
+        relative = Path(module.__file__).resolve().relative_to(package_root)
+        assert relative.parts[0] == family, relative
+    assert not [
+        target
+        for group in ("pyxsd.providers", "pyxsd.bindings")
+        for target in points[group].values()
+        if target.startswith("pyxsd_catalog.adapters")
+    ]
 
 
 def test_html5lib_is_a_family_local_adapter_module():
