@@ -30,8 +30,8 @@ ENTRY_VALUE = "pyxsd_catalog.ubl.extensions:ubl_extensions"
 ROOT = Path(__file__).resolve().parents[2]
 UBL_MANIFEST = ROOT / "src" / "pyxsd_catalog" / "ubl" / "manifests" / "operations.toml"
 SCRIPT_PATH = ROOT / "scripts" / "generate_extension_inventory.py"
-BEGIN = "# BEGIN GENERATED UBL EXTENSION INVENTORY"
-END = "# END GENERATED UBL EXTENSION INVENTORY"
+BEGIN = "# BEGIN GENERATED EXTENSION INVENTORY"
+END = "# END GENERATED EXTENSION INVENTORY"
 METHOD_NAMES = ("invoice_parties", "monetary_total", "tax_subtotals", "invoice_lines")
 SAMPLE_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
 <ubl:Invoice xmlns:ubl="{UBL_NS}" xmlns:cac="{CAC}" xmlns:cbc="{CBC}">
@@ -217,37 +217,47 @@ def test_ubl_operations_manifest_inventory_defaults_and_entry_point():
 
 
 def test_ubl_inventory_generator_check_and_update(tmp_path: Path):
-    check = _script("--family", "ubl", "--check")
+    check = _script("--check", UBL_MANIFEST)
     assert check.returncode == 0, check.stderr + check.stdout
 
     original = UBL_MANIFEST.read_text(encoding="utf-8")
     assert BEGIN in original and END in original
     copy_path = tmp_path / "ubl-copy.toml"
-    clean_prefix = original[: original.index(BEGIN)] + 'custom = "outside"\n'
+    clean_prefix = original[: original.index(BEGIN)] + "# custom outside text\n"
     clean = (
         clean_prefix
         + original[original.index(BEGIN) : original.index(END) + len(END)]
-        + "\n[extra]\nkeep = 1\n"
+        + "\n# keep = 1\n"
     )
     copy_path.write_text(clean, encoding="utf-8")
-    outside_only = _script("--family", "ubl", "--check", "--manifest", copy_path)
+    outside_only = _script("--check", copy_path)
     assert outside_only.returncode == 0, outside_only.stderr
 
     tampered = clean.replace(BEGIN + "\n", BEGIN + '\nbroken = "yes"\n', 1)
     copy_path.write_text(tampered, encoding="utf-8")
     before = copy_path.read_bytes()
-    drift = _script("--family", "ubl", "--check", "--manifest", copy_path)
-    assert drift.returncode != 0
+    drift = _script("--check", copy_path)
+    assert drift.returncode == 1
     assert copy_path.read_bytes() == before
 
-    repaired = _script("--family", "ubl", "--manifest", copy_path)
+    repaired = _script(copy_path)
     assert repaired.returncode == 0, repaired.stderr
     text = copy_path.read_text(encoding="utf-8")
-    assert 'custom = "outside"' in text and 'broken = "yes"' not in text
-    assert text.endswith("\n[extra]\nkeep = 1\n")
+    assert "# custom outside text" in text and 'broken = "yes"' not in text
+    assert text.endswith("\n# keep = 1\n")
 
-    wrong_family = _script("--family", "svg", "--manifest", copy_path)
-    assert wrong_family.returncode != 0
+    # The manifest's declared entry point must supply the declared collection:
+    # another collection's entry point is a foreign identity, not a repair.
+    foreign = tmp_path / "foreign.toml"
+    foreign.write_text(
+        clean.replace('entry_point = "ubl"', 'entry_point = "svg"', 1), encoding="utf-8"
+    )
+    before = foreign.read_bytes()
+    for args in ((foreign,), ("--check", foreign)):
+        rejected = _script(*args)
+        assert rejected.returncode == 2
+        assert "pyxsd-catalog:svg@1, not pyxsd-catalog:ubl@1" in rejected.stderr
+        assert foreign.read_bytes() == before
 
 
 def test_family_defaults_declared_and_off_policy_matrix(ubl_cache: Path):

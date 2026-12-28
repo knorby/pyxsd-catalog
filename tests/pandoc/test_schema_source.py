@@ -772,8 +772,14 @@ def test_extension_builder_inventory_script_and_entry_point_trust(archive_bytes,
     catalog = Catalog.discover()
     assert catalog.extension_index.defaults_for(catalog.get(SCHEMA_ID).id) == (COLLECTION_KEY,)
 
+    manifest = PACKAGE / "pandoc" / "manifests" / "operations.toml"
+    text = manifest.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    begin = "# BEGIN GENERATED EXTENSION INVENTORY"
+    end = "# END GENERATED EXTENSION INVENTORY"
+    assert lines.count(begin) == 1 and lines.count(end) == 1
     check = subprocess.run(
-        [sys.executable, str(SCRIPT_PATH), "--family", "pandoc", "--check"],
+        [sys.executable, str(SCRIPT_PATH), "--check", str(manifest)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -782,30 +788,15 @@ def test_extension_builder_inventory_script_and_entry_point_trust(archive_bytes,
     )
     assert check.returncode == 0, check.stderr + check.stdout
 
-    manifest = PACKAGE / "pandoc" / "manifests" / "operations.toml"
-    text = manifest.read_text(encoding="utf-8")
-    assert "# BEGIN GENERATED PANDOC EXTENSION INVENTORY" in text
-    assert "# END GENERATED PANDOC EXTENSION INVENTORY" in text
     perturbed = tmp_path / "operations.toml"
+    header = lines[lines.index(begin) + 1]
+    assert header == '[extensions."pyxsd.bindings.v1".collections.inventory]'
     perturbed.write_text(
-        text.replace(
-            "# BEGIN GENERATED PANDOC EXTENSION INVENTORY\n",
-            '# BEGIN GENERATED PANDOC EXTENSION INVENTORY\nname = "tampered"\n',
-            1,
-        ),
-        encoding="utf-8",
+        text.replace(header + "\n", header + '\nname = "tampered"\n', 1), encoding="utf-8"
     )
     before = perturbed.read_bytes()
     drift = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT_PATH),
-            "--family",
-            "pandoc",
-            "--check",
-            "--manifest",
-            str(perturbed),
-        ],
+        [sys.executable, str(SCRIPT_PATH), "--check", str(perturbed)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -813,16 +804,10 @@ def test_extension_builder_inventory_script_and_entry_point_trust(archive_bytes,
         timeout=60,
     )
     assert drift.returncode == 1
+    assert str(perturbed) in drift.stderr
     assert perturbed.read_bytes() == before
     repair = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT_PATH),
-            "--family",
-            "pandoc",
-            "--manifest",
-            str(perturbed),
-        ],
+        [sys.executable, str(SCRIPT_PATH), str(perturbed)],
         cwd=ROOT,
         capture_output=True,
         text=True,

@@ -500,6 +500,20 @@ def test_sdist_pyproject_declares_backend_extras_and_family_entry_points(distrib
     }
 
 
+def test_sdist_ships_the_inventory_generator_unchanged(distributions):
+    _, sdist = distributions
+    with tarfile.open(sdist, "r:gz") as archive:
+        member = next(
+            member
+            for member in archive.getmembers()
+            if member.name == "pyxsd_catalog-0.1.0/scripts/generate_extension_inventory.py"
+        )
+        shipped = archive.extractfile(member).read()
+    # The contributor tool ships with the source distribution exactly as the
+    # checkout has it.
+    assert shipped == (ROOT / "scripts" / "generate_extension_inventory.py").read_bytes()
+
+
 def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):
     _, sdist = distributions
     prefix = "pyxsd_catalog-0.1.0/"
