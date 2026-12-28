@@ -1,7 +1,7 @@
 catalog_version = 1
 manifest_id = "xrechnung/publication"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-27"
+manifest_revision = "2026-12-28"
 
 # Package-embedded presentation assets. `path` is relative to the installed
 # `pyxsd_catalog` package root and is read lazily through importlib.resources;
@@ -70,7 +70,7 @@ revision = "1"
 description = "Present the validated UBL invoice as XHTML with the embedded XRechnung stylesheet."
 input = "format/ubl-invoice@1"
 output = "format/xhtml@1"
-provider = "provider/xslt@builtin-1"
+provider = "catalog:pyxsd/provider/xslt@1"
 capability = "transform.xslt"
 resources = { stylesheet = "resource/ubl-invoice-xhtml-xsl@1" }
 guarantees = ["valid-invoice", "preserves-lexical-values"]

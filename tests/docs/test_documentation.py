@@ -50,7 +50,6 @@ FAMILIES = (
     "ubl",
     "xhtml",
     "xrechnung",
-    "xslt",
 )
 
 RETIRED_TOKENS = (
@@ -370,7 +369,7 @@ def test_readme_entry_point_table_matches_package_metadata():
     for name, value in entry_points["pyxsd.bindings"].items():
         assert value.endswith(f":{name}_extensions"), (name, value)
     assert set(project["project"]["optional-dependencies"]) == BACKEND_EXTRAS
-    assert project["project"]["dependencies"] == []
+    assert project["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
 
 
 def test_console_fences_are_prompt_prefixed_operator_procedures():

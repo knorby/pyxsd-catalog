@@ -87,7 +87,9 @@ RESVG_VERSION = "0.51.0"
 
 _ADAPTER_ID = "pyxsd-catalog-resvg"
 _CAPABILITY = "render.svg.png"
-_DOCS = "https://github.com/linebender/resvg/releases/tag/v0.51.0"
+_SUPPORTED_RELEASE_LINE = "0.51"
+_SUPPORTED_RANGE = ">=0.51.0,<0.52"
+_DOCS = "https://github.com/linebender/resvg/releases"
 _SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 _PROBE_MAX_BYTES = 65_536
 _MAX_PNG_DIM = (1 << 31) - 1
@@ -253,7 +255,7 @@ def _platform_name() -> str:
 
 def _cli_remediation() -> Remediation:
     return Remediation(
-        f"Provide the tested resvg {RESVG_VERSION} CLI via provider paths['resvg-cli'], "
+        f"Provide a compatible resvg CLI ({_SUPPORTED_RANGE}) via provider paths['resvg-cli'], "
         "environment['PYXSD_RESVG_CLI'], or a 'resvg' executable on the configured "
         "PATH (environment['PATH']); resvg is never installed at runtime.",
         adapter_id=_ADAPTER_ID,
@@ -277,9 +279,9 @@ def _confinement_remediation() -> Remediation:
 
 def _version_remediation(observed: str | None) -> Remediation:
     return Remediation(
-        f"resvg CLI must be the tested release {RESVG_VERSION} (observed "
+        f"resvg CLI requires {_SUPPORTED_RANGE} (observed "
         f"{observed or 'no usable version'}); point paths['resvg-cli'] or "
-        f"PYXSD_RESVG_CLI at the pinned resvg {RESVG_VERSION} executable.",
+        "PYXSD_RESVG_CLI at a compatible executable.",
         adapter_id=_ADAPTER_ID,
         capabilities=(_CAPABILITY,),
         configuration_keys=("provider_paths", "environment"),
@@ -779,7 +781,7 @@ class ResvgTransform:
 
 
 class ResvgProvider:
-    """Probe and prepare the confined resvg 0.51.0 CLI provider (CLI transport only).
+    """Probe and prepare the confined resvg 0.51.x CLI provider (CLI transport only).
 
     Executable paths and PATH values come only from provider context slices
     (never from transform records or documents). Probes and version checks run
@@ -789,7 +791,7 @@ class ResvgProvider:
     """
 
     def probe(self, context: ProviderContext) -> ProviderProbe:
-        """Probe executable, confinement and tested resvg version without rendering."""
+        """Probe executable, confinement and compatible resvg version without rendering."""
         try:
             cli = resolve_cli(context.paths, context.environment)
             if cli is None:
@@ -808,7 +810,7 @@ class ResvgProvider:
                 {"error": str(exc)},
                 cast("Remediation", exc.remediation),
             )
-        if version != RESVG_VERSION:
+        if version is None or not version.startswith(f"{_SUPPORTED_RELEASE_LINE}."):
             remediation = _version_remediation(version)
             return ProviderProbe(
                 context.provider_id,
@@ -890,9 +892,9 @@ class ResvgProvider:
         version = observe_version(
             cli=cli, path_env=path_env, timeout=min(5.0, limits.timeout_seconds)
         )
-        if version != RESVG_VERSION:
+        if version is None or not version.startswith(f"{_SUPPORTED_RELEASE_LINE}."):
             raise _unavailable(
-                f"resvg CLI version is {version or 'unobserved'}, expected {RESVG_VERSION}",
+                f"resvg CLI version is {version or 'unobserved'}, expected {_SUPPORTED_RANGE}",
                 _version_remediation(version),
             )
         return ResvgTransform(

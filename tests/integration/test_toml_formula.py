@@ -30,7 +30,7 @@ from pyxsd.remote import RemoteResourcePolicy, RemoteResponse
 from pyxsd.xdm import XdmDocument
 
 NS = "catalog:pyxsd-catalog"
-XSLT_PROVIDER = f"{NS}/provider/xslt@builtin-1"
+XSLT_PROVIDER = "catalog:pyxsd/provider/xslt@1"
 STYLESHEET_URL = "https://example.invalid/components/external.xsl"
 XSL = (
     b'<?xml version="1.0" encoding="UTF-8"?>\n'

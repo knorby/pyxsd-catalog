@@ -9,6 +9,7 @@ resource cache.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -44,7 +45,6 @@ MANIFEST_IDS = (
     "xhtml/publication",
     "xrechnung/publication",
     "xrechnung/validation",
-    "xslt/provider",
 )
 BACKENDS = ("html5lib", "reportlab", "weasyprint")
 FORBIDDEN_DISTRIBUTIONS = ("html5lib", "mcp", "pypdfium2", "reportlab", "weasyprint")
@@ -81,7 +81,7 @@ for name in ABSENT:
 import pyxsd
 import pyxsd_catalog
 from pyxsd import HttpClientTransport
-from pyxsd.catalog import Catalog, FormulaPreflight, ResourceCache, VerifiedResourceStore
+from pyxsd.catalog import Catalog, FormulaPreflight, ProviderRecord, ResourceCache, VerifiedResourceStore
 
 HttpClientTransport.fetch = forbidden
 for package in (pyxsd, pyxsd_catalog):
@@ -105,6 +105,15 @@ ids = {str(record_id) for record_id in catalog.records}
 catalog_ids = {record_id for record_id in ids if record_id.startswith("catalog:pyxsd-catalog/")}
 assert records.split() and set(records.split()) <= catalog_ids
 assert ids - catalog_ids == {"catalog:pyxsd/provider/xslt@1"}
+(xslt,) = (
+    record for record in catalog.records.values()
+    if isinstance(record, ProviderRecord) and "transform.xslt" in record.capabilities
+)
+assert str(xslt.id) == "catalog:pyxsd/provider/xslt@1"
+assert xslt.distribution == xslt.provenance.distribution == xslt.provenance.entry_point == "pyxsd"
+assert xslt.entry_point == "pyxsd.pipeline.xslt:XsltProvider"
+assert xslt.provenance.source_id == "installed:pyxsd:pyxsd:providers"
+assert catalog.get("catalog:pyxsd-catalog/transform/ubl-invoice-xhtml@1").provider.to_id() == xslt.id
 
 points = {group: {ep.name: ep.value for ep in entry_points(group=group)} for group in ("pyxsd.catalog", "pyxsd.providers", "pyxsd.bindings")}
 assert points["pyxsd.catalog"] == {
@@ -207,6 +216,39 @@ def installed(tmp_path_factory):
     return home, venv / "bin" / "python", run
 
 
+def test_catalog_install_resolves_the_candidate_core_dependency(tmp_path):
+    core, catalog = candidate_wheels()
+    python = tmp_path / "venv" / "bin" / "python"
+    constraints = tmp_path / "core.txt"
+    constraints.write_text(f"pyxsd @ {core.as_uri()}\n", encoding="utf-8")
+    commands = (
+        ["uv", "--no-config", "venv", "--python", sys.executable, str(python.parents[1])],
+        [
+            "uv",
+            "--no-config",
+            "pip",
+            "install",
+            "--python",
+            str(python),
+            "--constraints",
+            str(constraints),
+            str(catalog),
+        ],
+        [
+            str(python),
+            "-I",
+            "-c",
+            "import json, sys; from importlib.metadata import distribution; "
+            "dist = distribution('pyxsd'); "
+            "assert json.loads(dist.read_text('direct_url.json'))['url'] == sys.argv[1]",
+            core.as_uri(),
+        ],
+    )
+    for command in commands:
+        result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=120)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_source_tree_declares_every_family_manifest():
     assert _source_manifest_ids() == MANIFEST_IDS
 
@@ -228,7 +270,35 @@ def test_installed_wheel_discovers_the_family_catalog_without_backends(installed
         f"{NAMESPACE}/format/html@1 {NAMESPACE}/provider/html5lib@1",
         ",".join(FORMULAS),
     )
-    assert "discovered 20 manifests and" in completed.stdout, completed.stdout
+    assert "discovered 19 manifests and" in completed.stdout, completed.stdout
+
+
+def test_only_the_installed_core_xslt_declaration_is_automatically_bound(installed, tmp_path):
+    _home, python, run = installed
+    identity = "catalog:pyxsd/provider/xslt@1"
+    command = (str(python), "-I", "-m", "pyxsd", "providers", "show", identity, "--json")
+    assert json.loads(run(*command).stdout)["probe"]["available"]
+
+    manifest = tmp_path / "providers.toml"
+    manifest.write_text(
+        """\
+catalog_version = 1
+manifest_id = "providers"
+namespace = "pyxsd"
+manifest_revision = "1"
+
+[providers.xslt]
+revision = "1"
+kind = "python"
+distribution = "pyxsd"
+entry_point = "pyxsd.pipeline.xslt:XsltProvider"
+capabilities = ["transform.xslt"]
+""",
+        encoding="utf-8",
+    )
+    report = json.loads(run(*command, "--catalog", str(manifest)).stdout)
+    assert report["record"]["id"] == identity
+    assert not report["probe"]["available"]
 
 
 def test_installed_base_wheel_reports_missing_backends_without_installing(installed):

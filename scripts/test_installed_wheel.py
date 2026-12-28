@@ -285,6 +285,8 @@ def export_constraints(work, env):
             "--locked",
             "--all-extras",
             "--no-emit-project",
+            "--no-emit-package",
+            "pyxsd",
             "--no-hashes",
             "--output-file",
             str(path),
@@ -347,6 +349,18 @@ def run_gates(args, work):
     if mode != "core-only":
         env["UV_CONSTRAINT"] = str(export_constraints(work, env))
         packages += [str(catalog), "pytest", "pypdf"]
+    if mode == "lazy-base":
+        # Constrain core to the verified candidate, but let catalog metadata
+        # request it. A missing Requires-Dist must fail this gate.
+        candidate = work / "core-candidate.txt"
+        candidate.write_text(f"pyxsd @ {core.as_uri()}\n", encoding="utf-8")
+        packages = [
+            "--constraints",
+            env["UV_CONSTRAINT"],
+            "--constraints",
+            str(candidate),
+            *packages[1:],
+        ]
     if mode == "clean-worker":
         packages[0] = f"{core}[mcp]"
     if mode == "suite":
@@ -397,7 +411,23 @@ if "weasyprint" not in sys.argv[1:]:
         }[mode],
     )
     if mode == "core-only":
-        run("-c", "from pyxsd.catalog import Catalog; assert not Catalog.discover().sources")
+        run(
+            "-c",
+            """
+import sys
+from pyxsd.catalog import Catalog
+
+catalog = Catalog.discover()
+assert catalog.sources == ("installed:pyxsd:pyxsd:providers",)
+(provider,) = catalog.records.values()
+assert str(provider.id) == "catalog:pyxsd/provider/xslt@1"
+assert provider.distribution == provider.provenance.distribution == "pyxsd"
+assert provider.provenance.entry_point == "pyxsd"
+assert provider.entry_point == "pyxsd.pipeline.xslt:XsltProvider"
+assert "pyxsd.pipeline.xslt" not in sys.modules
+assert "pyxsd.xslt" not in sys.modules
+""",
+        )
     elif mode == "lazy-base":
         pytest_gate(run, work, "lazy-base", LAZY_TESTS)
         run(
@@ -429,16 +459,16 @@ for path in sorted(package.glob("**/manifests/*.toml")):
     expected.append(manifest["manifest_id"])
 base = Path("lazy-catalog-cache")
 catalog = Catalog.discover()
-assert catalog.sources == tuple(f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}" for manifest_id in expected), catalog.sources
-records = {str(record_id) for record_id in catalog.records}
-assert records and all(record_id.startswith("catalog:pyxsd-catalog/") for record_id in records)
+core_source = "installed:pyxsd:pyxsd:providers"
+assert set(catalog.sources) == {core_source, *(f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}" for manifest_id in expected)}, catalog.sources
+records = {str(record_id) for record_id in catalog.records if record_id.namespace == "pyxsd-catalog"}
+assert {str(record_id) for record_id in catalog.records} - records == {"catalog:pyxsd/provider/xslt@1"}
 providers = {ep.name: ep.value for ep in entry_points(group="pyxsd.providers")}
 for record_id in sorted(record_id for record_id in records if "/provider/" in record_id):
     record = catalog.get(record_id)
-    if record.distribution == "pyxsd-catalog":
-        # Every provider is a family-local module of the installed package.
-        module = providers[record.entry_point].partition(":")[0]
-        assert module.startswith("pyxsd_catalog.") and module.split(".")[1] not in {"adapters", "manifests"}, module
+    assert record.distribution == "pyxsd-catalog", record_id
+    module = providers[record.entry_point].partition(":")[0]
+    assert module.startswith("pyxsd_catalog.") and module.split(".")[1] not in {"adapters", "manifests"}, module
 store = VerifiedResourceStore(ResourceCache(base))
 preflight = FormulaPreflight(catalog, store)
 formulas = sorted(record_id for record_id in records if "/formula/" in record_id)

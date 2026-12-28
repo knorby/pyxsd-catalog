@@ -54,8 +54,7 @@ paint, clipping, transforms, or animation.
   unresolved references, and non-local paint servers are rejected, never
   stripped). Local `use` cycles are refused at the static boundary even in
   `report` or `off` policy.
-- PNG: tested `resvg` CLI `0.51.0` (pinned release binary verified by SHA-256 in
-  `scripts/test_installed_wheel.py` and `.github/workflows/integration.yml`).
+- PNG: `resvg` CLI `>=0.51.0,<0.52` (CI tests `0.51.0`, verified by SHA-256).
   `resvg` runs confined (`sandbox-exec` on macOS, `bubblewrap`/`bwrap` on
   Linux), `--skip-system-fonts`, bounded output bytes and time (`30 s` default),
   pixel budget `16,777,216` (`16 MP`), max dimension `16384`, max aspect ratio
@@ -68,7 +67,7 @@ paint, clipping, transforms, or animation.
   conversion failures so a blank PDF is not reported as success.
 - Setup: install the candidate `pyxsd` wheel (`[mcp,bundles]` for MCP and
   bundle tests) and the `pyxsd-catalog` wheel with `[weasyprint]` for PDF, and
-  provision `resvg` `0.51.0` on `PATH` or via absolute `PYXSD_RESVG_CLI`
+  provision `resvg` `>=0.51.0,<0.52` on `PATH` or via absolute `PYXSD_RESVG_CLI`
   (explicit path wins over `PATH`). `PYXSD_WEASYPRINT_CLI` similarly selects a
   WeasyPrint CLI. PDF raster checks in tests use `pypdfium2` (test/dev only,
   never in wheel extras) and `pypdf` (page/metadata checks only).

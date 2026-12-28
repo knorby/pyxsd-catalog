@@ -84,7 +84,7 @@ def test_tests_run_against_the_installed_catalog_distribution():
 def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: Catalog):
     assert "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/validation" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/publication" in catalog.sources
-    assert "installed:pyxsd-catalog:pyxsd-catalog:xslt/provider" in catalog.sources
+    assert "installed:pyxsd:pyxsd:providers" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/format" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:formats" in catalog.sources
@@ -116,7 +116,6 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
     for ref, location in (
         (UBL_SCHEMA, ("ubl/schema", "ubl/manifests/schema.toml")),
         (UBL_FORMAT_ID, ("ubl/schema", "ubl/manifests/schema.toml")),
-        (XSLT_PROVIDER, ("xslt/provider", "xslt/manifests/provider.toml")),
         (str(XHTML_FORMAT.catalog_id), ("xhtml/format", "xhtml/manifests/format.toml")),
         (str(PDF_FORMAT.catalog_id), ("formats", "manifests/formats.toml")),
     ):
@@ -127,7 +126,9 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         assert record.provenance is not None, ref
         assert record.provenance.manifest_id == manifest_id, ref
         assert record.provenance.manifest_path == path, ref
-        if manifest_id.startswith("xrechnung/"):
+        if manifest_id == "xrechnung/publication":
+            assert record.provenance.manifest_revision == "2026-12-28", ref
+        elif manifest_id == "xrechnung/validation":
             assert record.provenance.manifest_revision == "2026-12-27", ref
         assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}"
         assert record.provenance.distribution == "pyxsd-catalog"
@@ -162,7 +163,6 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
             "xrechnung/publication",
             {"formulas", "providers", "requirements", "resources", "transforms"},
         ),
-        ("xslt/manifests/provider.toml", "xslt/provider", {"providers"}),
         ("xhtml/manifests/format.toml", "xhtml/format", {"formats"}),
         ("manifests/formats.toml", "formats", {"formats"}),
     ],
@@ -172,11 +172,11 @@ def test_family_manifests_are_version_1_with_logical_identities(relative, identi
     assert raw["catalog_version"] == 1
     assert raw["manifest_id"] == identity
     assert raw["namespace"] == NAMESPACE
-    expected_revision = (
-        "2026-12-27"
-        if identity in {"formats", "xrechnung/publication", "xrechnung/validation"}
-        else "2026-12-26"
-    )
+    expected_revision = {
+        "xrechnung/publication": "2026-12-28",
+        "xrechnung/validation": "2026-12-27",
+        "formats": "2026-12-27",
+    }.get(identity, "2026-12-26")
     assert raw["manifest_revision"] == expected_revision
     assert set(raw) == {"catalog_version", "manifest_id", "namespace", "manifest_revision", *tables}
     assert not set(raw) & {"extensions", "aliases", "required_extensions", "implementations"}
@@ -363,7 +363,7 @@ def test_provider_records(catalog: Catalog):
 
     xslt = catalog.get(XSLT_PROVIDER)
     assert isinstance(xslt, ProviderRecord)
-    assert xslt.revision == "builtin-1"
+    assert xslt.revision == "1"
     assert xslt.kind == "python"
     assert xslt.distribution == "pyxsd"
     assert xslt.entry_point == "pyxsd.pipeline.xslt:XsltProvider"

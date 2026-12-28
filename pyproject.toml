@@ -12,7 +12,7 @@ license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Kali Norby", email = "kali.norby@gmail.com" }]
 maintainers = [{ name = "Kali Norby", email = "kali.norby@gmail.com" }]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["pyxsd>=1.6,<2"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",

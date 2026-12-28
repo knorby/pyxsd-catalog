@@ -424,7 +424,7 @@ license = "Apache-2.0"
 revision = "1"
 input = "format/source@1"
 output = "catalog:pyxsd-catalog/format/xhtml@1"
-provider = "catalog:pyxsd-catalog/provider/xslt@builtin-1"
+provider = "catalog:pyxsd/provider/xslt@1"
 capability = "transform.xslt"
 settings = {{ stylesheet = "resource/external-xsl@1" }}
 
@@ -682,7 +682,7 @@ def test_missing_renderer_blocks_only_its_route_with_setup_guidance(
     )
     assert png_routes.available == ()
     summaries = " ".join(item.summary for route in png_routes.blocked for item in route.remediation)
-    assert "Provide the tested resvg 0.51.0 CLI" in summaries
+    assert "Provide a compatible resvg CLI (>=0.51.0,<0.52)" in summaries
     pdf_routes = pipeline.routes(
         document, PDF_FORMAT, source=SVG_FORMAT, formula=SVG_PDF_FORMULA_ID, extension_policy="off"
     )

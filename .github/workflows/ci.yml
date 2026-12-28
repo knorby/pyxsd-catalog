@@ -32,8 +32,8 @@ jobs:
       - name: Check lock, lint, and format
         run: |
           uv lock --check
-          uv run --locked ruff check .
-          uv run --locked ruff format --check .
+          uv run --locked --only-group dev ruff check .
+          uv run --locked --only-group dev ruff format --check .
       - name: Install Gitleaks
         run: |
           archive="$RUNNER_TEMP/gitleaks.tar.gz"
@@ -45,9 +45,9 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Check pre-commit hooks and workflows
         run: |
-          uv run --locked pre-commit validate-config
+          uv run --locked --only-group dev pre-commit validate-config
           # The branch guard is for local commits; CI may test main itself.
-          SKIP=no-commit-to-branch uv run --locked pre-commit run --all-files
+          SKIP=no-commit-to-branch uv run --locked --only-group dev pre-commit run --all-files
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
   base:

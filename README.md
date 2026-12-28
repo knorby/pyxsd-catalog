@@ -17,8 +17,8 @@ become discoverable, explicitly provisionable, and compilable. The installed
 distribution keeps one `pyxsd-catalog` entry point; adding a family edits no
 entry point, Python registry, provider, or existing family. An external
 distribution extends the same seam through the public `pyxsd.catalog` entry-point
-group and composes with these records by canonical ID. The base distribution has
-no dependencies of its own; optional tools belong to backend extras or external
+group and composes with these records by canonical ID. The base distribution
+requires `pyxsd>=1.6,<2`; optional tools belong to backend extras or external
 executables and are never installed automatically.
 
 ## Contribution levels
@@ -37,9 +37,9 @@ A lower level never requires a higher-level contribution.
 Each family owns its manifests, canonical references, reusable Python
 operations, concrete tests, and component sources under
 `src/pyxsd_catalog/<family>/`: `bpmn`, `citygml`, `musicxml`, `opendrive`,
-`ubl`, `xrechnung`, `pandoc`, `svg`, `xhtml`, `html`, `pdf`, `png`, and
-`xslt`. Shared representations such as `xhtml` own only reusable records for
-that representation; generic binary nodes live in `pdf` and `png`; there is no
+`ubl`, `xrechnung`, `pandoc`, `svg`, `xhtml`, and `html`. Shared representations
+such as `xhtml` own reusable records for that representation; bare output formats
+live in `manifests/formats.toml`. Core supplies the XSLT provider. There is no
 cross-family formula or provider bucket. Reusable behavior is ordinary Python
 over the authoritative `pyxsd` document or schema view, written against public
 core interfaces and independent of adapter contexts and renderer mappings.
@@ -357,7 +357,7 @@ revision = "1"
 description = "Present one ingredient record as XHTML through the built-in XSLT provider."
 input = "format/ingredient@1"
 output = "catalog:pyxsd-catalog/format/xhtml@1"
-provider = "catalog:pyxsd-catalog/provider/xslt@builtin-1"
+provider = "catalog:pyxsd/provider/xslt@1"
 capability = "transform.xslt"
 settings = { stylesheet = "resource/ingredient-xhtml-xsl@1" }
 
@@ -440,7 +440,7 @@ xhtml = FormatRef(
 pdf = FormatRef("application/pdf", catalog_id=f"{NS}/format/pdf@1", representation="binary")
 providers = ProviderRegistry(catalog=catalog)
 providers.register(
-    catalog.get(f"{NS}/provider/xslt@builtin-1"), XsltProvider
+    catalog.get("catalog:pyxsd/provider/xslt@1"), XsltProvider
 )  # core's built-in provider is bound explicitly
 store = VerifiedResourceStore(ResourceCache(".cache"))
 policy = CatalogResourcePolicy(

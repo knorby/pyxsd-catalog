@@ -508,6 +508,10 @@ def test_harness_suite_installs_pypdfium2_raster_prerequisite(tmp_path, monkeypa
     else:
         assert "pypdfium2" not in packages
         assert "pypdfium2" not in probe_argv
+        assert str(core_wheel_file) not in packages
+        candidate = tmp_path / "core-candidate.txt"
+        assert packages.count("--constraints") == 2 and str(candidate) in packages
+        assert candidate.read_text(encoding="utf-8") == f"pyxsd @ {core_wheel_file.as_uri()}\n"
     assert gate_names
 
 
@@ -725,6 +729,8 @@ def test_constraints_pin_tools_and_extras_without_emitting_a_checkout(tmp_path):
     }
     assert expected <= requirements
     assert all("pyxsd-catalog" not in line and "file:" not in line for line in requirements)
+    assert not any(line.startswith("pyxsd==") for line in requirements)
+    assert any(line.startswith("elementpath==") for line in requirements)
 
 
 def invoke(*args, env=None, cwd=ROOT):

@@ -19,6 +19,7 @@ import pytest
 
 from pyxsd.catalog import Catalog
 from pyxsd.providers import ProviderRegistry
+from pyxsd_catalog.release import SUPPORTED_CORE_RANGE
 from pyxsd_catalog.xrechnung.adapters import reportlab as rl
 from xrechnung.conftest import REPORTLAB_PROVIDER
 
@@ -29,6 +30,7 @@ BACKENDS = {
     "weasyprint": ["weasyprint>=70,<71"],
 }
 REQUIRES = [
+    "pyxsd<2,>=1.6",
     "html5lib>=1.1; extra == 'html5lib'",
     "reportlab<6,>=5; extra == 'reportlab'",
     "weasyprint<71,>=70; extra == 'weasyprint'",
@@ -49,14 +51,13 @@ def test_extras_name_backends_only():
     requires = dist.metadata.get_all("Requires-Dist") or []
     assert sorted(extras) == sorted(BACKENDS)
     assert sorted(requires) == sorted(REQUIRES)
-    assert all("extra ==" in requirement for requirement in requires)
     assert all(f"extra == '{name}'" in " ".join(requires) for name in BACKENDS)
     assert "extra == 'xrechnung'" not in " ".join(requires)
 
 
 def test_optional_dependencies_declare_no_vocabulary_or_tool_extra():
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert config["project"]["dependencies"] == []
+    assert config["project"]["dependencies"] == [f"pyxsd{SUPPORTED_CORE_RANGE}"]
     assert config["project"]["optional-dependencies"] == BACKENDS
     assert "xrechnung" not in config["project"]["optional-dependencies"]
     assert not {"pandoc", "resvg", "svg", "ubl", "pdf", "xhtml"} & set(

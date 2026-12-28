@@ -456,6 +456,8 @@ def _install_inner_venv(
             "--locked",
             "--all-extras",
             "--no-emit-project",
+            "--no-emit-package",
+            "pyxsd",
             "--no-hashes",
             "--output-file",
             str(constraints),

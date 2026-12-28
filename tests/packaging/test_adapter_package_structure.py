@@ -254,7 +254,6 @@ FAMILY_MODULES_WITHOUT_OPTIONAL_RENDERERS = (
     "pyxsd_catalog.xrechnung.presentation",
     "pyxsd_catalog.xrechnung.runners",
     "pyxsd_catalog.xrechnung.runners.reportlab",
-    "pyxsd_catalog.xslt",
 )
 
 

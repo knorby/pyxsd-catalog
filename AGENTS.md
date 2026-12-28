@@ -137,7 +137,7 @@ declarative records or demote formulas to convenience integrations.
   another transform's or route's resources or requirements. Python extras,
   executables, native libraries, and extensions belong only to the operation,
   transform, route, or mode that uses them. Keep the base distribution
-  dependency-free and providers lazy; probes report unavailable capabilities
+  backend-free and providers lazy; probes report unavailable capabilities
   and remediation, and never install packages, acquire executables, or
   provision prerequisites.
 - **Extras name backends, not formats or vocabularies.** Keep backend-only

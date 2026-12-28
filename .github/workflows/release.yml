@@ -53,7 +53,7 @@ jobs:
         run: uv build --wheel --out-dir "$RUNNER_TEMP/catalog-base"
       - name: Prepare the isolated installed-wheel release environment
         run: |
-          uv export --locked --all-extras --no-emit-project --no-hashes \
+          uv export --locked --all-extras --no-emit-project --no-emit-package pyxsd --no-hashes \
             --output-file "$RUNNER_TEMP/constraints.txt"
           export UV_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
           uv venv --python 3.13 "$RUNNER_TEMP/release-env"

@@ -1,7 +1,7 @@
 catalog_version = 1
 manifest_id = "svg/publication"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-27"
+manifest_revision = "2026-12-28"
 
 # SVG publication goals and atomic edges. The static drawing profile validates
 # and binds one checked SVG document; each transform is a single reusable edge
@@ -31,11 +31,11 @@ capabilities = ["render.svg.png"]
 
 [requirements.resvg-cli]
 revision = "1"
-description = "Pinned resvg CLI executable (tested release 0.51.0) with host confinement."
+description = "Compatible resvg CLI executable with host confinement."
 layer = "non-python"
 kind = "executable"
-requires = { executable = "resvg", version = "==0.51.0" }
-setup = { summary = "Install the pinned resvg 0.51.0 release binary (verified by SHA-256 in integration provisioning) and ensure OS confinement (darwin sandbox-exec or linux bubblewrap) is available; resvg is never installed at runtime.", package = "resvg", channels = { manual = "https://github.com/linebender/resvg/releases/tag/v0.51.0" } }
+requires = { executable = "resvg", version = ">=0.51.0,<0.52" }
+setup = { summary = "Install resvg >=0.51.0,<0.52 and ensure OS confinement (darwin sandbox-exec or linux bubblewrap) is available; resvg is never installed at runtime.", package = "resvg", channels = { manual = "https://github.com/linebender/resvg/releases" } }
 
 [transforms.svg-png-resvg]
 revision = "1"

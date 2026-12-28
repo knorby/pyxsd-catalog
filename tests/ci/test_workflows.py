@@ -123,7 +123,7 @@ def test_workflows_never_install_a_vocabulary_extra_or_name_a_retired_layout():
 
 def test_project_and_lock_declare_the_same_backend_extras_only():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert project["project"]["dependencies"] == []
+    assert project["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
     extras = project["project"]["optional-dependencies"]
     assert extras == {
         "html5lib": ["html5lib>=1.1"],
@@ -134,6 +134,7 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
     assert "sources" not in project["tool"].get("uv", {})
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     (catalog,) = [package for package in lock["package"] if package["name"] == "pyxsd-catalog"]
+    assert catalog["dependencies"] == [{"name": "pyxsd"}]
     locked_extras = catalog["optional-dependencies"]
     assert set(locked_extras) == set(extras) and "xrechnung" not in locked_extras
     for extra, specifiers in extras.items():
@@ -149,7 +150,6 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
 
 def test_quality_job_pins_coverage_and_pre_commit_hook_set():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert project["project"]["dependencies"] == []
     assert not project["tool"].get("uv", {}).get("sources")
     assert project["tool"]["coverage"]["run"] == {"branch": True, "source": ["pyxsd_catalog"]}
     hooks = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))

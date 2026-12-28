@@ -1,22 +1,22 @@
 # Contributing
 
-Use Python 3.11–3.15. The catalog wheel has no base dependencies; the test
-harness installs core explicitly. Ordinary CI downloads a released core
-wheel matching `pyxsd>=1.6,<2`. This is the planned compatibility line:
-PyPI's `1.5.0` lacks required APIs. Until the first compatible release,
-use a paired candidate wheel.
+Use Python 3.11–3.15. The catalog wheel requires `pyxsd>=1.6,<2` and has no
+default backend extras. Until core 1.6.0 is published, use a paired candidate
+wheel for catalog tests. The lock records the compatible version and its
+dependencies; it has no published core artifact yet. The developer-tool
+commands below install only the development group.
 
 ```console
 $ uv lock --check
-$ uv run --locked ruff check .
-$ uv run --locked ruff format --check .
-$ uv run --locked pre-commit validate-config
-$ uv run --locked pre-commit run --all-files
+$ uv run --locked --only-group dev ruff check .
+$ uv run --locked --only-group dev ruff format --check .
+$ uv run --locked --only-group dev pre-commit validate-config
+$ uv run --locked --only-group dev pre-commit run --all-files
 $ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 ```
 
 Pre-commit needs Gitleaks on `PATH` and Go to build TruffleHog.
-Install the local hooks with `uv run --locked pre-commit install`.
+Install the local hooks with `uv run --locked --only-group dev pre-commit install`.
 The CI run omits only the local protected-branch commit guard.
 
 ### Locked CI inputs and candidate wheels
@@ -152,7 +152,7 @@ checkouts. Use its Python for the following commands, with `PYXSD_WHEEL`,
 `PYXSD_CATALOG_WHEEL`, and `PYXSD_REQUIRE_PANDOC=1` set:
 
 ```console
-$ uv export --locked --all-extras --no-emit-project --no-hashes \
+$ uv export --locked --all-extras --no-emit-project --no-emit-package pyxsd --no-hashes \
       --output-file "$TEST_ENV.constraints"
 $ export UV_CONSTRAINT="$TEST_ENV.constraints"
 $ uv venv --python 3.13 "$TEST_ENV"

@@ -4,12 +4,13 @@
 
 - Package the pyxsd-catalog records, resources, embedded assets, and providers
   in an independent wheel and source distribution under the `pyxsd-catalog`
-  namespace and entry point. The base distribution has no dependencies; the
+  namespace and entry point. The base distribution requires `pyxsd>=1.6,<2`; the
   backend-only extras are `html5lib`, `reportlab`, and `weasyprint`.
 - Organize every vocabulary family under `src/pyxsd_catalog/<family>/` with
   its own `manifests/**/*.toml` records, assets, operations, thin adapters,
   tests, and examples: BPMN, CityGML, MusicXML, OpenDRIVE, UBL, XRechnung,
-  Pandoc, SVG, XHTML, HTML, PDF, PNG, and XSLT. One zero-argument
+  Pandoc, SVG, XHTML, and HTML. Core supplies the built-in XSLT provider.
+  One zero-argument
   `pyxsd_catalog.catalog:source` factory exposes the bounded recursive package
   source; adding a family needs no entry-point, factory, provider, or registry
   edit.
@@ -57,7 +58,7 @@
   (`area`, `local_bounds`, `contains_point`) and additive rules
   (`negative-dimensions`, `circular-use`) over the public expanded-name and
   ID-index helpers, the static publication boundary, and the independent
-  `formula/svg-png@1` (confined resvg CLI `0.51.0`) and `formula/svg-pdf@1`
+  `formula/svg-png@1` (confined resvg CLI `>=0.51.0,<0.52`) and `formula/svg-pdf@1`
   (discovered XHTML package plus WeasyPrint `>=70,<71`) goals. Rendered
   outputs carry no library branding, generator comments, or metadata.
 - Establish vocabulary-oriented guidance for three first-class deliverables

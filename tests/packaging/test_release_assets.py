@@ -1157,6 +1157,18 @@ def test_installed_snapshot_guards(builder, tmp_path, monkeypatch, problem, mess
         builder._verify_installed_snapshot(ROOT, VERSION)
 
 
+def test_release_snapshot_excludes_the_installed_core_provider(builder):
+    catalog = builder.Catalog.discover()
+    records, resources = builder._snapshot(catalog)
+    assert "catalog:pyxsd/provider/xslt@1" not in records
+    assert set(records) == {
+        str(record.id)
+        for record in catalog.records.values()
+        if record.provenance.distribution == "pyxsd-catalog"
+    }
+    assert resources
+
+
 def test_project_version_and_snapshot_validation(builder, tmp_path):
     project = tmp_path / "project"
     project.mkdir()

@@ -40,14 +40,12 @@ pandoc/                                 manifests/{conversion,xml,operations}.to
 svg/                                    manifests/{schema,operations,publication}.toml, geometry.py, validation.py, publication.py, adapters/
 xhtml/                                  manifests/{format,publication}.toml, composition.py, assets/, adapters/, runners/
 html/                                   manifests/{format,provider}.toml, recovery.py, adapters/
-pdf/ png/                               manifests/format.toml
-xslt/                                   manifests/provider.toml
+manifests/                              formats.toml (shared bare output formats)
 runners/                                the shared runner protocol only
 ```
 
-Generic binary and provider records live in the smallest owning representation
-package (`pdf`, `png`, `xslt`); shared XHTML records live under `xhtml`; there
-is no `common/`, `misc/`, or cross-family formula registry. Bundled examples
+Core supplies `catalog:pyxsd/provider/xslt@1`; shared XHTML records live under
+`xhtml`. Bundled examples
 live under `examples/<family>/` and ship in the source distribution only;
 externally managed component payloads stay outside the Python distribution.
 
@@ -212,7 +210,7 @@ command in its remediation; running it never fetches.
 runtime preflight, selected locks, explicit acquisition, and bundles. Selecting
 one route provisions only its resources and requirements. Python extras,
 runners, executables, native libraries, and extensions belong only to the
-transform or mode that uses them. The base distribution stays dependency-free
+transform or mode that uses them. The base distribution requires `pyxsd>=1.6,<2`
 and providers stay lazy; probes report missing capabilities and remediation
 without installing anything.
 

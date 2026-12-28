@@ -243,11 +243,11 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
         assert record.provenance is not None, record_id
         assert record.provenance.manifest_id == manifest_id, record_id
         assert record.provenance.manifest_path == manifest_path, record_id
-        revision = (
-            "2026-12-27"
-            if manifest_id in {"svg/schema", "svg/publication", "formats"}
-            else "2026-12-26"
-        )
+        revision = {
+            "svg/publication": "2026-12-28",
+            "svg/schema": "2026-12-27",
+            "formats": "2026-12-27",
+        }.get(manifest_id, "2026-12-26")
         assert record.provenance.manifest_revision == revision, record_id
         assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}"
         assert record.provenance.distribution == "pyxsd-catalog"
@@ -269,7 +269,7 @@ def test_svg_publication_manifest_is_version_1_with_logical_identity():
     assert raw["catalog_version"] == 1
     assert raw["manifest_id"] == "svg/publication"
     assert raw["namespace"] == "pyxsd-catalog"
-    assert raw["manifest_revision"] == "2026-12-27"
+    assert raw["manifest_revision"] == "2026-12-28"
     assert set(raw) == {
         "catalog_version",
         "manifest_id",
@@ -379,11 +379,9 @@ def test_resvg_and_svg_xhtml_provider_records_are_display_only(catalog: Catalog)
     assert isinstance(cli, RequirementRecord)
     assert cli.revision == "1"
     assert (cli.layer, cli.kind) == ("non-python", "executable")
-    assert dict(cli.requires) == {"executable": "resvg", "version": "==0.51.0"}
+    assert dict(cli.requires) == {"executable": "resvg", "version": ">=0.51.0,<0.52"}
     assert cli.setup["package"] == "resvg"
-    assert dict(cli.setup["channels"]) == {
-        "manual": "https://github.com/linebender/resvg/releases/tag/v0.51.0"
-    }
+    assert dict(cli.setup["channels"]) == {"manual": "https://github.com/linebender/resvg/releases"}
     assert "never installed at runtime" in cli.setup["summary"]
 
 
@@ -934,7 +932,7 @@ def test_missing_resvg_blocks_only_png_with_truthful_setup(
     assert png_routes.available == ()
     blocked = _find(png_routes, ("svg-png-resvg",))
     summaries = " ".join(item.summary for item in blocked.remediation)
-    assert "Provide the tested resvg 0.51.0 CLI" in summaries
+    assert "Provide a compatible resvg CLI (>=0.51.0,<0.52)" in summaries
     assert "resvg is never installed at runtime" in summaries
     # The independent PDF chain is unaffected by the missing PNG renderer.
     pdf_routes = pipeline.routes(
@@ -951,7 +949,7 @@ def test_missing_resvg_blocks_only_png_with_truthful_setup(
     assert report.routes and all(route.state == "blocked" for route in report.routes)
     commands = [inst.command for route in report.routes for inst in route.instructions]
     assert any(
-        "https://github.com/linebender/resvg/releases/tag/v0.51.0" in c or "resvg" in c.lower()
+        "https://github.com/linebender/resvg/releases" in c or "resvg" in c.lower()
         for c in commands
     )
 
@@ -1655,7 +1653,12 @@ def test_resvg_confinement_profiles_supports_and_probe(tmp_path, monkeypatch):
     p_conf = provider.probe(_provider_ctx(paths={"resvg-cli": exe}))
     assert not p_conf.available and p_conf.remediation is not None
     monkeypatch.setattr(mod, "_platform_name", lambda: "darwin")
-    for observed, expected_available in (("0.50.0", False), ("0.51.0", True)):
+    for observed, expected_available in (
+        ("0.50.0", False),
+        ("0.51.0", True),
+        ("0.51.1", True),
+        ("0.52.0", False),
+    ):
         monkeypatch.setattr(mod, "observe_version", lambda _o=observed, **kwargs: _o)
         probe = provider.probe(
             _provider_ctx(paths={"resvg-cli": exe}, environment={"PATH": real_path})
@@ -1720,7 +1723,7 @@ def test_resvg_provider_transform_versions_and_limits(tmp_path, monkeypatch):
     provider = mod.ResvgProvider()
     exe = _script(tmp_path, "resvg", "exit 0")
     path_env = {"PATH": os.environ.get("PATH", "")}
-    monkeypatch.setattr(mod, "observe_version", lambda **kwargs: "0.51.0")
+    monkeypatch.setattr(mod, "observe_version", lambda **kwargs: "0.51.1")
     tighter = provider.transform(
         _resvg_record({"limits": {"max_output_bytes": 5_000_000, "timeout_seconds": 12}}),
         resources={},
@@ -1732,6 +1735,7 @@ def test_resvg_provider_transform_versions_and_limits(tmp_path, monkeypatch):
         ),
     )
     assert isinstance(tighter, mod.ResvgTransform)
+    assert tighter.version == "0.51.1"
     assert tighter.limits.max_output_bytes == 2_000_000
     assert tighter.limits.timeout_seconds == 12.0
     assert tighter.output_format == PNG_FORMAT
@@ -1742,7 +1746,7 @@ def test_resvg_provider_transform_versions_and_limits(tmp_path, monkeypatch):
         context=_exec_ctx(paths={"resvg-cli": exe}, environment=path_env, output_format=custom_png),
     )
     assert custom.output_format is custom_png
-    for observed, needle in (("0.50.0", "0.50.0"), (None, "unobserved")):
+    for observed, needle in (("0.50.0", "0.50.0"), ("0.52.0", "0.52.0"), (None, "unobserved")):
         monkeypatch.setattr(mod, "observe_version", lambda _o=observed, **kwargs: _o)
         with pytest.raises(CapabilityUnavailable) as caught:
             provider.transform(

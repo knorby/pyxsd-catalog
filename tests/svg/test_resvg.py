@@ -353,7 +353,7 @@ def test_resvg_wrong_version_probe_and_transform_never_render(tmp_path, monkeypa
         _provider_ctx(paths={"resvg-cli": version_script}, environment={"PATH": host_path})
     )
     assert not probed.available and probed.remediation is not None
-    assert TESTED_RESVG_RELEASE in probed.remediation.summary
+    assert ">=0.51.0,<0.52" in probed.remediation.summary
     assert probed.observed_version == "0.50.0"
     assert len(calls) == 1 and calls[0].argv[-1] == "--version"
 
@@ -365,7 +365,7 @@ def test_resvg_wrong_version_probe_and_transform_never_render(tmp_path, monkeypa
             context=_exec_ctx(paths={"resvg-cli": version_script}, environment={"PATH": host_path}),
         )
     assert wrong_caught.value.remediation is not None
-    assert TESTED_RESVG_RELEASE in wrong_caught.value.remediation.summary
+    assert ">=0.51.0,<0.52" in wrong_caught.value.remediation.summary
     assert len(calls) == 1 and calls[0].argv[-1] == "--version"  # never rendered
 
 

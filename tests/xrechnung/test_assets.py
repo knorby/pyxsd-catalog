@@ -174,7 +174,6 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
             "pyxsd_catalog/xrechnung/presentation.py",
             "pyxsd_catalog/xrechnung/adapters/reportlab.py",
             "pyxsd_catalog/xrechnung/runners/reportlab.py",
-            "pyxsd_catalog/xslt/manifests/provider.toml",
             "pyxsd_catalog/xhtml/manifests/format.toml",
             "pyxsd_catalog/xhtml/manifests/publication.toml",
             "pyxsd_catalog/manifests/formats.toml",
@@ -216,7 +215,7 @@ def test_xslt_is_read_from_a_zip_imported_wheel_and_transforms(artifacts, tmp_pa
         import pyxsd_catalog
         from pyxsd.catalog import (
             CatalogResourcePolicy, Catalog, FetchMode, PackageCatalogSource, ResourceCache,
-            ResourceLimits, VerifiedResourceStore,
+            ResourceLimits, VerifiedResourceStore, core_catalog_source,
         )
         from pyxsd.pipeline import (
             AdapterContext, DocumentProvenance, FormatRef, PipelineDocument, SourceRef, TransformInput,
@@ -229,7 +228,7 @@ def test_xslt_is_read_from_a_zip_imported_wheel_and_transforms(artifacts, tmp_pa
 
         NS = {NS!r}
         assert pyxsd_catalog.__file__.endswith(".whl/pyxsd_catalog/__init__.py"), pyxsd_catalog.__file__
-        catalog = Catalog.load([PackageCatalogSource("pyxsd_catalog", recursive=True)])
+        catalog = Catalog.load([core_catalog_source(), PackageCatalogSource("pyxsd_catalog", recursive=True)])
         store = VerifiedResourceStore(ResourceCache(Path(sys.argv[1])), ResourceLimits())
         policy = CatalogResourcePolicy(catalog, RemoteResourcePolicy(), store=store, fetch_mode=FetchMode.OFFLINE)
         record = catalog.get(NS + "/resource/ubl-invoice-xhtml-xsl@1")
@@ -337,6 +336,7 @@ def run_shadow(tmp_path: Path, mutate, script: str) -> dict:
         from pyxsd.catalog import (
             CatalogDefinitionError, CatalogResourcePolicy, Catalog, FetchMode, PackageCatalogSource,
             ResourceCache, ResourceLimits, ResourceVerificationError, VerifiedResourceStore,
+            core_catalog_source,
         )
         from pyxsd.pipeline import (
             AdapterContext, DocumentProvenance, FormatRef, Pipeline, PipelineDocument, SourceRef,
@@ -353,7 +353,7 @@ def run_shadow(tmp_path: Path, mutate, script: str) -> dict:
         XHTML_FORMAT = FormatRef("application/xhtml+xml", catalog_id=NS + "/format/xhtml@1", representation="xdm-document")
         MINIMAL_INVOICE = {MINIMAL_INVOICE!r}
         def catalog():
-            return Catalog.load([PackageCatalogSource("pyxsd_catalog", recursive=True)])
+            return Catalog.load([core_catalog_source(), PackageCatalogSource("pyxsd_catalog", recursive=True)])
         def store():
             return VerifiedResourceStore(ResourceCache(Path(sys.argv[1])), ResourceLimits())
         def read(cat):
@@ -480,7 +480,7 @@ def test_damaged_embedded_stylesheet_blocks_execution_before_compilation(tmp_pat
         verified = store()
         policy = CatalogResourcePolicy(cat, RemoteResourcePolicy(), store=verified, fetch_mode=FetchMode.OFFLINE)
         providers = ProviderRegistry(catalog=cat)
-        providers.register(cat.get(NS + "/provider/xslt@builtin-1"), XsltProvider)
+        providers.register(cat.get("catalog:pyxsd/provider/xslt@1"), XsltProvider)
         pipeline = Pipeline(catalog=cat, providers=providers, resource_policy=policy)
         document = PipelineDocument((XdmDocument.parse(MINIMAL_INVOICE),), UBL_FORMAT,
                                     provenance=DocumentProvenance(SourceRef("shadow-invoice.xml")))
@@ -521,11 +521,7 @@ def test_asset_toml_outside_manifests_is_not_a_catalog_manifest(tmp_path, catalo
     assert "package:pyxsd_catalog:xrechnung/manifests/publication.toml" in payload["sources"]
     assert "package:pyxsd_catalog:xrechnung/manifests/validation.toml" in payload["sources"]
     assert not [source for source in payload["sources"] if "assets" in source]
-    assert payload["ids"] == sorted(
-        str(record_id)
-        for record_id in catalog.records
-        if str(record_id).startswith("catalog:pyxsd-catalog/")
-    )
+    assert payload["ids"] == sorted(str(record_id) for record_id in catalog.records)
 
 
 def test_private_file_backed_path_resources_stay_inside_their_manifest_directory(tmp_path):

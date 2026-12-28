@@ -37,6 +37,7 @@ from pyxsd.catalog import (
     FetchMode,
     FormulaPreflight,
     FormulaRecord,
+    ProviderRecord,
     ResolvedFormula,
     ResourceCache,
     ResourceFetcher,
@@ -130,14 +131,27 @@ def _verify_installed_snapshot(root: Path, version: str) -> None:
             f"installed catalog snapshot does not match source (missing={missing}, extra={extra})"
         )
     for relative, path in expected.items():
-        located = Path(distribution.locate_file(relative))
+        located = distribution.locate_file(relative)
         if located.read_bytes() != path.read_bytes():
             raise RuntimeError(f"installed catalog file {relative} does not match source")
 
 
 def _snapshot(catalog: Catalog) -> tuple[list[str], list[str]]:
+    record_ids = []
     for record in catalog.records.values():
         provenance = record.provenance
+        if (
+            isinstance(record, ProviderRecord)
+            and str(record.id) == "catalog:pyxsd/provider/xslt@1"
+            and record.distribution == "pyxsd"
+            and record.entry_point == "pyxsd.pipeline.xslt:XsltProvider"
+            and provenance is not None
+            and provenance.distribution == "pyxsd"
+            and provenance.entry_point == "pyxsd"
+            and provenance.source_id == "installed:pyxsd:pyxsd:providers"
+        ):
+            # Core's provider is available to route selection, not catalog-owned.
+            continue
         if (
             provenance is None
             or provenance.distribution != release.DISTRIBUTION
@@ -145,13 +159,13 @@ def _snapshot(catalog: Catalog) -> tuple[list[str], list[str]]:
         ):
             raise RuntimeError(
                 "release assets must be built against a clean environment containing only the "
-                "installed pyxsd-catalog entry point"
+                "installed pyxsd-catalog entry point and core XSLT provider"
             )
-    record_ids = sorted(str(record_id) for record_id in catalog.records)
+        record_ids.append(str(record.id))
     resource_ids = sorted(
         str(record.id) for record in catalog.records.values() if record.id.kind.value == "resource"
     )
-    return record_ids, resource_ids
+    return sorted(record_ids), resource_ids
 
 
 def _selected_bundles(catalog: Catalog, store: VerifiedResourceStore) -> list[_SelectedBundle]:

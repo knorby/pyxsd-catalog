@@ -59,7 +59,7 @@ SAMPLE_ENTRY = (
 SAMPLE_SHA256 = "74fb09c609d5fba15a8c543060998d3b92858f56a81fb5b0ed244d6794e498d1"
 PROFILE = f"{NS}/profile/xrechnung-invoice@1"
 FORMULA = f"{NS}/formula/xrechnung-invoice-pdf@1"
-XSLT_PROVIDER = f"{NS}/provider/xslt@builtin-1"
+XSLT_PROVIDER = "catalog:pyxsd/provider/xslt@1"
 REPORTLAB_PROVIDER = f"{NS}/provider/xrechnung-reportlab@1"
 REPORTLAB_TRANSFORM = f"{NS}/transform/xrechnung-reportlab-pdf@1"
 XHTML_TRANSFORM = f"{NS}/transform/ubl-invoice-xhtml@1"
@@ -141,9 +141,8 @@ def make_pipeline(
 ) -> Pipeline:
     """Build a pipeline over an offline verified store and the XSLT provider.
 
-    The built-in XSLT provider is registered explicitly, exactly as core's CLI
-    and trusted MCP worker bind a record naming ``pyxsd.pipeline.xslt``; the
-    ReportLab provider arrives through its installed entry point.
+    The core-owned XSLT provider is registered explicitly for this application.
+    The ReportLab provider arrives through its installed entry point.
     """
     if policy is None:
         policy = offline_policy(catalog, store)

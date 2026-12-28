@@ -33,7 +33,6 @@ MIGRATED_MANIFESTS = (
     "pyxsd_catalog/ubl/manifests/operations.toml",
     "pyxsd_catalog/xrechnung/manifests/validation.toml",
     "pyxsd_catalog/xrechnung/manifests/publication.toml",
-    "pyxsd_catalog/xslt/manifests/provider.toml",
     "pyxsd_catalog/xhtml/manifests/format.toml",
     "pyxsd_catalog/xhtml/manifests/publication.toml",
 )
@@ -175,13 +174,18 @@ def read_metadata_extras(metadata: str) -> dict[str, list[str]]:
         if line.startswith("Provides-Extra: ")
     }
     requirements = {extra: [] for extra in extras}
+    base_requirements = []
     for line in metadata.splitlines():
         if not line.startswith("Requires-Dist: "):
             continue
         requirement, _, marker = line.removeprefix("Requires-Dist: ").partition("; ")
+        if not marker:
+            base_requirements.append(canonical_requirement(requirement))
+            continue
         extra = re.fullmatch(r"extra == '([^']+)'", marker)
-        assert extra is not None, f"base dependency leaked into the wheel: {line}"
+        assert extra is not None, f"unexpected dependency marker: {line}"
         requirements[extra[1]].append(canonical_requirement(requirement))
+    assert base_requirements == ["pyxsd>=1.6,<2"]
     return requirements
 
 
@@ -406,6 +410,7 @@ def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
     wheel, sdist = distributions
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
+        assert not any(name.startswith("pyxsd_catalog/xslt/") for name in names)
         embedded = {name for name in names if "/assets/" in name}
         assert embedded == set(EMBEDDED_ASSETS)
         for name, digest in EMBEDDED_ASSETS.items():
@@ -426,6 +431,7 @@ def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
             for member in archive.getmembers()
             if member.isfile()
         }
+        assert not any(name.startswith("src/pyxsd_catalog/xslt/") for name in files)
         assert {name for name in files if "/assets/" in name} == {
             f"src/{name}" for name in EMBEDDED_ASSETS
         }
@@ -449,7 +455,7 @@ def test_sdist_pyproject_declares_backend_extras_and_family_entry_points(distrib
             if member.name == "pyxsd_catalog-0.1.0/pyproject.toml"
         )
         config = tomllib.loads(archive.extractfile(member).read().decode("utf-8"))
-    assert config["project"]["dependencies"] == []
+    assert config["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
     assert config["project"]["optional-dependencies"] == BACKEND_DEPENDENCIES
     assert config["project"]["entry-points"] == {
         "pyxsd.catalog": CATALOG_ENTRY_POINTS,
@@ -530,7 +536,7 @@ def test_project_metadata_notice_classifiers_and_ruff_config():
     assert project["name"] == "pyxsd-catalog"
     assert project["version"] == "0.1.0"
     assert project["requires-python"] == ">=3.11"
-    assert project["dependencies"] == []
+    assert project["dependencies"] == ["pyxsd>=1.6,<2"]
     assert project["optional-dependencies"] == {
         "html5lib": ["html5lib>=1.1"],
         "reportlab": ["reportlab>=5,<6"],
