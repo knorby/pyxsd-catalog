@@ -48,7 +48,7 @@ no license headers) is recorded in the repository `NOTICE`:
 Redistribution stance: the archive is downloaded from its pinned W3C origin
 into the user's local verified store and is **not bundled** in the Python wheel,
 source distribution, or repository. Selected version-1 locks and the SVG
-formulas' data requirement pin its identity and digest for verified fetch, and
+formulas' schema closure pin its identity and digest for verified fetch, and
 the selected-route offline content bundle (`pyxsd catalog bundle build` from
 verified cache bytes) **does carry the complete archive** so the selection can
 be imported offline. The bundle `NOTICE` carries the resource record's license

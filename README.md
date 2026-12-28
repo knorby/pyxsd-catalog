@@ -103,11 +103,11 @@ pyxsd catalog check catalog:pyxsd-catalog/formula/xhtml-docx@1 --installed-catal
 ```
 
 Every setup command in that output (for example `brew install pandoc` for the
-Pandoc XML reader/writer requirement, or a Tectonic PDF engine for Pandoc's PDF
-writer) is presentation data for an operator or agent. Nothing in `pyxsd` or
-this catalog evaluates it: no package manager, installer, or provider
-installation runs as a side effect of `info`, `check`, `routes`, preflight, or
-`run`, and a missing tool blocks only the routes that need it.
+Pandoc XML reader/writer requirement) is presentation data for an operator or
+agent. Nothing in `pyxsd` or this catalog evaluates it: no package manager,
+installer, or provider installation runs as a side effect of `info`, `check`,
+`routes`, preflight, or `run`, and a missing tool blocks only the routes that
+need it.
 
 ## Consume a declarative schema
 

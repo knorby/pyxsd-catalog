@@ -18,6 +18,7 @@ import json
 import os
 import shlex
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -31,7 +32,7 @@ from types import SimpleNamespace
 import pytest
 
 import pyxsd_catalog
-from pyxsd import Base64Binary
+from pyxsd import Base64Binary, HttpClientTransport
 from pyxsd.catalog import (
     Catalog,
     CatalogId,
@@ -158,6 +159,14 @@ provider = "provider/foo@1"
 capability = "transform.foo"
 guarantees = ["valid-svg"]
 
+[requirements.foo-pdf-engine]
+revision = "1"
+description = "PDF engine executable required by the synthetic Foo Pandoc PDF edge."
+layer = "non-python"
+kind = "executable"
+requires = {{ executable = "tectonic" }}
+setup = {{ summary = "Install a PDF engine; the synthetic Foo PDF edge is blocked without one.", package = "tectonic", channels = {{ manual = "https://pandoc.org/MANUAL.html#option--pdf-engine" }} }}
+
 [transforms.foo-svg-pandoc]
 revision = "1"
 description = "Synthetic SVG reader into the installed Pandoc XML AST node."
@@ -166,7 +175,7 @@ output = "{NS}/format/pandoc-ast@1"
 provider = "{NS}/provider/pandoc@1"
 capability = "transform.pandoc"
 resources = {{ schema = "{NS}/resource/pandoc-xml-validation-rnc@2" }}
-settings = {{ from = "html", to = "xml", schema = "{NS}/resource/pandoc-xml-validation-rnc@2" }}
+settings = {{ from = "html", to = "xml" }}
 guarantees = ["valid-svg"]
 modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1"] }}]
 
@@ -178,9 +187,9 @@ output = "{PDF_FORMAT_ID}"
 provider = "{NS}/provider/pandoc@1"
 capability = "transform.pandoc"
 resources = {{ schema = "{NS}/resource/pandoc-xml-validation-rnc@2" }}
-settings = {{ from = "xml", to = "pdf", schema = "{NS}/resource/pandoc-xml-validation-rnc@2" }}
+settings = {{ from = "xml", to = "pdf" }}
 guarantees = ["valid-svg"]
-modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1", "{NS}/requirement/pandoc-pdf-engine@1"] }}]
+modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1", "requirement/foo-pdf-engine@1"] }}]
 """
 
 
@@ -356,6 +365,88 @@ def test_profile_and_direct_resource_closure_keep_exact_contract(catalog: Catalo
         "e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7"
     )
     assert resource.archive_entry == "REC-SVGTiny12-20081222/relaxng/Tiny-1.2.rng"
+
+
+def test_svg_schema_closure_is_reported_as_a_direct_resource(
+    catalog, svg_cache, tmp_path, monkeypatch
+):
+    """Preflight names the schema archive as a resource, never a requirement.
+
+    ``describe`` performs no read and no network access; ``check`` verifies the
+    one member offline and a missing member is reported once, by resource ID,
+    with its fetch remediation.
+    """
+
+    def deny(*args, **kwargs):
+        raise AssertionError("network access during preflight")
+
+    monkeypatch.setattr(HttpClientTransport, "fetch", deny)
+    monkeypatch.setattr(socket, "getaddrinfo", deny)
+    monkeypatch.setattr(socket, "create_connection", deny)
+
+    # No requirement record of the retired resource or data kind is declared.
+    requirements = [
+        record for record in catalog.records.values() if isinstance(record, RequirementRecord)
+    ]
+    assert requirements
+    assert {record.kind for record in requirements} == {"executable", "extra", "runner"}
+    for path in sorted((ROOT / "src" / "pyxsd_catalog").glob("**/manifests/*.toml")):
+        text = path.read_text(encoding="utf-8")
+        assert 'kind = "resource"' not in text and 'kind = "data"' not in text, path
+
+    cache = tmp_path / "describe-cache"
+    preflight = FormulaPreflight(catalog, VerifiedResourceStore(ResourceCache(cache)))
+    for formula_id in (SVG_PNG_FORMULA_ID, SVG_PDF_FORMULA_ID):
+        described = preflight.describe(formula_id)
+        assert [
+            (item.resource_id, item.state, item.evidence, item.instructions)
+            for item in described.resources
+        ] == [(RESOURCE_ID, "declared", "", ())]
+        assert described.routes
+        for route in described.routes:
+            assert route.resource_ids == (RESOURCE_ID,)
+            assert route.state == "declared"
+        assert described.candidates
+        assert not [
+            candidate
+            for candidate in described.candidates
+            if "/resource/" in candidate.requirement_id
+        ]
+    # ``describe`` reads nothing: the store stays empty.
+    assert not [path for path in cache.rglob("*") if path.is_file()]
+
+    checked = FormulaPreflight(
+        catalog,
+        VerifiedResourceStore(ResourceCache(svg_cache)),
+        policy=offline_policy(catalog, svg_cache),
+    ).check(SVG_PDF_FORMULA_ID)
+    assert [(item.resource_id, item.state) for item in checked.resources] == [
+        (RESOURCE_ID, "available")
+    ]
+    assert all(route.resource_ids == (RESOURCE_ID,) for route in checked.routes)
+
+    empty = tmp_path / "empty-cache"
+    missing = FormulaPreflight(
+        catalog,
+        VerifiedResourceStore(ResourceCache(empty)),
+        policy=offline_policy(catalog, empty),
+    ).check(SVG_PDF_FORMULA_ID)
+    assert [(item.resource_id, item.state) for item in missing.resources] == [
+        (RESOURCE_ID, "missing")
+    ]
+    (resource,) = missing.resources
+    assert resource.instructions
+    assert all(RESOURCE_ID in item.command for item in resource.instructions), [
+        item.command for item in resource.instructions
+    ]
+    assert any("pyxsd catalog fetch" in item.command for item in resource.instructions)
+    for route in missing.routes:
+        assert route.resource_ids == (RESOURCE_ID,)
+        assert route.state == "blocked"
+        assert any(RESOURCE_ID in item.command for item in route.instructions), [
+            item.command for item in route.instructions
+        ]
+    assert not [path for path in empty.rglob("*") if path.is_file()]
 
 
 def test_resvg_and_svg_xhtml_provider_records_are_display_only(catalog: Catalog):

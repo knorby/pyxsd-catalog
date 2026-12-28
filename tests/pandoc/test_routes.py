@@ -2,14 +2,18 @@
 
 The installed Pandoc family is a neutral graph: readers converge on the
 validated XML AST node, writers diverge from it, and explicit XML/JSON AST
-conversion edges keep the two AST representations distinct. A synthetic Foo
-family proves that one ``Foo -> Pandoc AST`` edge fans out to every compatible
-writer and composes with an independent direct Foo-to-DocBook edge. Missing
-tools produce display-only setup notes and block only dependent routes.
+conversion edges keep the two AST representations distinct. Every XML AST edge
+pins its validation grammar directly as the transform's ``schema`` resource;
+no schema setting and no unused official requirement record exists. A
+synthetic Foo family proves that one ``Foo -> Pandoc AST`` edge fans out to
+every compatible writer and composes with an independent direct Foo-to-DocBook
+edge. Missing tools produce display-only setup notes and block only dependent
+routes.
 """
 
 from __future__ import annotations
 
+import socket
 import subprocess
 import tomllib
 from importlib.util import find_spec
@@ -19,6 +23,7 @@ import pytest
 
 from pandoc.fixtures import AST_BYTES, seed_pandoc_component
 from pandoc.fixtures import fake_pandoc as fake_pandoc
+from pyxsd import HttpClientTransport
 from pyxsd.catalog import (
     Catalog,
     CatalogResourcePolicy,
@@ -26,6 +31,7 @@ from pyxsd.catalog import (
     FileCatalogSource,
     FormulaPreflight,
     ResourceCache,
+    TransformRecord,
     VerifiedResourceStore,
 )
 from pyxsd.pipeline import (
@@ -40,6 +46,8 @@ from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.xdm import as_xdm
 
 ROOT = Path(__file__).resolve().parents[2]
+PANDOC_MANIFESTS = ROOT / "src" / "pyxsd_catalog" / "pandoc" / "manifests"
+PANDOC_CONVERSION = PANDOC_MANIFESTS / "conversion.toml"
 NS = "catalog:pyxsd-catalog"
 XML_AST_ID = f"{NS}/format/pandoc-ast@1"
 JSON_AST_ID = f"{NS}/format/pandoc-json@1"
@@ -53,7 +61,11 @@ FOO_PROVIDER_ID = "catalog:foo-catalog/provider/foo@1"
 PANDOC_PROVIDER_ID = f"{NS}/provider/pandoc@1"
 FORMULA = f"{NS}/formula/xhtml-docx@1"
 SCHEMA_RESOURCE = f"{NS}/resource/pandoc-xml-validation-rnc@2"
+SCHEMA_REF = "resource/pandoc-xml-validation-rnc@2"
 XHTML_PDF_TRANSFORM = f"{NS}/transform/xhtml-pdf@1"
+# Number of installed Pandoc edges that touch the XML AST node: three readers
+# into it, five writers out of it, and the two explicit XML/JSON AST edges.
+XML_AST_EDGE_COUNT = 9
 
 XML_AST_FORMAT = FormatRef(
     "application/vnd.pandoc.ast+xml",
@@ -106,7 +118,7 @@ output = "{XML_AST_ID}"
 provider = "{PANDOC_PROVIDER_ID}"
 capability = "transform.pandoc"
 resources = {{ schema = "{SCHEMA_RESOURCE}" }}
-settings = {{ from = "markdown", to = "xml", schema = "{SCHEMA_RESOURCE}" }}
+settings = {{ from = "markdown", to = "xml" }}
 modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1"] }}]
 
 [transforms.foo-docbook]
@@ -120,11 +132,22 @@ capability = "transform.foo"
 
 SYNTHETIC_PDF_FORMULA = "catalog:pandoc-test/formula/synthetic-pandoc-ast-pdf@1"
 SYNTHETIC_PDF_TRANSFORM = "catalog:pandoc-test/transform/synthetic-pandoc-ast-pdf@1"
+SYNTHETIC_PDF_REQUIREMENT = "catalog:pandoc-test/requirement/synthetic-pdf-engine@1"
+# The synthetic edge declares its own local PDF-engine requirement: the
+# installed catalog ships no PDF writer edge and therefore no such record.
 SYNTHETIC_PDF_MANIFEST = f"""\
 catalog_version = 1
 manifest_id = "pandoc-test/pdf-dependency"
 namespace = "pandoc-test"
 manifest_revision = "1"
+
+[requirements.synthetic-pdf-engine]
+revision = "1"
+description = "PDF engine executable invoked by the synthetic test edge."
+layer = "non-python"
+kind = "executable"
+requires = {{ executable = "tectonic" }}
+setup = {{ summary = "Install a PDF engine as a system executable; synthetic Pandoc PDF routes are blocked without a PDF engine.", package = "tectonic", channels = {{ brew = "brew install tectonic", manual = "https://pandoc.org/MANUAL.html#option--pdf-engine" }} }}
 
 [transforms.synthetic-pandoc-ast-pdf]
 revision = "1"
@@ -134,8 +157,8 @@ output = "{PDF_ID}"
 provider = "{PANDOC_PROVIDER_ID}"
 capability = "transform.pandoc"
 resources = {{ schema = "{SCHEMA_RESOURCE}" }}
-settings = {{ from = "xml", to = "pdf", schema = "{SCHEMA_RESOURCE}" }}
-modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1", "{NS}/requirement/pandoc-pdf-engine@1"] }}]
+settings = {{ from = "xml", to = "pdf" }}
+modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1", "{SYNTHETIC_PDF_REQUIREMENT}"] }}]
 
 [formulas.synthetic-pandoc-ast-pdf]
 revision = "1"
@@ -280,7 +303,7 @@ def test_installed_catalog_discovers_bare_formats_from_shared_manifest():
     assert catalog.get(XML_AST_ID).provenance.manifest_id == "pandoc/xml"
     json_ast = catalog.get(JSON_AST_ID)
     assert json_ast.provenance.manifest_id == "pandoc/conversion"
-    assert json_ast.provenance.manifest_revision == "2026-12-27"
+    assert json_ast.provenance.manifest_revision == "2026-12-28"
 
 
 def test_installed_pandoc_svg_xhtml_format_references_resolve():
@@ -302,6 +325,123 @@ def test_installed_pandoc_svg_xhtml_format_references_resolve():
         "format/latex@1",
         "format/markdown@1",
     } <= referenced
+
+
+def _source_transforms():
+    """Every Pandoc transform declared in the source TOML, read independently."""
+    transforms = {}
+    for path in sorted(PANDOC_MANIFESTS.glob("*.toml")):
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        transforms.update(raw.get("transforms", {}))
+    return transforms
+
+
+def _xml_ast_edges():
+    """The source TOML edges with one ``xml`` endpoint, derived from settings."""
+    return {
+        name: transform
+        for name, transform in _source_transforms().items()
+        if "xml" in (transform["settings"]["from"], transform["settings"]["to"])
+    }
+
+
+def test_every_xml_ast_edge_declares_only_the_schema_resource():
+    edges = _xml_ast_edges()
+    assert len(edges) == XML_AST_EDGE_COUNT, sorted(edges)
+    # The remaining edges are the two JSON-only Markdown and XHTML edges.
+    assert set(_source_transforms()) - set(edges) == {
+        "markdown-pandoc-json",
+        "pandoc-json-xhtml",
+    }
+    for name, transform in edges.items():
+        assert transform["resources"] == {"schema": SCHEMA_REF}, name
+        assert "schema" not in transform["settings"], name
+    settings_lines = [
+        line
+        for line in PANDOC_CONVERSION.read_text(encoding="utf-8").splitlines()
+        if line.lstrip().startswith("settings = ")
+    ]
+    assert len(settings_lines) == XML_AST_EDGE_COUNT + 2
+    assert not [line for line in settings_lines if "schema" in line], settings_lines
+
+    # The installed records carry exactly the declared resource mapping.
+    catalog = Catalog.discover()
+    for name in edges:
+        record = catalog.get(f"{NS}/transform/{name}@1")
+        assert isinstance(record, TransformRecord)
+        assert list(record.resources) == ["schema"], name
+        assert [str(ref.to_id()) for ref in record.resources.values()] == [SCHEMA_RESOURCE], name
+        assert "schema" not in record.settings, name
+    for name in set(_source_transforms()) - set(edges):
+        record = catalog.get(f"{NS}/transform/{name}@1")
+        assert dict(record.resources) == {}, name
+        assert "schema" not in record.settings, name
+
+
+def test_unused_pdf_engine_requirement_is_gone_and_every_requirement_is_used():
+    raw = tomllib.loads(PANDOC_CONVERSION.read_text(encoding="utf-8"))
+    assert set(raw["requirements"]) == {"pandoc", "pandoc-xml"}
+    used = {
+        ref
+        for transform in raw["transforms"].values()
+        for mode in transform.get("modes", [])
+        for ref in mode.get("requirements", [])
+    }
+    # No official requirement record is declared without a transform using it.
+    assert used == {f"requirement/{name}@1" for name in raw["requirements"]}
+    for path in sorted(PANDOC_MANIFESTS.glob("*.toml")):
+        assert "pandoc-pdf-engine" not in path.read_text(encoding="utf-8"), path
+    catalog = Catalog.discover()
+    with pytest.raises(KeyError):
+        catalog.get(f"{NS}/requirement/pandoc-pdf-engine@1")
+    assert not any("pdf-engine" in str(record_id) for record_id in catalog.records)
+
+
+def test_pandoc_formula_reports_the_grammar_once_as_a_direct_resource(
+    fake_pandoc_tools, seeded_store, monkeypatch
+):
+    catalog, store = seeded_store
+
+    def deny(*args, **kwargs):
+        raise AssertionError("network access during describe or check")
+
+    monkeypatch.setattr(HttpClientTransport, "fetch", deny)
+    monkeypatch.setattr(socket, "getaddrinfo", deny)
+    preflight = FormulaPreflight(
+        catalog,
+        store,
+        policy=CatalogResourcePolicy(
+            catalog, RemoteResourcePolicy(), store=store, fetch_mode=FetchMode.OFFLINE
+        ),
+    )
+    described = preflight.describe(FORMULA)
+    assert [(item.resource_id, item.state) for item in described.resources] == [
+        (SCHEMA_RESOURCE, "declared")
+    ]
+    assert described.routes
+    xml_edges = {f"{NS}/transform/{name}@1" for name in _xml_ast_edges()}
+    for route in described.routes:
+        assert route.resource_ids == (SCHEMA_RESOURCE,)
+        assert route.state == "declared"
+        assert [step.transform_id for step in route.steps] == [
+            f"{NS}/transform/xhtml-pandoc-ast@1",
+            f"{NS}/transform/pandoc-ast-docx@1",
+        ]
+        assert all(step.transform_id in xml_edges for step in route.steps)
+        assert all(
+            requirement == f"{NS}/requirement/pandoc-xml@1"
+            for step in route.steps
+            for requirement in step.requirement_ids
+        )
+    assert {candidate.requirement_id for candidate in described.candidates} == {
+        f"{NS}/requirement/pandoc-xml@1"
+    }
+    # The verified store holds the grammar: one resource, verified once.
+    checked = preflight.check(FORMULA)
+    assert [(item.resource_id, item.state) for item in checked.resources] == [
+        (SCHEMA_RESOURCE, "available")
+    ]
+    assert [route.resource_ids for route in checked.routes] == [(SCHEMA_RESOURCE,)]
 
 
 def test_foo_reader_fans_out_to_every_compatible_pandoc_writer(

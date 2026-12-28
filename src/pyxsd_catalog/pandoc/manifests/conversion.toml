@@ -1,13 +1,14 @@
 catalog_version = 1
 manifest_id = "pandoc/conversion"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-27"
+manifest_revision = "2026-12-28"
 
 # Atomic reader and writer edges around the XML AST node. Every edge is one
-# Pandoc invocation with its own settings, named schema resource, and mode
-# requirements; no full conversion chains are authored here. JSON and XML AST
-# representations are distinct format nodes connected only by explicit
-# conversion edges.
+# Pandoc invocation with its own settings and mode requirements; no full
+# conversion chains are authored here. JSON and XML AST representations are
+# distinct format nodes connected only by explicit conversion edges. An XML
+# AST edge pins its validation grammar once, as the transform's `schema`
+# resource; the adapter reads that resolved resource and no schema setting.
 
 [formats.pandoc-json]
 revision = "1"
@@ -39,14 +40,6 @@ kind = "executable"
 requires = { executable = "pandoc", version = ">=3.8" }
 setup = { summary = "Install Pandoc 3.8 or later as a system executable with the xml reader and writer.", channels = { brew = "brew install pandoc", apt = "apt-get install pandoc", manual = "https://pandoc.org/installing.html" } }
 
-[requirements.pandoc-pdf-engine]
-revision = "1"
-description = "PDF engine executable invoked by Pandoc's PDF writer."
-layer = "non-python"
-kind = "executable"
-requires = { executable = "tectonic" }
-setup = { summary = "Install the Tectonic PDF engine as a system executable where Pandoc can find it; Pandoc PDF routes are blocked without a PDF engine.", package = "tectonic", channels = { brew = "brew install tectonic", apt = "apt-get install tectonic", dnf = "dnf install tectonic", manual = "https://pandoc.org/MANUAL.html#option--pdf-engine" } }
-
 [transforms.xhtml-pandoc-ast]
 revision = "1"
 description = "Read an XHTML document into the validated Pandoc XML AST."
@@ -55,7 +48,7 @@ output = "format/pandoc-ast@1"
 provider = "provider/pandoc@1"
 capability = "transform.pandoc"
 resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "html", to = "xml", schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "html", to = "xml" }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
 [transforms.docbook-pandoc-ast]
@@ -66,7 +59,7 @@ output = "format/pandoc-ast@1"
 provider = "provider/pandoc@1"
 capability = "transform.pandoc"
 resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "docbook", to = "xml", schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "docbook", to = "xml" }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
 [transforms.docx-pandoc-ast]
@@ -77,7 +70,7 @@ output = "format/pandoc-ast@1"
 provider = "provider/pandoc@1"
 capability = "transform.pandoc"
 resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "docx", to = "xml", schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "docx", to = "xml" }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
 [transforms.pandoc-ast-docx]
@@ -88,7 +81,7 @@ output = "format/docx@1"
 provider = "provider/pandoc@1"
 capability = "transform.pandoc"
 resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "xml", to = "docx", schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "docx" }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
 [transforms.pandoc-ast-docbook]
@@ -99,7 +92,7 @@ output = "format/docbook@1"
 provider = "provider/pandoc@1"
 capability = "transform.pandoc"
 resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "xml", to = "docbook", schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "docbook" }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
 [transforms.pandoc-ast-xhtml]
@@ -110,7 +103,7 @@ output = "format/xhtml@1"
 provider = "provider/pandoc@1"
 capability = "transform.pandoc"
 resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "xml", to = "html", standalone = true, schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "html", standalone = true }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
 [transforms.pandoc-ast-latex]
@@ -121,7 +114,7 @@ output = "format/latex@1"
 provider = "provider/pandoc@1"
 capability = "transform.pandoc"
 resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "xml", to = "latex", schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "latex" }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
 [transforms.pandoc-ast-pandoc-json]
@@ -132,7 +125,7 @@ output = "format/pandoc-json@1"
 provider = "provider/pandoc@1"
 capability = "transform.pandoc"
 resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "xml", to = "json", schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "json" }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
 [transforms.pandoc-json-pandoc-ast]
@@ -143,7 +136,7 @@ output = "format/pandoc-ast@1"
 provider = "provider/pandoc@1"
 capability = "transform.pandoc"
 resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
-settings = { from = "json", to = "xml", schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "json", to = "xml" }
 modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
 
 [transforms.markdown-pandoc-json]

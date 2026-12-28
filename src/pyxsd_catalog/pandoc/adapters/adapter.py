@@ -444,12 +444,15 @@ class PandocProvider:
         """Prepare an import or export using only the record's allowlisted settings.
 
         XML AST transforms require the verified Pandoc validation grammar
-        in the ``schema`` resource slot.
+        in the ``schema`` resource slot. The grammar is never a setting: a
+        ``schema`` key in ``settings`` is rejected like any other unsupported
+        setting, and the adapter reads no resource slot other than ``schema``.
 
         :raises CapabilityUnavailable: Transport is not explicitly ``cli``
             or the configured executable cannot be found.
         :raises AdapterExecutionError: Settings, budgets, or output format
-            do not describe a supported AST import or export.
+            do not describe a supported AST import or export, or an XML AST
+            transform lacks the verified grammar resource.
         """
         if context.transport != "cli":
             raise _unavailable("Pandoc requires the explicit 'cli' transport.")
@@ -458,7 +461,7 @@ class PandocProvider:
         if target is not None and target.media_type.split(";", 1)[0].strip() == "application/pdf":
             raise _error("Pandoc PDF output is not available in the sandboxed CLI.")
         if conversion.xml_ast:
-            return self._xml_transform(record, resources, context, conversion, target)
+            return self._xml_transform(resources, context, conversion, target)
         if conversion.writer == "json" and conversion.reader != "json":
             target = PANDOC_AST_FORMAT if target is None else target
             if (
@@ -481,7 +484,6 @@ class PandocProvider:
 
     def _xml_transform(
         self,
-        record: TransformRecord,
         resources: Mapping[str, ResolvedResource],
         context: ProviderExecutionContext,
         conversion: _Conversion,
@@ -510,11 +512,11 @@ class PandocProvider:
             or target.representation not in {None, "binary", "xdm-sequence", "xdm-document"}
         ):
             raise _error("Pandoc XML export requires an explicit binary, text, or document target.")
+        # The grammar comes only from the resolved ``schema`` resource, and its
+        # canonical identity and digest must both match the pin.
         resource = resources.get("schema")
         if (
-            record.settings.get("schema")
-            not in (_XML_SCHEMA_ID, "resource/pandoc-xml-validation-rnc@2")
-            or resource is None
+            resource is None
             or str(resource.record_id) != _XML_SCHEMA_ID
             or resource.digest != _XML_SCHEMA_DIGEST
         ):

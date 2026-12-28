@@ -1,7 +1,9 @@
 """Translate catalog Pandoc settings into one bounded conversion request.
 
 This module owns allowlisted setting validation, limit budgets, and error
-mapping shared by the Pandoc provider and its import/export adapters.
+mapping shared by the Pandoc provider and its import/export adapters. A
+transform's validation grammar is a resource, not a setting: ``schema`` is
+not an allowlisted setting key.
 """
 
 from __future__ import annotations
@@ -69,7 +71,7 @@ class _Conversion:
         settings = record.settings
         endpoints = (settings.get("from"), settings.get("to"))
         xml_ast = "xml" in endpoints
-        unknown = settings.keys() - (_SETTING_KEYS | {"schema"} if xml_ast else _SETTING_KEYS)
+        unknown = settings.keys() - _SETTING_KEYS
         if unknown:
             raise _error(f"Unsupported Pandoc settings: {', '.join(sorted(unknown))}.")
         try:

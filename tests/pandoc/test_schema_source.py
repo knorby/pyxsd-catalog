@@ -269,7 +269,7 @@ def test_installed_catalog_discovers_pandoc_xml_manifest_and_schema(archive_byte
         assert raw["catalog_version"] == 1
         assert raw["manifest_id"] == identity
         assert raw["namespace"] == NAMESPACE
-        expected_revision = "2026-12-27" if identity == "pandoc/conversion" else "2026-12-26"
+        expected_revision = "2026-12-28" if identity == "pandoc/conversion" else "2026-12-26"
         assert raw["manifest_revision"] == expected_revision
         assert set(raw) == {
             "catalog_version",
@@ -329,15 +329,11 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
         "manual": "https://pandoc.org/installing.html",
     }
 
-    pdf_requirement = catalog.get(f"{NS}/requirement/pandoc-pdf-engine@1")
-    assert isinstance(pdf_requirement, RequirementRecord)
-    assert pdf_requirement.layer == "non-python"
-    assert pdf_requirement.kind == "executable"
-    assert pdf_requirement.requires["executable"] == "tectonic"
-    assert "PDF engine" in pdf_requirement.setup["summary"]
-    assert dict(pdf_requirement.setup["channels"])["brew"] == "brew install tectonic"
-    # The requirement remains display-only setup data; no production Pandoc
-    # transform advertises a PDF writer route that the bounded CLI cannot run.
+    # No PDF-engine requirement is shipped: no production Pandoc transform
+    # advertises a PDF writer route that the bounded CLI cannot run, so no
+    # official record exists for the engine such a route would need.
+    with pytest.raises(KeyError):
+        catalog.get(f"{NS}/requirement/pandoc-pdf-engine@1")
     with pytest.raises(KeyError):
         catalog.get(f"{NS}/transform/pandoc-ast-pdf@1")
     assert not any(
@@ -352,52 +348,47 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
         "xhtml-pandoc-ast": (
             "format/xhtml@1",
             "format/pandoc-ast@1",
-            {"from": "html", "to": "xml", "schema": "resource/pandoc-xml-validation-rnc@2"},
+            {"from": "html", "to": "xml"},
         ),
         "docbook-pandoc-ast": (
             "format/docbook@1",
             "format/pandoc-ast@1",
-            {"from": "docbook", "to": "xml", "schema": "resource/pandoc-xml-validation-rnc@2"},
+            {"from": "docbook", "to": "xml"},
         ),
         "docx-pandoc-ast": (
             "format/docx@1",
             "format/pandoc-ast@1",
-            {"from": "docx", "to": "xml", "schema": "resource/pandoc-xml-validation-rnc@2"},
+            {"from": "docx", "to": "xml"},
         ),
         "pandoc-ast-docbook": (
             "format/pandoc-ast@1",
             "format/docbook@1",
-            {"from": "xml", "to": "docbook", "schema": "resource/pandoc-xml-validation-rnc@2"},
+            {"from": "xml", "to": "docbook"},
         ),
         "pandoc-ast-docx": (
             "format/pandoc-ast@1",
             "format/docx@1",
-            {"from": "xml", "to": "docx", "schema": "resource/pandoc-xml-validation-rnc@2"},
+            {"from": "xml", "to": "docx"},
         ),
         "pandoc-ast-xhtml": (
             "format/pandoc-ast@1",
             "format/xhtml@1",
-            {
-                "from": "xml",
-                "to": "html",
-                "standalone": True,
-                "schema": "resource/pandoc-xml-validation-rnc@2",
-            },
+            {"from": "xml", "to": "html", "standalone": True},
         ),
         "pandoc-ast-latex": (
             "format/pandoc-ast@1",
             "format/latex@1",
-            {"from": "xml", "to": "latex", "schema": "resource/pandoc-xml-validation-rnc@2"},
+            {"from": "xml", "to": "latex"},
         ),
         "pandoc-ast-pandoc-json": (
             "format/pandoc-ast@1",
             "format/pandoc-json@1",
-            {"from": "xml", "to": "json", "schema": "resource/pandoc-xml-validation-rnc@2"},
+            {"from": "xml", "to": "json"},
         ),
         "pandoc-json-pandoc-ast": (
             "format/pandoc-json@1",
             "format/pandoc-ast@1",
-            {"from": "json", "to": "xml", "schema": "resource/pandoc-xml-validation-rnc@2"},
+            {"from": "json", "to": "xml"},
         ),
         "markdown-pandoc-json": (
             "format/markdown@1",
@@ -418,6 +409,7 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
         assert str(transform.provider.to_id()) == PROVIDER_ID
         assert transform.capability == "transform.pandoc"
         assert dict(transform.settings) == settings
+        assert "schema" not in transform.settings
         assert len(transform.modes) == 1
         mode = transform.modes[0]
         assert mode.transport == "cli"
@@ -428,6 +420,7 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
             assert [str(ref.to_id()) for ref in mode.requirements] == [
                 f"{NS}/requirement/pandoc-xml@1"
             ]
+            assert list(transform.resources) == ["schema"]
             assert [str(ref.to_id()) for ref in transform.resources.values()] == [RESOURCE_ID]
 
     for name, source, target in (

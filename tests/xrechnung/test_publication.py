@@ -25,6 +25,7 @@ import json
 import runpy
 import socket
 import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -38,6 +39,8 @@ from pyxsd.catalog import (
     CatalogLock,
     CatalogResourcePolicy,
     FetchMode,
+    FormulaPreflight,
+    RequirementRecord,
     ResourceCache,
     ResourceLimits,
     VerifiedResourceStore,
@@ -88,6 +91,7 @@ from xrechnung.conftest import (
     XHTML_RESOURCES_TRANSFORM,
     XHTML_TRANSFORM,
     XRECHNUNG_RESOURCE,
+    XSL_RESOURCE,
     XSLT_PROVIDER,
     assert_document_owned_pdf,
     invalid_invoice,
@@ -100,6 +104,8 @@ from xrechnung.conftest import (
 )
 
 XHTML_PDF_TRANSFORM = f"{NS}/transform/xhtml-pdf@1"
+DEFAULT_CSS_RESOURCE = f"{NS}/resource/xhtml-package-css@1"
+ROOT = Path(__file__).resolve().parents[2]
 # The KoSIT sample's ``cbc:ID`` is 123456XX, so the document owns this title.
 SAMPLE_TITLE = "Invoice 123456XX"
 
@@ -268,6 +274,90 @@ def test_session_store_holds_exactly_the_selected_closure(catalog, store):
         assert store.contains(catalog.get(ref)), ref
     for ref in EMBEDDED:
         assert not store.contains(catalog.get(ref)), ref
+
+
+# ---------------------------------------------------------------------------
+# 1b. The validation members are one direct resource closure
+# ---------------------------------------------------------------------------
+
+
+def test_validation_members_are_reported_as_direct_resources(catalog, store, tmp_path):
+    """Preflight names every pinned validation member as a resource.
+
+    No requirement record wraps a resource member. ``describe`` reads nothing
+    and (under this module's network denial) performs no network access, each
+    route carries its exact closure, and ``check`` verifies the members once
+    against the offline store.
+    """
+    requirements = [
+        record for record in catalog.records.values() if isinstance(record, RequirementRecord)
+    ]
+    assert requirements
+    assert {record.kind for record in requirements} == {"executable", "extra", "runner"}
+    for removed in (
+        f"{NS}/requirement/ubl-invoice-xsd@1",
+        f"{NS}/requirement/en16931-validation@1",
+        f"{NS}/requirement/xrechnung-validation@1",
+    ):
+        with pytest.raises(KeyError):
+            catalog.get(removed)
+    manifests = ROOT / "src" / "pyxsd_catalog" / "xrechnung" / "manifests"
+    for path in sorted(manifests.glob("*.toml")):
+        text = path.read_text(encoding="utf-8")
+        assert 'kind = "resource"' not in text and 'kind = "data"' not in text, path
+    assert "requirements" not in tomllib.loads((manifests / "validation.toml").read_text("utf-8"))
+    formula = catalog.get(FORMULA)
+    assert formula.requirements == () and dict(formula.resources) == {}
+    assert resolve_formula(catalog, FORMULA).requirements == {}
+
+    closure = VALIDATION_RESOURCES
+    presented = closure | {XSL_RESOURCE, CSS_RESOURCE}
+    shared = closure | {XSL_RESOURCE, DEFAULT_CSS_RESOURCE}
+    cache = tmp_path / "describe-cache"
+    preflight = FormulaPreflight(catalog, VerifiedResourceStore(ResourceCache(cache), STORE_LIMITS))
+    described = preflight.describe(FORMULA)
+    assert [item.resource_id for item in described.resources] == sorted(
+        closure | presented | shared
+    )
+    assert all(
+        item.state == "declared" and not item.evidence and not item.instructions
+        for item in described.resources
+    )
+    assert {
+        tuple(step.transform_id for step in route.steps): route.resource_ids
+        for route in described.routes
+    } == {
+        (REPORTLAB_TRANSFORM,): tuple(sorted(closure)),
+        (XHTML_TRANSFORM, XHTML_PACKAGE_TRANSFORM, XHTML_PDF_TRANSFORM): tuple(sorted(presented)),
+        (XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM): tuple(sorted(shared)),
+    }
+    assert all(route.state == "declared" for route in described.routes)
+    assert {candidate.requirement_id for candidate in described.candidates} == {
+        f"{NS}/requirement/{name}@1"
+        for name in (
+            "reportlab-python",
+            "reportlab-runner",
+            "weasyprint-cli",
+            "weasyprint-python",
+            "weasyprint-runner",
+        )
+    }
+    # ``describe`` reads nothing: the store stays empty.
+    assert not [path for path in cache.rglob("*") if path.is_file()]
+
+    checked = FormulaPreflight(catalog, store, policy=offline_policy(catalog, store)).check(FORMULA)
+    assert [item.resource_id for item in checked.resources] == sorted(closure | presented | shared)
+    assert all(item.state == "available" for item in checked.resources), [
+        (item.resource_id, item.state, item.evidence) for item in checked.resources
+    ]
+    assert {
+        tuple(step.transform_id for step in route.steps): route.resource_ids
+        for route in checked.routes
+    } == {
+        (REPORTLAB_TRANSFORM,): tuple(sorted(closure)),
+        (XHTML_TRANSFORM, XHTML_PACKAGE_TRANSFORM, XHTML_PDF_TRANSFORM): tuple(sorted(presented)),
+        (XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM): tuple(sorted(shared)),
+    }
 
 
 # ---------------------------------------------------------------------------

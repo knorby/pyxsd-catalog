@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import socket
 import sys
 import time
 from dataclasses import replace
@@ -24,7 +25,7 @@ from pandoc.fixtures import (
     seed_pandoc_component,
 )
 from pandoc.fixtures import fake_pandoc as fake_pandoc
-from pyxsd import Base64Binary
+from pyxsd import Base64Binary, HttpClientTransport
 from pyxsd.catalog import (
     Catalog,
     CatalogId,
@@ -71,9 +72,12 @@ XML_AST_FORMAT = FormatRef(
     representation="xdm-document",
 )
 XML_SCHEMA_ID = PANDOC_COMPONENT_ID
+XML_SCHEMA_REF = "resource/pandoc-xml-validation-rnc@2"
 XML_AST = b'<Pandoc api-version="1,23"><meta/><blocks><Para>Hello</Para></blocks></Pandoc>'
-XML_IMPORT = {"from": "html", "to": "xml", "schema": "resource/pandoc-xml-validation-rnc@2"}
-XML_EXPORT = {"from": "xml", "to": "docx", "schema": "resource/pandoc-xml-validation-rnc@2"}
+# The grammar is pinned once, as the transform's ``schema`` resource; a second
+# ``schema`` pin in ``settings`` is refused.
+XML_IMPORT = {"from": "html", "to": "xml"}
+XML_EXPORT = {"from": "xml", "to": "docx"}
 XML_READERS = {"stdout": b"html\njson\nxml\n".hex()}
 XML_WRITERS = {"stdout": b"docx\njson\nxml\n".hex()}
 
@@ -538,7 +542,7 @@ def test_export_rejects_invalid_xhtml_documents(pandoc_module, fake_pandoc, outp
     assert caught.value.reason == "conversion"
 
 
-def test_real_pandoc_round_trip(pandoc_module):
+def test_real_pandoc_round_trip(pandoc_module, request):
     probe = pandoc_module.provider().probe(probe_context())
     if not probe.available:
         message = f"{probe.remediation.summary} {probe.details['error']}"
@@ -559,6 +563,70 @@ def test_real_pandoc_round_trip(pandoc_module):
     assert isinstance(item, XdmDocument)
     assert item.root_element.name == "{http://www.w3.org/1999/xhtml}html"
     assert "Café" in item.string_value
+
+    # The XML AST edges validate real Pandoc output against the pinned grammar,
+    # resolved from the transform's ``schema`` resource alone.
+    if not all("xml" in probe.details[key].split() for key in ("input_formats", "output_formats")):
+        message = "the real XML AST round trip needs the Pandoc xml reader and writer"
+        if os.environ.get("PYXSD_REQUIRE_PANDOC") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
+    resources = request.getfixturevalue("xml_resources")
+    source = document(
+        (
+            XdmDocument.parse(
+                (
+                    '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+                    "<h1>Café</h1><p>Hello <em>world</em>.</p></body></html>"
+                ).encode()
+            ),
+        ),
+        XHTML,
+    )
+    xml_ast = convert(build(pandoc_module, XML_IMPORT, XML_AST_FORMAT, resources=resources), source)
+    assert xml_ast.format.catalog_id == XML_AST_FORMAT.catalog_id
+    assert xml_ast.format.representation == "xdm-document"
+    version = xml_ast.format.version
+    assert version and version.replace(".", "").isdigit()
+    assert xml_ast.tree.root_element.name == "Pandoc"
+    assert "Café" in xml_ast.tree.string_value
+    assert xml_ast.provenance.details == {
+        "pandoc-version": probe.observed_version,
+        "pandoc-api-version": version.replace(".", ","),
+        "schema": XML_SCHEMA_ID,
+        "schema-sha256": PANDOC_GRAMMAR_SHA256,
+    }
+    xhtml = convert(
+        build(
+            pandoc_module,
+            {**XML_EXPORT, "to": "html", "standalone": True},
+            XHTML,
+            exporting=True,
+            resources=resources,
+        ),
+        xml_ast,
+    )
+    assert xhtml.format == XHTML
+    assert xhtml.tree.root_element.name == "{http://www.w3.org/1999/xhtml}html"
+    assert "Café" in xhtml.tree.string_value
+    json_ast = convert(
+        build(
+            pandoc_module,
+            {"from": "xml", "to": "json"},
+            AST_FORMAT,
+            exporting=True,
+            resources=resources,
+        ),
+        xml_ast,
+    )
+    assert json_ast.format == replace(AST_FORMAT, version=version)
+    assert xdm_to_native(json_ast.xdm)["blocks"]
+    back = convert(
+        build(pandoc_module, {"from": "json", "to": "xml"}, XML_AST_FORMAT, resources=resources),
+        json_ast,
+    )
+    assert back.tree.root_element.name == "Pandoc"
+    assert back.format == xml_ast.format
 
 
 @pytest.fixture
@@ -594,18 +662,15 @@ def respond_xml(fake_pandoc, payload, **overrides):
     )
 
 
-@pytest.mark.parametrize(
-    "schema", [XML_IMPORT["schema"], XML_SCHEMA_ID], ids=["relative", "absolute"]
-)
 def test_xml_round_trip_preserves_version_schema_and_source(
-    pandoc_module, fake_pandoc, xml_resources, schema
+    pandoc_module, fake_pandoc, xml_resources
 ):
     respond_xml(fake_pandoc, XML_AST)
     source = document((XdmDocument.parse(b"<p>Hello</p>"),), XHTML)
     ast = convert(
         build(
             pandoc_module,
-            {**XML_IMPORT, "extensions": ["-raw_html"], "schema": schema},
+            {**XML_IMPORT, "extensions": ["-raw_html"]},
             XML_AST_FORMAT,
             resources=xml_resources,
         ),
@@ -629,7 +694,7 @@ def test_xml_round_trip_preserves_version_schema_and_source(
     result = convert(
         build(
             pandoc_module,
-            {**XML_EXPORT, "schema": schema},
+            XML_EXPORT,
             DOCX,
             exporting=True,
             resources=xml_resources,
@@ -794,7 +859,7 @@ def test_xml_export_accepts_xml_document_targets(pandoc_module, fake_pandoc, xml
 
 def test_explicit_json_to_xml_ast_conversion(pandoc_module, fake_pandoc, xml_resources):
     respond_xml(fake_pandoc, XML_AST)
-    settings = {"from": "json", "to": "xml", "schema": XML_IMPORT["schema"]}
+    settings = {"from": "json", "to": "xml"}
     adapter = build(pandoc_module, settings, XML_AST_FORMAT, resources=xml_resources)
     assert isinstance(adapter, pandoc_module.PandocJsonToXmlAdapter)
     source = ast_document()
@@ -821,7 +886,7 @@ def test_explicit_json_to_xml_ast_conversion(pandoc_module, fake_pandoc, xml_res
 def test_explicit_json_to_xml_default_target_and_validation_errors(
     pandoc_module, fake_pandoc, xml_resources
 ):
-    settings = {"from": "json", "to": "xml", "schema": XML_IMPORT["schema"]}
+    settings = {"from": "json", "to": "xml"}
     adapter = build(pandoc_module, settings, None, resources=xml_resources)
     respond_xml(fake_pandoc, XML_AST)
     converted = convert(adapter, ast_document())
@@ -852,7 +917,7 @@ def test_explicit_xml_to_json_ast_conversion(pandoc_module, fake_pandoc, xml_res
             "conversion": {"stdout": AST_BYTES.hex()},
         }
     )
-    settings = {"from": "xml", "to": "json", "schema": XML_EXPORT["schema"]}
+    settings = {"from": "xml", "to": "json"}
     adapter = build(pandoc_module, settings, AST_FORMAT, exporting=True, resources=xml_resources)
     assert isinstance(adapter, pandoc_module.PandocXmlToJsonAdapter)
     source = xml_document()
@@ -920,8 +985,8 @@ def test_explicit_xml_to_json_default_target_and_validation_errors(
 
 
 def test_mixed_ast_conversion_targets_are_exact(pandoc_module, fake_pandoc, xml_resources):
-    json_to_xml = {"from": "json", "to": "xml", "schema": XML_IMPORT["schema"]}
-    xml_to_json = {"from": "xml", "to": "json", "schema": XML_EXPORT["schema"]}
+    json_to_xml = {"from": "json", "to": "xml"}
+    xml_to_json = {"from": "xml", "to": "json"}
     with pytest.raises(AdapterExecutionError, match="XDM document target"):
         build(pandoc_module, json_to_xml, AST_FORMAT, resources=xml_resources)
     with pytest.raises(AdapterExecutionError, match="JSON AST map target"):
@@ -958,19 +1023,9 @@ def test_xml_to_json_reports_serialization_failure(
     assert fake_pandoc.calls() == []
 
 
-@pytest.mark.parametrize(
-    ("schema", "record_name", "suffix"),
-    [
-        pytest.param("resource/foreign@1", "pandoc-xml-validation-rnc", b"", id="wrong-setting"),
-        pytest.param(XML_SCHEMA_ID, "foreign", b"", id="wrong-record-id"),
-        pytest.param(XML_SCHEMA_ID, "pandoc-xml-validation-rnc", b"\n", id="wrong-digest"),
-    ],
-)
-def test_xml_import_rejects_mismatched_schema_pin(
-    pandoc_module, fake_pandoc, xml_resources, tmp_path, schema, record_name, suffix
-):
+def _local_schema_resource(tmp_path, *, record_name, content):
+    """A verified local resource with a chosen record identity and bytes."""
     record = Catalog.discover().get(XML_SCHEMA_ID)
-    content = xml_resources["schema"].read_bytes() + suffix
     altered = replace(
         record,
         name=record_name,
@@ -983,14 +1038,129 @@ def test_xml_import_rejects_mismatched_schema_pin(
         byte_size=len(content),
     )
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    resource = store.read_local(altered, content=content)
-    with pytest.raises(AdapterExecutionError, match=r"verified.*schema"):
+    return store.read_local(altered, content=content)
+
+
+def _wrong_schema_resources(xml_resources, tmp_path):
+    """Every ``resources`` mapping that must fail closed, by cause."""
+    grammar = xml_resources["schema"].read_bytes()
+    archive = xml_resources["schema"].archive
+    assert archive is not None
+    return {
+        "missing": {},
+        "other-key": {"grammar": xml_resources["schema"]},
+        "wrong-record-id": {
+            "schema": _local_schema_resource(
+                tmp_path / "foreign", record_name="foreign", content=grammar
+            )
+        },
+        # The canonical identity names one digest while the resolved bytes carry
+        # another: identity and digest conflict.
+        "conflicting-digest": {
+            "schema": _local_schema_resource(
+                tmp_path / "conflicting",
+                record_name="pandoc-xml-validation-rnc",
+                content=grammar + b"\n",
+            )
+        },
+        # A browsed archive member carries the right bytes but no record identity.
+        "unidentified-member": {"schema": archive.read_member(PANDOC_GRAMMAR_ENTRY)},
+        "foreign-member": {"schema": archive.read_member("NOTICE")},
+    }
+
+
+@pytest.mark.parametrize("exporting", [False, True])
+@pytest.mark.parametrize(
+    "cause",
+    [
+        "missing",
+        "other-key",
+        "wrong-record-id",
+        "conflicting-digest",
+        "unidentified-member",
+        "foreign-member",
+    ],
+)
+def test_xml_transforms_fail_closed_on_missing_wrong_or_conflicting_schema_resources(
+    pandoc_module, fake_pandoc, xml_resources, tmp_path, exporting, cause
+):
+    resources = _wrong_schema_resources(xml_resources, tmp_path)
+    with pytest.raises(AdapterExecutionError, match=r"verified.*schema") as caught:
         build(
             pandoc_module,
-            {**XML_IMPORT, "schema": schema},
-            XML_AST_FORMAT,
-            resources={"schema": resource},
+            XML_EXPORT if exporting else XML_IMPORT,
+            DOCX if exporting else XML_AST_FORMAT,
+            exporting=exporting,
+            resources=resources[cause],
         )
+    assert XML_SCHEMA_ID in str(caught.value)
+    assert caught.value.reason == "conversion"
+    assert fake_pandoc.calls() == []
+
+
+@pytest.mark.parametrize("exporting", [False, True])
+@pytest.mark.parametrize("schema", [XML_SCHEMA_REF, XML_SCHEMA_ID], ids=["relative", "absolute"])
+def test_xml_transforms_reject_a_second_schema_setting(
+    pandoc_module, fake_pandoc, xml_resources, exporting, schema
+):
+    """A verified ``schema`` resource never legitimizes a ``schema`` setting."""
+    settings = dict(XML_EXPORT if exporting else XML_IMPORT, schema=schema)
+    for resources in (xml_resources, {}):
+        with pytest.raises(
+            AdapterExecutionError, match="Unsupported Pandoc settings: schema"
+        ) as caught:
+            build(
+                pandoc_module,
+                settings,
+                DOCX if exporting else XML_AST_FORMAT,
+                exporting=exporting,
+                resources=resources,
+            )
+        assert caught.value.reason == "conversion"
+    assert fake_pandoc.calls() == []
+
+
+def test_xml_transforms_reject_a_schema_setting_on_json_edges_too(pandoc_module, fake_pandoc):
+    for settings in (
+        {**IMPORT, "schema": XML_SCHEMA_REF},
+        {**EXPORT, "schema": XML_SCHEMA_ID},
+        {"from": "json", "to": "json", "schema": XML_SCHEMA_REF},
+    ):
+        with pytest.raises(AdapterExecutionError, match="Unsupported Pandoc settings: schema"):
+            build(pandoc_module, settings, XHTML, exporting=settings["from"] == "json")
+    assert fake_pandoc.calls() == []
+
+
+class _Unreadable:
+    """A resource slot that must never be touched."""
+
+    def read_bytes(self):
+        raise AssertionError("the adapter read a resource outside the 'schema' slot")
+
+
+def test_xml_transform_reads_only_the_resolved_schema_resource(
+    pandoc_module, fake_pandoc, xml_resources, monkeypatch
+):
+    """Preparation compiles exactly the resolved ``schema`` bytes, offline."""
+    adapter_module = importlib.import_module("pyxsd_catalog.pandoc.adapters.adapter")
+    seen = []
+    real_from_bytes = adapter_module.PandocXmlValidator.from_bytes
+
+    def spy(cls, grammar, *, schema_id=None):
+        seen.append((grammar, schema_id))
+        return real_from_bytes.__func__(cls, grammar, schema_id=schema_id)
+
+    monkeypatch.setattr(adapter_module.PandocXmlValidator, "from_bytes", classmethod(spy))
+
+    def deny(*args, **kwargs):
+        raise AssertionError("network access during adapter preparation")
+
+    monkeypatch.setattr(HttpClientTransport, "fetch", deny)
+    monkeypatch.setattr(socket, "getaddrinfo", deny)
+    resources = {**xml_resources, "stylesheet": _Unreadable(), "grammar": _Unreadable()}
+    adapter = build(pandoc_module, XML_IMPORT, XML_AST_FORMAT, resources=resources)
+    assert isinstance(adapter, pandoc_module.PandocImportAdapter)
+    assert seen == [(xml_resources["schema"].read_bytes(), XML_SCHEMA_ID)]
     assert fake_pandoc.calls() == []
 
 
