@@ -2,25 +2,29 @@
 
 This module describes the catalog's rich release manifest schema without requiring
 core APIs beyond the strict version-1 ``release.json`` projection that pyxsd
-already reads. It uses only the standard library so the base catalog wheel can
-import it without optional dependencies.
+already reads. Only asset verification needs the Zstandard bundle codec;
+metadata validation has no optional dependencies.
 """
 
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import operator
 import re
+import sys
+import tarfile
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
 __all__ = [
     "CHECKSUMS_NAME",
     "CORE_RELEASE_INDEX_NAME",
+    "CORE_XSLT_PROVIDER",
     "DEFAULT_ORIGIN",
     "DISTRIBUTION",
     "LEGAL_MEMBERS",
@@ -40,7 +44,7 @@ __all__ = [
     "wheel_asset_name",
 ]
 
-RELEASE_SCHEMA_VERSION = 2
+RELEASE_SCHEMA_VERSION = 3
 DISTRIBUTION = "pyxsd-catalog"
 SUPPORTED_CORE_RANGE = ">=1.6,<2"
 MANIFEST_VERSIONS = (1,)
@@ -48,6 +52,7 @@ PROVIDER_PROTOCOLS = ("1",)
 DEFAULT_ORIGIN = "https://github.com/knorby/pyxsd-catalog/releases/download"
 RELEASE_INDEX_NAME = "release-manifest.json"
 CORE_RELEASE_INDEX_NAME = "release.json"
+CORE_XSLT_PROVIDER = "catalog:pyxsd/provider/xslt@1"
 CHECKSUMS_NAME = "SHA256SUMS"
 LEGAL_MEMBERS = (
     "LICENSE",
@@ -100,6 +105,7 @@ _BUNDLE_KEYS = frozenset(
         "namespace",
         "manifest_revision",
         "records",
+        "core_providers",
         "resources",
         "licenses",
         "notice",
@@ -122,13 +128,14 @@ _LICENSE_KEYS = frozenset({"resource_id", "member", "license", "sha256", "size"}
 _MEMBER_KEYS = frozenset({"member", "sha256", "size"})
 _PACKAGE_SUFFIXES = (".py", ".toml")
 _PACKAGE_ASSET_SUFFIXES = (".css", ".xsl")
+_MAX_BUNDLE_INDEX_BYTES = 1024 * 1024
 
 
 class ReleaseMetadataError(ValueError):
     """Release metadata or a release asset directory violates the contract."""
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     raise ReleaseMetadataError(message)
 
 
@@ -423,6 +430,15 @@ def _validate_bundle_asset(
     for record_id in records:
         if record_id not in catalog_records:
             _fail(f"bundle {route} record {record_id} is not in catalog_records")
+    core_providers = _id_list(
+        item["core_providers"],
+        "core provider",
+        sort_label="core_providers",
+        required_kind="provider",
+    )
+    for provider in core_providers:
+        if provider != CORE_XSLT_PROVIDER:
+            _fail(f"bundle {route} references unsupported core provider {provider}")
     if formula not in records:
         _fail(f"bundle {route} records omit its formula {formula!r}")
     for transform in transforms:
@@ -482,6 +498,9 @@ def validate_release_index(document: object) -> None:
         _fail(f"compatibility.provider_protocols must be {list(PROVIDER_PROTOCOLS)}")
     _validate_legal(root["legal"])
     records = _id_list(root["catalog_records"], "catalog record", sort_label="catalog_records")
+    for record in records:
+        if record.startswith("catalog:pyxsd/"):
+            _fail(f"core record {record} cannot appear in catalog_records")
     resources = _id_list(
         root["catalog_resources"],
         "catalog_resources",
@@ -594,6 +613,42 @@ def core_release_index(document: object) -> dict[str, Any]:
     }
 
 
+def _verify_bundle_records(path: Path, entry: dict[str, Any]) -> None:
+    codec_name = "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
+    try:
+        codec = importlib.import_module(codec_name)
+    except ImportError as exc:
+        raise ReleaseMetadataError("bundle verification requires the pyxsd[bundles] codec") from exc
+    index = entry["bundle_json"]
+    try:
+        # Core writes a regular USTAR bundle.json first. Read just that bounded
+        # member; tar extensions must not redirect or expand this read.
+        with codec.open(
+            path, "rb", options={codec.DecompressionParameter.window_log_max: 23}
+        ) as stream:
+            header = tarfile.TarInfo.frombuf(stream.read(tarfile.BLOCKSIZE), "utf-8", "strict")
+            if (
+                header.name != "bundle.json"
+                or not header.isfile()
+                or header.size != index["size"]
+                or not 0 < header.size <= _MAX_BUNDLE_INDEX_BYTES
+            ):
+                _fail(
+                    f"{path.name} must start with a bounded bundle.json file of the declared size"
+                )
+            raw = stream.read(header.size)
+    except (OSError, EOFError, tarfile.HeaderError, UnicodeError, codec.ZstdError) as exc:
+        raise ReleaseMetadataError(f"cannot read bundle.json from {path.name}") from exc
+    if (len(raw), hashlib.sha256(raw).hexdigest()) != (index["size"], index["sha256"]):
+        _fail(f"{path.name} bundle.json size or SHA-256 mismatch")
+    records = _id_list(
+        load_release_document(raw).get("records"), "bundle.json record", sort_label="records"
+    )
+    closure = {*records, entry["formula"], *entry["transforms"]}
+    if closure != {*entry["records"], *entry["core_providers"]}:
+        _fail(f"{path.name} bundle.json records do not match release metadata")
+
+
 def verify_release_assets(directory: str | Path, *, core_version: str) -> dict[str, Any]:
     """Verify one release directory, its checksums, wheel, and core compatibility.
 
@@ -602,7 +657,9 @@ def verify_release_assets(directory: str | Path, *, core_version: str) -> dict[s
     ``SHA256SUMS`` named by the index. The Python/TOML-only wheel with its
     declared embedded stylesheet assets must not embed release metadata and
     must contain the matching legal files. ``core_version`` must satisfy the
-    declared core range.
+    declared core range. Each bundle's first member, ``bundle.json``, must
+    confirm its catalog records and core provider references. Verification
+    requires the Zstandard codec supplied by ``pyxsd[bundles]``.
     """
 
     root = Path(directory)
@@ -673,6 +730,8 @@ def verify_release_assets(directory: str | Path, *, core_version: str) -> dict[s
         raise ReleaseMetadataError(
             f"{CORE_RELEASE_INDEX_NAME} does not match the strict version-1 projection"
         )
+    for entry in bundles.values():
+        _verify_bundle_records(actual[entry["name"]], entry)
     with zipfile.ZipFile(actual[wheel["name"]]) as archive:
         names = set(archive.namelist())
         for metadata_member in (

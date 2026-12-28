@@ -259,6 +259,10 @@ def test_release_workflow_is_manual_read_only_and_dry_run_default():
         assert "build_release_assets.py build" in run
         assert run.count("build_release_assets.py build") >= 2
         assert "build_release_assets.py verify" in run
+        (guard,) = [
+            step for step in job["steps"] if "build_release_assets.py check-lock" in command(step)
+        ]
+        assert guard["if"] == "${{ !inputs.dry_run }}"
         for step in job["steps"]:
             assert "continue-on-error" not in step
             action = step.get("uses", "")

@@ -25,6 +25,7 @@ from pyxsd.catalog import (
     FileCatalogSource,
     ResourceCache,
     VerifiedResourceStore,
+    core_catalog_source,
     import_bundle,
 )
 from pyxsd.resource_policy import ResourceData
@@ -44,6 +45,7 @@ OTHER_ROUTE = "formula-route-" + "b" * 64
 BUNDLE_NAME = release.release_asset_name(FORMULA, VERSION, ROUTE)
 OTHER_BUNDLE_NAME = release.release_asset_name(FORMULA, VERSION, OTHER_ROUTE)
 WHEEL_NAME = release.wheel_asset_name(VERSION)
+CORE_XSLT = "catalog:pyxsd/provider/xslt@1"
 
 
 def load_builder():
@@ -108,6 +110,7 @@ def _bundle_doc(route: str = ROUTE) -> dict[str, object]:
         "namespace": "demo",
         "manifest_revision": "1",
         "records": sorted([FORMULA, transform, RESOURCE]),
+        "core_providers": [],
         "resources": [resource],
         "licenses": [
             {
@@ -123,6 +126,34 @@ def _bundle_doc(route: str = ROUTE) -> dict[str, object]:
     }
 
 
+def _bundle_bytes(
+    raw: bytes, *, member: str = "bundle.json", kind: bytes = tarfile.REGTYPE
+) -> bytes:
+    name = "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
+    codec = importlib.import_module(name)
+    buffer = io.BytesIO()
+    with (
+        codec.open(buffer, "wb") as stream,
+        tarfile.open(fileobj=stream, mode="w|", format=tarfile.USTAR_FORMAT) as archive,
+    ):
+        header = tarfile.TarInfo(member)
+        header.type = kind
+        header.size = len(raw)
+        archive.addfile(header, io.BytesIO(raw))
+    return buffer.getvalue()
+
+
+def _truncated_bundle_index(raw: bytes) -> bytes:
+    name = "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
+    codec = importlib.import_module(name)
+    header = tarfile.TarInfo("bundle.json")
+    header.size = len(raw) + 1
+    buffer = io.BytesIO()
+    with codec.open(buffer, "wb") as stream:
+        stream.write(header.tobuf(format=tarfile.USTAR_FORMAT) + raw)
+    return buffer.getvalue()
+
+
 def _create_synthetic_release(directory: Path, *, bundles: dict | None = None) -> tuple[Path, dict]:
     directory.mkdir(parents=True, exist_ok=True)
     legal_files = {member: f"legal {member}\n".encode() for member in sorted(release.LEGAL_MEMBERS)}
@@ -131,7 +162,6 @@ def _create_synthetic_release(directory: Path, *, bundles: dict | None = None) -
         extra={"pyxsd_catalog/demo/assets/site.css": b"body { color: black }\n"},
     )
     selected = {ROUTE: _bundle_doc()} if bundles is None else bundles
-    bundle_bytes = b"synthetic bundle payload\n"
     provisional = {
         "schema_version": release.RELEASE_SCHEMA_VERSION,
         "catalog": {"name": release.DISTRIBUTION, "version": VERSION, "tag": TAG},
@@ -159,13 +189,17 @@ def _create_synthetic_release(directory: Path, *, bundles: dict | None = None) -
     document["assets"]["wheel"].update(
         {"sha256": _hash_bytes(wheel_bytes), "size": len(wheel_bytes)}
     )
+    for entry in document["assets"]["bundles"].values():
+        index = release.canonical_json({"records": entry["records"]})
+        bundle_bytes = _bundle_bytes(index)
+        entry["bundle_json"] = _file_info("bundle.json", index)
+        entry.update(sha256=_hash_bytes(bundle_bytes), size=len(bundle_bytes))
+        (directory / entry["name"]).write_bytes(bundle_bytes)
     assert release.validate_release_index(document) is None
     core_bytes = release.canonical_json(release.core_release_index(document))
     (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
     (directory / release.CORE_RELEASE_INDEX_NAME).write_bytes(core_bytes)
     (directory / WHEEL_NAME).write_bytes(wheel_bytes)
-    for entry in document["assets"]["bundles"].values():
-        (directory / entry["name"]).write_bytes(bundle_bytes)
     files = sorted(
         path.name
         for path in directory.iterdir()
@@ -283,11 +317,26 @@ def test_asset_names_are_deterministic_and_validate_inputs():
 # metadata validation
 
 
-def test_release_schema_is_version_two_and_core_projection_is_version_one(tmp_path):
+def test_release_schema_is_version_three_and_core_projection_is_version_one(tmp_path):
     _directory, document = _create_synthetic_release(tmp_path / "release-schema")
-    assert release.RELEASE_SCHEMA_VERSION == 2
-    assert document["schema_version"] == 2
+    assert release.RELEASE_SCHEMA_VERSION == 3
+    assert document["schema_version"] == 3
     assert release.core_release_index(document)["version"] == 1
+
+
+def test_release_index_rejects_core_provider_claimed_as_catalog_owned(synthetic_release):
+    _, document = _valid_synthetic(synthetic_release)
+    document["catalog_records"] = sorted([*document["catalog_records"], CORE_XSLT])
+    with pytest.raises(ReleaseMetadataError, match=r"core record.*catalog_records"):
+        release.validate_release_index(document)
+
+
+def test_release_index_rejects_untrusted_core_provider(synthetic_release):
+    directory, document = _valid_synthetic(synthetic_release)
+    document["assets"]["bundles"][ROUTE]["core_providers"] = ["catalog:pyxsd/provider/impostor@1"]
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    with pytest.raises(ReleaseMetadataError, match="unsupported core provider"):
+        release.verify_release_assets(directory, core_version="1.6.0")
 
 
 def test_core_projection_sorts_formulas_and_picks_first_route(tmp_path):
@@ -326,7 +375,7 @@ SYNTH_INVALID = [
     ("missing-key", _delete(["origin"]), "keys"),
     ("extra-key", _set(["surprise"], 1), "keys"),
     ("schema-bool", _set(["schema_version"], True), "schema version"),
-    ("schema-three", _set(["schema_version"], 3), "schema version"),
+    ("schema-two", _set(["schema_version"], 2), "schema version"),
     ("catalog-type", _set(["catalog"], []), "catalog"),
     ("catalog-key", _set(["catalog", "extra"], 1), "keys"),
     ("catalog-name", _set(["catalog", "name"], "other"), "catalog name"),
@@ -761,6 +810,65 @@ def test_verify_rejects_corrupted_asset_directory(synthetic_release):
         release.verify_release_assets(directory, core_version="1.6.0")
 
 
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        ("not-tar", "cannot read bundle.json"),
+        ("wrong-member", "must start with a bounded bundle.json"),
+        ("not-file", "must start with a bounded bundle.json"),
+        ("wrong-size", "must start with a bounded bundle.json"),
+        ("oversize", "must start with a bounded bundle.json"),
+        ("short-index", "bundle.json size or SHA-256 mismatch"),
+        ("wrong-digest", "bundle.json size or SHA-256 mismatch"),
+        ("extra-provider", "bundle.json records do not match"),
+    ],
+)
+def test_verify_checks_bundle_index_against_the_release_projection(
+    synthetic_release, problem, message
+):
+    directory, document = _valid_synthetic(synthetic_release)
+    entry = document["assets"]["bundles"][ROUTE]
+    raw = release.canonical_json({"records": entry["records"]})
+    if problem == "not-tar":
+        data = b"invalid Zstandard frame"
+    elif problem == "wrong-member":
+        data = _bundle_bytes(raw, member="NOTICE")
+    elif problem == "not-file":
+        data = _bundle_bytes(raw, kind=tarfile.SYMTYPE)
+    elif problem == "wrong-size":
+        data = _bundle_bytes(raw + b"\n")
+    elif problem == "oversize":
+        raw = b" " * (1024 * 1024 + 1)
+        data = _bundle_bytes(raw)
+        entry["bundle_json"] = _file_info("bundle.json", raw)
+    elif problem == "short-index":
+        data = _truncated_bundle_index(raw)
+        entry["bundle_json"]["size"] += 1
+    else:
+        data = _bundle_bytes(raw)
+        if problem == "wrong-digest":
+            entry["bundle_json"]["sha256"] = "0" * 64
+        else:
+            entry["core_providers"] = [CORE_XSLT]
+    entry.update(sha256=_hash_bytes(data), size=len(data))
+    (directory / entry["name"]).write_bytes(data)
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    (directory / release.CORE_RELEASE_INDEX_NAME).write_bytes(
+        release.canonical_json(release.core_release_index(document))
+    )
+    _rewrite_sums(directory)
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
+def test_verify_reports_missing_bundle_codec(synthetic_release, monkeypatch):
+    directory, _ = synthetic_release
+    with monkeypatch.context() as patch:
+        patch.setattr(release.importlib, "import_module", Mock(side_effect=ImportError))
+        with pytest.raises(ReleaseMetadataError, match=r"requires the pyxsd\[bundles\] codec"):
+            release.verify_release_assets(directory, core_version="1.6.0")
+
+
 def test_verify_rejects_missing_and_extra_files(synthetic_release):
     directory, _document = synthetic_release
     (directory / BUNDLE_NAME).unlink()
@@ -1029,7 +1137,7 @@ def test_build_and_verify_synthetic_catalog_offline(builder, tmp_path, monkeypat
     catalog, cache_root = _install_synthetic_builder(builder, monkeypatch, tmp_path / "synthetic")
     out = tmp_path / "release-out"
     document = builder.build_release_assets(out, cache_root=cache_root)
-    assert document["schema_version"] == 2
+    assert document["schema_version"] == 3
     assert set(document["assets"]["bundles"]) == {
         bundle["route"] for bundle in document["assets"]["bundles"].values()
     }
@@ -1167,6 +1275,44 @@ def test_release_snapshot_excludes_the_installed_core_provider(builder):
         if record.provenance.distribution == "pyxsd-catalog"
     }
     assert resources
+
+
+def test_release_snapshot_rejects_the_core_provider_without_installed_provenance(builder):
+    catalog = Catalog.load([core_catalog_source()])
+    with pytest.raises(RuntimeError, match="installed pyxsd-catalog entry point"):
+        builder._snapshot(catalog)
+
+
+@pytest.mark.parametrize(
+    ("lock", "expected"),
+    [
+        ('[[package]]\nname = "pyxsd"\nversion = "1.6.0"\n', False),
+        ('[[package]]\nname = "other"\nversion = "1.6.0"\n', False),
+        (
+            '[[package]]\nname = "pyxsd"\nversion = "1.6.0"\n'
+            'wheels = [{ url = "https://example.invalid/pyxsd-1.6.0-py3-none-any.whl" }]\n',
+            True,
+        ),
+        (
+            '[[package]]\nname = "pyxsd"\nversion = "1.6.0"\n'
+            'sdist = { url = "https://example.invalid/pyxsd-1.6.0.tar.gz" }\n',
+            True,
+        ),
+    ],
+)
+def test_check_release_lock_requires_core_artifacts(builder, tmp_path, capsys, lock, expected):
+    path = tmp_path / "uv.lock"
+    path.write_text(lock, encoding="utf-8")
+    command = ["check-lock", "--lock", str(path)]
+    if expected:
+        assert builder.main(command) == 0
+    else:
+        with pytest.raises(SystemExit) as error:
+            builder.main(command)
+        assert error.value.code == 1
+        stderr = capsys.readouterr().err
+        assert "no core release artifact" in stderr
+        assert "uv lock --refresh-package pyxsd --upgrade-package pyxsd" in stderr
 
 
 def test_project_version_and_snapshot_validation(builder, tmp_path):

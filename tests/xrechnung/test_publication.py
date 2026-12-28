@@ -22,8 +22,10 @@ import base64
 import importlib.util
 import io
 import json
+import runpy
 import socket
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 from xml.etree import ElementTree as ET
@@ -64,6 +66,7 @@ from pyxsd.resource_policy import ResourceData
 from pyxsd.schematron.model import SchematronReport
 from pyxsd.validation import ValidationReport as NativeDocumentReport
 from pyxsd.xdm.nodes import XdmDocument
+from pyxsd_catalog import release
 from pyxsd_catalog.ubl.invoice import InvoiceMixin
 from pyxsd_catalog.ubl.projections import selected_invoice_facts
 from pyxsd_catalog.xrechnung.adapters import reportlab as rl
@@ -743,6 +746,67 @@ def test_lock_pins_the_discovered_route_and_logical_manifests(catalog, granted_c
         granted_catalog, FORMULA, transforms=[REPORTLAB_TRANSFORM]
     ).to_json()
     assert granted_lock == lock.to_json()
+
+
+def test_release_bundle_references_the_installed_core_provider(
+    tmp_path, catalog, store, monkeypatch
+):
+    root = Path(__file__).resolve().parents[2]
+    builder = runpy.run_path(str(root / "scripts" / "build_release_assets.py"))
+    build = builder["build_release_assets"]
+    select = builder["_selected_bundles"]
+    route = (XHTML_TRANSFORM, XHTML_PACKAGE_TRANSFORM, XHTML_PDF_TRANSFORM)
+
+    def select_invoice(catalog, store):
+        (selection,) = [
+            item
+            for item in select(catalog, store)
+            if str(item.formula.id) == FORMULA and item.transforms == route
+        ]
+        return [selection]
+
+    monkeypatch.setitem(build.__globals__, "_selected_bundles", select_invoice)
+    directory = tmp_path / "release"
+    document = build(directory, cache_root=store.cache.root)
+    (entry,) = document["assets"]["bundles"].values()
+    assert entry["transforms"] == list(route)
+    assert entry["core_providers"] == [XSLT_PROVIDER]
+    assert XSLT_PROVIDER not in entry["records"]
+    assert XSLT_PROVIDER not in document["catalog_records"]
+    assert XSLT_PROVIDER not in document["catalog_resources"]
+    release.validate_release_index(document)
+    assert release.verify_release_assets(directory, core_version="1.6.0")["bundles"] == [
+        entry["route"]
+    ]
+    fresh = VerifiedResourceStore(ResourceCache(tmp_path / "release-import"), STORE_LIMITS)
+    imported = import_bundle(directory / entry["name"], catalog=catalog, store=fresh)
+    assert XSLT_PROVIDER in imported.records
+
+    renderer = f"{NS}/provider/weasyprint@1"
+    assert renderer in entry["records"]
+    missing_owner = {
+        **document,
+        "catalog_records": [record for record in document["catalog_records"] if record != renderer],
+    }
+    with pytest.raises(release.ReleaseMetadataError, match=f"{renderer} is not in catalog_records"):
+        release.validate_release_index(missing_owner)
+
+    # Even with consistent outer checksums and the same version-1 projection,
+    # the rich index cannot conceal the core provider declared in the bundle.
+    entry["core_providers"] = []
+    path = directory / release.RELEASE_INDEX_NAME
+    path.write_bytes(release.canonical_json(document))
+    sums = directory / release.CHECKSUMS_NAME
+    sums.write_text(
+        "".join(
+            f"{builder['_digest_bytes'](file.read_bytes())}  {file.name}\n"
+            for file in sorted(directory.iterdir())
+            if file != sums
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(release.ReleaseMetadataError, match=r"bundle\.json records"):
+        release.verify_release_assets(directory, core_version="1.6.0")
 
 
 def test_bundle_carries_the_url_pinned_closure_and_imports_offline(

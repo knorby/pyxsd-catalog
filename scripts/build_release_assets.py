@@ -142,7 +142,7 @@ def _snapshot(catalog: Catalog) -> tuple[list[str], list[str]]:
         provenance = record.provenance
         if (
             isinstance(record, ProviderRecord)
-            and str(record.id) == "catalog:pyxsd/provider/xslt@1"
+            and str(record.id) == release.CORE_XSLT_PROVIDER
             and record.distribution == "pyxsd"
             and record.entry_point == "pyxsd.pipeline.xslt:XsltProvider"
             and provenance is not None
@@ -295,7 +295,12 @@ def _build_bundle_asset(
         "size": len(raw),
         "namespace": index.namespace,
         "manifest_revision": index.manifest_revision,
-        "records": sorted({*index.records, formula, *selection.transforms}),
+        "records": sorted(
+            {*index.records, formula, *selection.transforms} - {release.CORE_XSLT_PROVIDER}
+        ),
+        "core_providers": [
+            record for record in index.records if record == release.CORE_XSLT_PROVIDER
+        ],
         "resources": resources,
         "licenses": licenses,
         "notice": {
@@ -468,6 +473,16 @@ def build_release_assets(
     return final_document
 
 
+def _check_release_lock(path: Path) -> None:
+    lock = tomllib.loads(path.read_text(encoding="utf-8"))
+    core = [package for package in lock.get("package", []) if package["name"] == "pyxsd"]
+    if not core or any(not (package.get("sdist") or package.get("wheels")) for package in core):
+        raise RuntimeError(
+            "uv.lock has no core release artifact; after core publication run "
+            "'uv lock --refresh-package pyxsd --upgrade-package pyxsd' and commit the lock"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -483,6 +498,10 @@ def main(argv: list[str] | None = None) -> int:
     verify = subcommands.add_parser("verify", help="verify a built release asset directory")
     verify.add_argument("--directory", required=True, type=Path)
     verify.add_argument("--core-version", default=None)
+    check_lock = subcommands.add_parser(
+        "check-lock", help="check the publication lock has core artifacts"
+    )
+    check_lock.add_argument("--lock", type=Path, default=PROJECT_ROOT / "uv.lock")
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
@@ -503,10 +522,12 @@ def main(argv: list[str] | None = None) -> int:
                     sort_keys=True,
                 )
             )
-        else:
+        elif args.command == "verify":
             core_version = args.core_version or importlib.metadata.version("pyxsd")
             summary = release.verify_release_assets(args.directory, core_version=core_version)
             print(json.dumps(summary, sort_keys=True))
+        else:
+            _check_release_lock(args.lock)
     except (
         CatalogError,
         OSError,

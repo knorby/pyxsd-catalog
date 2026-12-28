@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       dry_run:
-        description: Build and verify release assets without publishing
+        description: Allow an unpublished core lock for candidate verification
         type: boolean
         default: true
 
@@ -61,6 +61,12 @@ jobs:
           base_wheel=( "$RUNNER_TEMP"/catalog-base/pyxsd_catalog-*.whl )
           uv pip install --python "$RUNNER_TEMP/release-env/bin/python" \
             "${core_wheel[0]}[bundles]" "${base_wheel[0]}"
+      - name: Require a published core lock for release preparation
+        if: ${{ !inputs.dry_run }}
+        run: |
+          uv lock --check
+          "$RUNNER_TEMP/release-env/bin/python" -I scripts/build_release_assets.py check-lock
+          uv sync --locked --dry-run
       - name: Build release assets (first run)
         run: |
           "$RUNNER_TEMP/release-env/bin/python" -I scripts/build_release_assets.py build \

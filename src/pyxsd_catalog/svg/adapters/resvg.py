@@ -3,7 +3,7 @@
 The adapter consumes the checked ``svg`` binding via
 :func:`~pyxsd_catalog.svg.publication.drawing_from_input`, validates target
 pixel dimensions, aspect ratio and byte/pixel/time budgets before launch, and
-runs the pinned resvg CLI once through network-denied OS confinement with
+runs a supported resvg 0.51.x CLI once through network-denied OS confinement with
 fixed arguments on stdin/stdout. Output container structure is validated
 before emitting one canonical nonempty ``xs:base64Binary`` item. The CLI
 helpers own executable resolution from host configuration, confinement

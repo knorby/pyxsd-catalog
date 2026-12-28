@@ -2,9 +2,16 @@
 
 Use Python 3.11–3.15. The catalog wheel requires `pyxsd>=1.6,<2` and has no
 default backend extras. Until core 1.6.0 is published, use a paired candidate
-wheel for catalog tests. The lock records the compatible version and its
-dependencies; it has no published core artifact yet. The developer-tool
-commands below install only the development group.
+wheel for catalog tests. The candidate lock records the compatible core
+version and its dependencies without a publication artifact. `uv lock --check`
+works, but full `uv sync --locked` (including `--dry-run`) cannot use this lock.
+The developer-tool commands below install only the development group.
+
+After core 1.6.0 is published, run
+`uv lock --refresh-package pyxsd --upgrade-package pyxsd`, verify
+`uv sync --locked --dry-run`, and commit the refreshed lock before releasing
+the catalog. Publication alone does not refresh the lock. See
+[Releasing](docs/releasing.md#compatibility) for the release guard.
 
 ```console
 $ uv lock --check

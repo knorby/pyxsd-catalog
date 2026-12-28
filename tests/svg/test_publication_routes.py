@@ -1666,7 +1666,8 @@ def test_resvg_confinement_profiles_supports_and_probe(tmp_path, monkeypatch):
         assert probe.available is expected_available
         assert probe.observed_version == observed
         if not expected_available:
-            assert TESTED_RESVG_RELEASE in probe.remediation.summary
+            assert probe.remediation is not None
+            assert f"requires >=0.51.0,<0.52 (observed {observed})" in probe.remediation.summary
     monkeypatch.setattr(mod, "observe_version", lambda **kwargs: None)
     p_none = provider.probe(
         _provider_ctx(paths={"resvg-cli": exe}, environment={"PATH": real_path})

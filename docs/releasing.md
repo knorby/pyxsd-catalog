@@ -14,13 +14,18 @@ catalog, schema-source, pipeline, provider, and MCP interfaces this catalog
 requires. Released PyPI pyxsd `1.5.0` predates those interfaces and is
 deliberately excluded.
 
-A candidate core wheel built from the current pyxsd head still carries
-`1.5.0` metadata until core release preparation bumps `__version__` and
-regenerates its stamped goldens (see pyxsd's own release instructions).
-Runtime rehearsal on that candidate wheel validates the catalog behavior, but
-publishing requires a core release whose installed metadata is inside the
-declared range; do not weaken the range or fake the version to make a dry run
-pass.
+Candidate verification uses the explicit, digest-verified `1.6.0` core wheel.
+The candidate `uv.lock` records core's version and dependencies without a
+published wheel or sdist. Full `uv sync --locked` cannot install it, and
+publishing core does not change the checked-in lock. After core publication,
+refresh and commit the lock before tagging or publishing the catalog. Check it
+using the release environment prepared below:
+
+```console
+$ uv lock --refresh-package pyxsd --upgrade-package pyxsd
+$ uv sync --locked --dry-run
+$ "$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py check-lock
+```
 
 ## What a release contains
 
@@ -59,9 +64,12 @@ SHA256SUMS
   self-declaration in `examples/metadata-license.svg`) alongside the complete
   archive; publishing or redistributing that bundle requires separate
   clearance and all recorded notices.
-- `release-manifest.json`, the rich index that lists every discovered route so
-  explicit locks and bundle imports can select any of them, and
-  `release.json`, the strict version-1 projection consumed by
+- `release-manifest.json`, the version-3 rich index that lists every discovered
+  route. `catalog_records` lists records owned by the catalog distribution.
+  Each bundle separates its catalog-owned `records` from `core_providers`,
+  whose only supported entry is `catalog:pyxsd/provider/xslt@1`. Verification
+  checks the two lists against the version-1 `bundle.json` record list.
+  `release.json` is the strict version-1 projection consumed by
   `pyxsd catalog install` that maps each formula to its default route.
 - `SHA256SUMS`, covering exactly the wheel, every bundle, and both indexes.
 
@@ -219,7 +227,8 @@ change rather than weakening the check or claiming one-command installation.
 
 `.github/workflows/release.yml` is `workflow_dispatch` only, has read-only
 permissions, requires an explicit candidate core wheel URL and SHA-256, and
-defaults `dry_run` to `true`. It builds the release asset directory twice,
+defaults `dry_run` to `true`. With `dry_run: false`, the workflow first requires
+a refreshed, installable core lock. It builds the release asset directory twice,
 compares the two with `diff -r`, verifies the result, and imports the bundles
 offline in a fresh environment. It never creates a tag, draft release, GitHub
 release, asset upload, or package upload. No publication step exists in the
