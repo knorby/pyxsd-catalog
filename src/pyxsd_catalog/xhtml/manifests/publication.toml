@@ -1,18 +1,17 @@
 catalog_version = 1
 manifest_id = "xhtml/publication"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-26"
+manifest_revision = "2026-12-29"
 
 # Shared publication records of the XHTML representation. The package is an
 # ordinary, unprivileged graph node: `format/xhtml@1 -> format/xhtml-package@1`
 # composes one document with a verified stylesheet and nested assets, and
 # `format/xhtml-package@1 -> format/pdf@1` renders it with WeasyPrint. Each
-# edge is atomic and owns its settings, named resources, guarantees, and
+# edge is atomic and owns its settings, named resources, preservation, and
 # per-transport requirements; routes through these edges are discovered by the
 # format graph, never authored here. The shared composition edge is
 # vocabulary-neutral: it names only the catalog's default package stylesheet.
-# A vocabulary whose pages need their own presentation declares its own
-# `format/xhtml@1 -> format/xhtml-package@1` edge through the same provider.
+# Producers can embed vocabulary-specific presentation in the XHTML they emit.
 
 [formats.xhtml-package]
 revision = "1"
@@ -51,6 +50,7 @@ provider = "provider/xhtml-resources@1"
 capability = "compose.xhtml.resources"
 resources = { stylesheet = "resource/xhtml-package-css@1" }
 settings = { document_uri = "document.xhtml", stylesheet_uri = "styles/package.css" }
+preserves = ["lexical-values", "resources"]
 
 [providers.weasyprint]
 revision = "1"
@@ -94,7 +94,7 @@ input = "format/xhtml-package@1"
 output = "format/pdf@1"
 provider = "provider/weasyprint@1"
 capability = "render.xhtml.pdf"
-guarantees = ["preserves-resources"]
+preserves = ["lexical-values", "resources"]
 modes = [
   { transport = "in-process", requirements = ["requirement/weasyprint-python@1"] },
   { transport = "cli", requirements = ["requirement/weasyprint-cli@1"] },

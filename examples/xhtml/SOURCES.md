@@ -19,10 +19,9 @@ against its SHA-256 and byte size on every read.
   `catalog:pyxsd-catalog/transform/xhtml-resources@1` edge. It declares no CSS
   rules, so a document keeps the renderer's defaults and every stylesheet it
   links or inlines.
-- A vocabulary whose pages need their own presentation declares its own
-  `format/xhtml@1 -> format/xhtml-package@1` edge through the shared
-  `xhtml-resources` provider naming that stylesheet; the XRechnung family's
-  `xrechnung-invoice-xhtml-package@1` edge is one example.
+- A vocabulary producer can embed its own presentation in the generated
+  XHTML. The XRechnung producer embeds its invoice print rules in `<style>`;
+  the shared composer retains them when packaging the page.
 
 ## Provenance, license, and revision boundary
 

@@ -238,18 +238,8 @@ document = PipelineDocument(
 pdf = FormatRef("application/pdf", catalog_id=f"{NS}/format/pdf@1", representation="binary")
 listed = pipeline.routes(document, pdf, source=xhtml)
 chains = {tuple(str(step.transform_id) for step in route.steps) for route in listed.available}
-# Both installed composition edges read `format/xhtml@1`: the shared one and the
-# XRechnung family's own package edge. Every candidate is returned; the caller
-# selects the shared chain by its discovered transform IDs.
-assert chains == {
-    (f"{NS}/transform/xhtml-resources@1", f"{NS}/transform/xhtml-pdf@1"),
-    (f"{NS}/transform/xrechnung-invoice-xhtml-package@1", f"{NS}/transform/xhtml-pdf@1"),
-}
-(candidate,) = [
-    route
-    for route in listed.available
-    if str(route.steps[0].transform_id) == f"{NS}/transform/xhtml-resources@1"
-]
+assert chains == {(f"{NS}/transform/xhtml-resources@1", f"{NS}/transform/xhtml-pdf@1")}
+(candidate,) = listed.available
 result = pipeline.run_route(candidate, document)
 data = b64decode(result.final_document.xdm[0].lexical)
 assert (
@@ -374,7 +364,8 @@ output = "catalog:pyxsd-catalog/format/xhtml@1"
   xmlns:e="urn:example:ingredients" xmlns="http://www.w3.org/1999/xhtml"
   exclude-result-prefixes="e">
   <xsl:template match="/e:ingredient">
-    <html><head><title><xsl:value-of select="e:name"/></title></head>
+    <html><head><title><xsl:value-of select="e:name"/></title>
+    <style>h1 { color: #146758; }</style></head>
     <body><h1><xsl:value-of select="e:name"/></h1>
     <p><xsl:value-of select="e:quantity"/> <xsl:value-of select="e:unit"/></p></body></html>
   </xsl:template>
@@ -395,8 +386,8 @@ installed XHTML node and the built-in XSLT provider by full canonical ID, and
 `resolve_formula` checks the ports without an installed provider. Listing and
 execution are offline; the manifest-anchored stylesheet is verified against its
 digest on read. Asking for PDF without a formula discovers every chain the new
-edge unlocks through installed nodes, including the shared XHTML package edge
-and the XRechnung family's own package edge, and returns them all:
+edge unlocks through installed nodes. The shared package edge retains the
+ingredient page's inline style alongside the default package stylesheet:
 
 ```python
 import base64
@@ -455,6 +446,7 @@ document = PipelineDocument(
 (listed,) = pipeline.routes(document, xhtml, source=source, formula=FORMULA).available
 page = pipeline.run_route(listed, document).final_document
 assert page.format == xhtml and "Flour" in page.tree.root_element.string_value
+assert "#146758" in page.tree.root_element.string_value
 
 chains = sorted(
     [str(step.transform_id) for step in route.steps]
@@ -466,13 +458,15 @@ assert chains == [
         f"{NS}/transform/xhtml-resources@1",
         f"{NS}/transform/xhtml-pdf@1",
     ],
-    [
-        "catalog:example.ingredients/transform/ingredient-xhtml@1",
-        f"{NS}/transform/xrechnung-invoice-xhtml-package@1",
-        f"{NS}/transform/xhtml-pdf@1",
-    ],
 ]
 result = pipeline.run_route(pipeline.routes(document, pdf, source=source).available[0], document)
+(packaged,) = [
+    action.document
+    for action in result.actions.values()
+    if action.document is not None
+    and str(action.document.format.catalog_id) == f"{NS}/format/xhtml-package@1"
+]
+assert b"#146758" in packaged.resources.get("document.xhtml").read_bytes()
 rendered = base64.b64decode(result.final_document.xdm[0].lexical)
 assert rendered.startswith(b"%PDF") and b"pyxsd" not in rendered.lower()
 Path("out").mkdir(exist_ok=True)

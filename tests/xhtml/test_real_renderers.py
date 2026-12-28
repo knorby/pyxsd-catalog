@@ -104,6 +104,7 @@ def assert_article_pdf(pdf: bytes, *, figure: bool) -> None:
     text = "\n".join(page.extract_text() or "" for page in reader.pages)
     assert "Sky notes" in text  # namespaced head content survives
     assert "Clouds" in text and "thin layers" in text  # mixed content survives
+    assert "Page 1 of" not in text  # the packaged article has no invoice page footer
     streams = _streams(pdf)
     assert any(re.search(PARAGRAPH_COLOUR, stream) for stream in streams), (
         "packaged stylesheet colour is missing from the PDF"

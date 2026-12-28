@@ -36,9 +36,6 @@ from pyxsd.catalog import (
     resolve_formula,
 )
 from xrechnung.conftest import (
-    CSS_PATH,
-    CSS_RESOURCE,
-    CSS_SHA256,
     EN16931_ORIGIN,
     EN16931_RESOURCE,
     EN16931_SCHEMA,
@@ -56,8 +53,6 @@ from xrechnung.conftest import (
     UBL_RESOURCE,
     UBL_SCHEMA,
     XHTML_FORMAT,
-    XHTML_PACKAGE_TRANSFORM,
-    XHTML_RESOURCES_PROVIDER,
     XHTML_TRANSFORM,
     XRECHNUNG_ORIGIN,
     XRECHNUNG_RESOURCE,
@@ -65,6 +60,7 @@ from xrechnung.conftest import (
     XSL_PATH,
     XSL_RESOURCE,
     XSL_SHA256,
+    XSL_SIZE,
     XSLT_PROVIDER,
 )
 
@@ -103,11 +99,9 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         located[ref] = validation
     for ref in (
         XSL_RESOURCE,
-        CSS_RESOURCE,
         REPORTLAB_PROVIDER,
         REPORTLAB_TRANSFORM,
         XHTML_TRANSFORM,
-        XHTML_PACKAGE_TRANSFORM,
         FORMULA,
         f"{NS}/requirement/reportlab-python@1",
         f"{NS}/requirement/reportlab-runner@1",
@@ -127,7 +121,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         assert record.provenance.manifest_id == manifest_id, ref
         assert record.provenance.manifest_path == path, ref
         if manifest_id == "xrechnung/publication":
-            assert record.provenance.manifest_revision == "2026-12-28", ref
+            assert record.provenance.manifest_revision == "2026-12-29", ref
         elif manifest_id == "xrechnung/validation":
             assert record.provenance.manifest_revision == "2026-12-27", ref
         assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}"
@@ -173,7 +167,7 @@ def test_family_manifests_are_version_1_with_logical_identities(relative, identi
     assert raw["manifest_id"] == identity
     assert raw["namespace"] == NAMESPACE
     expected_revision = {
-        "xrechnung/publication": "2026-12-28",
+        "xrechnung/publication": "2026-12-29",
         "xrechnung/validation": "2026-12-27",
         "formats": "2026-12-27",
     }.get(identity, "2026-12-26")
@@ -256,32 +250,16 @@ def test_embedded_presentation_assets_are_pinned_package_resources(catalog: Cata
     assert stylesheet.url is None
     assert stylesheet.path == XSL_PATH
     assert stylesheet.sha256 == XSL_SHA256
-    assert stylesheet.byte_size == 11563
+    assert stylesheet.byte_size == XSL_SIZE
     assert stylesheet.media_type == "application/xslt+xml"
     assert stylesheet.license == "Apache-2.0"
     assert stylesheet.role == "XHTML presentation stylesheet"
     assert stylesheet.archive_entry is None
     assert stylesheet.entry_sha256 is None
 
-    css = catalog.get(CSS_RESOURCE)
-    assert isinstance(css, ResourceRecord)
-    assert css.revision == "1"
-    assert css.description == (
-        "Catalog-authored XRechnung invoice print stylesheet (component revision 1)."
-    )
-    assert css.url is None
-    assert css.path == CSS_PATH
-    assert css.sha256 == CSS_SHA256
-    assert css.byte_size == 3074
-    assert css.media_type == "text/css"
-    assert css.license == "Apache-2.0"
-    assert css.role == "Invoice print stylesheet"
-    assert css.archive_entry is None
-
-    assert (PACKAGE / XSL_PATH).is_file() and (PACKAGE / CSS_PATH).is_file()
+    assert (PACKAGE / XSL_PATH).is_file()
     assert sorted(path.name for path in (PACKAGE / "xrechnung" / "assets").iterdir()) == [
         "invoice-xhtml.xsl",
-        "invoice.css",
     ]
 
 
@@ -381,7 +359,8 @@ def test_atomic_edges_own_bindings_resources_guarantees_and_modes(catalog: Catal
     assert reportlab.required_bindings == ("ubl",)
     assert dict(reportlab.settings) == {}
     assert dict(reportlab.resources) == {}
-    assert reportlab.guarantees == ("valid-invoice", "preserves-lexical-values")
+    assert reportlab.guarantees == ("valid-invoice",)
+    assert reportlab.preserves == ("lexical-values",)
     assert [
         (mode.transport, [str(item.to_id()) for item in mode.requirements])
         for mode in reportlab.modes
@@ -404,29 +383,9 @@ def test_atomic_edges_own_bindings_resources_guarantees_and_modes(catalog: Catal
     assert {name: canonical(ref) for name, ref in xhtml.resources.items()} == {
         "stylesheet": XSL_RESOURCE
     }
-    assert xhtml.guarantees == ("valid-invoice", "preserves-lexical-values")
+    assert xhtml.guarantees == ("valid-invoice",)
+    assert xhtml.preserves == ("lexical-values",)
     assert xhtml.modes == (TransformMode("in-process"),)
-
-    # The family's own package composition edge uses the shared in-process
-    # provider and names the embedded print stylesheet; the invoice route
-    # through XHTML is discovered from these atomic edges, never authored.
-    package = catalog.get(XHTML_PACKAGE_TRANSFORM)
-    assert isinstance(package, TransformRecord)
-    assert package.revision == "1"
-    assert canonical(package.input) == str(XHTML_FORMAT.catalog_id)
-    assert canonical(package.output) == "catalog:pyxsd-catalog/format/xhtml-package@1"
-    assert canonical(package.provider) == XHTML_RESOURCES_PROVIDER
-    assert package.capability == "compose.xhtml.resources"
-    assert package.required_bindings == ()
-    assert dict(package.settings) == {
-        "document_uri": "invoice.xhtml",
-        "stylesheet_uri": "styles/invoice.css",
-    }
-    assert {name: canonical(ref) for name, ref in package.resources.items()} == {
-        "stylesheet": CSS_RESOURCE
-    }
-    assert package.guarantees == ()
-    assert package.modes == (TransformMode("in-process"),)
 
 
 def test_runtime_requirements_are_display_only_data(catalog: Catalog):
@@ -488,7 +447,8 @@ def test_formula_is_a_goal_with_constraints_and_names_no_chain(catalog: Catalog)
     assert canonical(formula.profile) == PROFILE
     assert dict(formula.resources) == {}
     assert formula.required_bindings == ("ubl",)
-    assert formula.guarantees == ("valid-invoice", "preserves-lexical-values")
+    assert formula.guarantees == ("valid-invoice",)
+    assert formula.preserves == ("lexical-values",)
     assert formula.requirements == ()
     assert set(formula.__dataclass_fields__) == {
         "_catalog_kind",
@@ -569,14 +529,9 @@ def test_xrechnung_records_live_only_in_the_family_manifests():
             continue
         for token in ("xrechnung", "reportlab", "en16931", "ubl-invoice-xhtml", "kosit"):
             assert token not in header, (path.name, header)
-    # Only the family's own package edge names its embedded print stylesheet,
-    # by canonical resource ID; no other family manifest references it.
-    publication = (MANIFESTS / "publication.toml").read_text(encoding="utf-8")
-    assert publication.count("resource/xrechnung-invoice-css@1") == 1
     assert not any(
         "resource/xrechnung-invoice-css@1" in path.read_text(encoding="utf-8")
         for path in sorted((*package.glob("*/manifests/*.toml"), *package.glob("manifests/*.toml")))
-        if path.parent.parent.name != "xrechnung"
     )
 
 
@@ -655,9 +610,7 @@ def test_record_inspection_imports_no_adapter_or_renderer():
         REPORTLAB_PROVIDER,
         REPORTLAB_TRANSFORM,
         XHTML_TRANSFORM,
-        XHTML_PACKAGE_TRANSFORM,
         XSL_RESOURCE,
-        CSS_RESOURCE,
         EN16931_RESOURCE,
         XRECHNUNG_RESOURCE,
         SAMPLE_RESOURCE,

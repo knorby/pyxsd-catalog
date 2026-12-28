@@ -178,7 +178,7 @@ alone never activates a replacement.
 
 Every schema, grammar, stylesheet, image, font, and template is a pinned
 `ResourceRecord`. **Package-embedded assets** (the XRechnung presentation
-stylesheet and print stylesheet, the default XHTML package stylesheet) live in
+stylesheet with its print rules, the default XHTML package stylesheet) live in
 a family `assets/` directory, are declared with a package-root-relative `path`,
 SHA-256, byte size, media type, license, and role, are read lazily through
 `importlib.resources`, and are verified on every read. They ship deliberately in

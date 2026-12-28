@@ -1,48 +1,41 @@
 # XRechnung sources, embedded assets, and rights evidence
 
-The XRechnung family ships two small catalog-authored presentation assets
+The XRechnung family ships one catalog-authored presentation asset
 inside the `pyxsd-catalog` distribution and pins its validation content as
 externally managed archives. Nothing here is fetched implicitly.
 
-## Embedded presentation assets
+## Embedded presentation asset
 
-Both assets live in `src/pyxsd_catalog/xrechnung/assets/`, ship in the wheel
-and sdist, and are declared as package-relative `ResourceRecord.path`
-resources in `src/pyxsd_catalog/xrechnung/manifests/publication.toml`. They are
-read lazily through `importlib.resources` under the `pyxsd_catalog` package
-anchor and verified against their SHA-256 and byte size on every read.
+The stylesheet lives in `src/pyxsd_catalog/xrechnung/assets/`, ships in the
+wheel and sdist, and is declared by `ResourceRecord.path` in
+`src/pyxsd_catalog/xrechnung/manifests/publication.toml`. Its bytes are read
+lazily through `importlib.resources` under the `pyxsd_catalog` package anchor
+and verified against their SHA-256 and byte size on every read.
 
 | Resource ID | Path | Bytes | SHA-256 | Media type |
 | --- | --- | ---: | --- | --- |
-| `catalog:pyxsd-catalog/resource/ubl-invoice-xhtml-xsl@1` | `xrechnung/assets/invoice-xhtml.xsl` | 11,563 | `c5546bea0c4135cf210d8aac7507666bbe57acfa6487364d0f7e145dca2efb6b` | `application/xslt+xml` |
-| `catalog:pyxsd-catalog/resource/xrechnung-invoice-css@1` | `xrechnung/assets/invoice.css` | 3,074 | `2de569a6f3e2bc5ccf30a1a570a4a83b3ffe6b4f2cfbd99a9f0f7913a2afade7` | `text/css` |
+| `catalog:pyxsd-catalog/resource/ubl-invoice-xhtml-xsl@1` | `xrechnung/assets/invoice-xhtml.xsl` | 14,569 | `99b76515e4aebf96764681ba914696fb5f4a436ef1b5feb61b74da8167b88dd4` | `application/xslt+xml` |
 
 - `invoice-xhtml.xsl` is the UBL Invoice to XHTML presentation stylesheet used
   by the atomic `catalog:pyxsd-catalog/transform/ubl-invoice-xhtml@1` edge. It
   copies amounts, quantities, and percentages with `value-of`, so exact
-  lexical values reach the page unchanged, and links
-  `styles/invoice.css`.
-- `invoice.css` is the XRechnung invoice print stylesheet with no external
-  references (`@import` and `url(` are absent). The family's own
-  `catalog:pyxsd-catalog/transform/xrechnung-invoice-xhtml-package@1` edge
-  references it by canonical resource ID; the shared
-  `catalog:pyxsd-catalog/transform/xhtml-resources@1` edge names only the
-  catalog's default stylesheet.
+  lexical values reach the page unchanged, and embeds the invoice print rules
+  in `<style>`. The shared `catalog:pyxsd-catalog/transform/xhtml-resources@1`
+  edge packages the resulting XHTML with the default stylesheet.
 
 ## Provenance, license, and revision boundary
 
-Both files are catalog-owned Apache-2.0 source (see the repository `LICENSE`
-and `NOTICE`). They were first published as the external
+The XSLT and its print rules are catalog-owned Apache-2.0 source (see the
+repository `LICENSE` and `NOTICE`). They were first published as the external
 `components/xrechnung/` component revision in repository commit
 `98afd6ee12ccef42e876458d0ec609eacf8bcae5`, pinned by immutable raw URL and
-digest. They are now embedded at component revision 1 so ordinary schema and
-XSLT compilation needs no network access and no cache extraction.
+digest. The combined stylesheet is embedded at component revision 1, so
+XSLT compilation needs no network access or cache extraction.
 
-Their revision and publication are independent of the `pyxsd-catalog` Python
-package release: changing these bytes requires a new reviewed resource
-revision (and therefore a new lock/provenance change), never an in-place edit
-of revision 1. Licensing of the UBL and XRechnung schemas and validation
-artifacts they accompany is separate and remains with their upstream owners.
+The resource revision is independent of the `pyxsd-catalog` Python package
+release. Once released, changing these bytes requires a new reviewed resource
+revision and a lock/provenance update. The UBL and XRechnung schemas and
+validation artifacts remain under their upstream licenses.
 
 The version-1 `invoice-xhtml.xsl` recognizes only the `true` lexical form of
 `cbc:ChargeIndicator`; XML Schema boolean `1` is not distinguished there. The

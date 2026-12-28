@@ -120,10 +120,7 @@ MIGRATED_SCHEMAS = (
 # manifest.
 EMBEDDED_ASSETS = {
     "pyxsd_catalog/xrechnung/assets/invoice-xhtml.xsl": (
-        "c5546bea0c4135cf210d8aac7507666bbe57acfa6487364d0f7e145dca2efb6b"
-    ),
-    "pyxsd_catalog/xrechnung/assets/invoice.css": (
-        "2de569a6f3e2bc5ccf30a1a570a4a83b3ffe6b4f2cfbd99a9f0f7913a2afade7"
+        "99b76515e4aebf96764681ba914696fb5f4a436ef1b5feb61b74da8167b88dd4"
     ),
     "pyxsd_catalog/xhtml/assets/package.css": (
         "32e7cf101b62f644a6113ae15d86ae130ff645d3e890476e3a4050e6182d0cbb"

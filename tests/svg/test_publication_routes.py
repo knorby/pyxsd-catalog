@@ -253,7 +253,8 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
         assert record.provenance.manifest_id == manifest_id, record_id
         assert record.provenance.manifest_path == manifest_path, record_id
         revision = {
-            "svg/publication": "2026-12-28",
+            "svg/publication": "2026-12-29",
+            "xhtml/publication": "2026-12-29",
             "svg/schema": "2026-12-27",
             "formats": "2026-12-27",
         }.get(manifest_id, "2026-12-26")
@@ -278,7 +279,7 @@ def test_svg_publication_manifest_is_version_1_with_logical_identity():
     assert raw["catalog_version"] == 1
     assert raw["manifest_id"] == "svg/publication"
     assert raw["namespace"] == "pyxsd-catalog"
-    assert raw["manifest_revision"] == "2026-12-28"
+    assert raw["manifest_revision"] == "2026-12-29"
     assert set(raw) == {
         "catalog_version",
         "manifest_id",
@@ -499,13 +500,15 @@ def test_formulas_are_goals_and_constraints_while_edges_are_atomic(catalog: Cata
     assert compose_transform.capability == "compose.svg.xhtml"
     assert compose_transform.required_bindings == ("svg",)
     assert compose_transform.guarantees == ("valid-svg",)
+    assert compose_transform.preserves == ("resources",)
     assert dict(compose_transform.settings) == {} and dict(compose_transform.resources) == {}
     assert compose_transform.modes == (TransformMode("in-process"),)
 
     xhtml_pdf = catalog.get(XHTML_PDF_TRANSFORM_ID)
     assert str(xhtml_pdf.input.to_id()) == XHTML_PACKAGE_FORMAT_ID
     assert str(xhtml_pdf.output.to_id()) == PDF_FORMAT_ID
-    assert xhtml_pdf.guarantees == ("preserves-resources",)
+    assert xhtml_pdf.guarantees == ()
+    assert set(xhtml_pdf.preserves) == {"lexical-values", "resources"}
     assert [mode.transport for mode in xhtml_pdf.modes] == ["in-process", "cli", "runner"]
 
     for formula_id, output_id in (
@@ -520,6 +523,7 @@ def test_formulas_are_goals_and_constraints_while_edges_are_atomic(catalog: Cata
         assert str(formula.profile.to_id()) == PROFILE_ID
         assert formula.required_bindings == ("svg",)
         assert formula.guarantees == ("valid-svg",)
+        assert formula.preserves == (("resources",) if formula_id == SVG_PDF_FORMULA_ID else ())
         assert formula.requirements == ()
         assert dict(formula.resources) == {}
         assert not hasattr(formula, "steps")
@@ -891,7 +895,6 @@ def test_direct_and_indirect_svg_pdf_candidates_are_all_retained(catalog, svg_ca
         ("foo-svg-pdf",),
         ("svg-xhtml-package", "xhtml-pdf"),
         ("foo-svg-xhtml", "xhtml-resources", "xhtml-pdf"),
-        ("foo-svg-xhtml", "xrechnung-invoice-xhtml-package", "xhtml-pdf"),
         ("foo-svg-pandoc", "foo-pandoc-pdf"),
     }
     assert expected <= chains, sorted(chains)
@@ -903,13 +906,14 @@ def test_direct_and_indirect_svg_pdf_candidates_are_all_retained(catalog, svg_ca
         assert route.status in {"available", "blocked"}
         if route.status == "blocked":
             assert route.remediation
-    direct = _find(routes, ("foo-svg-pdf",))
-    assert direct.status == "available"
-    assert direct.step_transports == ("in-process",)
-    indirect = _find(routes, ("foo-svg-xhtml", "xhtml-resources", "xhtml-pdf"))
-    assert indirect.status == "available"
-    assert indirect.step_transports == ("in-process", "in-process", "in-process")
-    assert direct.id != indirect.id
+    native = _find(routes, ("svg-xhtml-package", "xhtml-pdf"))
+    assert native.eligibility == "eligible"
+    # The synthetic alternatives declare validation, but no resource
+    # preservation. They remain inspectable and fail the formula constraint.
+    for chain in expected - {("svg-xhtml-package", "xhtml-pdf")}:
+        candidate = _find(routes, chain)
+        assert candidate.eligibility == "ineligible"
+        assert any("does not preserve resources" in item.summary for item in candidate.remediation)
     # The installed Pandoc fan-out also discovers SVG input through its writer
     # edges as an independent candidate; availability is truthful to the host.
     docx_format = FormatRef(

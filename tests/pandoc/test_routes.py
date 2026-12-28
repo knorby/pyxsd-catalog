@@ -694,14 +694,11 @@ def test_installed_catalog_never_advertises_a_pandoc_pdf_route(fake_pandoc_tools
     routes = pipeline.routes(xml_ast, PDF_FORMAT, source=XML_AST_FORMAT)
     # No Pandoc transform writes PDF. Every discovered PDF route leaves Pandoc
     # at the shared XHTML node and finishes through the shared WeasyPrint edge,
-    # whatever transport that edge selects or which composition edge ran.
+    # through the generic XHTML composition edge.
     for route in (*routes.available, *routes.blocked):
         steps = [str(step.transform_id) for step in route.steps]
         assert steps[-1] == XHTML_PDF_TRANSFORM, steps
-        assert steps[-2] in {
-            f"{NS}/transform/xhtml-resources@1",
-            f"{NS}/transform/xrechnung-invoice-xhtml-package@1",
-        }, steps
+        assert steps[-2] == f"{NS}/transform/xhtml-resources@1", steps
         assert any(name.endswith("-xhtml@1") for name in steps[:-2]), steps
         assert not any(step.endswith("/transform/pandoc-ast-pdf@1") for step in steps), steps
     assert routes.available or routes.blocked

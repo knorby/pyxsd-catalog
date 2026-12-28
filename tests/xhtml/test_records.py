@@ -138,7 +138,7 @@ def test_installed_catalog_discovers_the_shared_publication_records(catalog: Cat
         assert record.provenance is not None, ref
         assert record.provenance.manifest_id == "xhtml/publication", ref
         assert record.provenance.manifest_path == "xhtml/manifests/publication.toml", ref
-        assert record.provenance.manifest_revision == "2026-12-26", ref
+        assert record.provenance.manifest_revision == "2026-12-29", ref
         assert record.provenance.source_id == PUBLICATION_SOURCE
         assert record.provenance.distribution == "pyxsd-catalog"
         assert record.provenance.entry_point == "pyxsd-catalog"
@@ -151,7 +151,7 @@ def test_publication_manifest_is_version_1_with_a_logical_identity():
     assert raw["catalog_version"] == 1
     assert raw["manifest_id"] == "xhtml/publication"
     assert raw["namespace"] == "pyxsd-catalog"
-    assert raw["manifest_revision"] == "2026-12-26"
+    assert raw["manifest_revision"] == "2026-12-29"
     assert set(raw) == {
         "catalog_version",
         "manifest_id",
@@ -225,6 +225,7 @@ def test_composition_edge_is_atomic_and_vocabulary_neutral(catalog: Catalog):
         "stylesheet": XHTML_PACKAGE_CSS
     }
     assert transform.guarantees == ()
+    assert set(transform.preserves) == {"lexical-values", "resources"}
     assert transform.modes == (TransformMode("in-process"),)
     assert (transform.fidelity, transform.loss, transform.cost) == (None, None, None)
     # Nothing vocabulary-specific lives in the shared manifest: no invoice
@@ -267,7 +268,8 @@ def test_pdf_edge_owns_its_three_transport_modes(catalog: Catalog):
     assert transform.required_bindings == ()
     assert dict(transform.settings) == {}
     assert dict(transform.resources) == {}
-    assert transform.guarantees == ("preserves-resources",)
+    assert transform.guarantees == ()
+    assert set(transform.preserves) == {"lexical-values", "resources"}
     assert [
         (mode.transport, [str(item.to_id()) for item in mode.requirements])
         for mode in transform.modes

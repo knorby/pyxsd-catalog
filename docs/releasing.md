@@ -46,7 +46,7 @@ SHA256SUMS
 
 - `pyxsd_catalog-<version>-py3-none-any.whl`: Python modules, the family
   `manifests/**/*.toml` records, and the package-embedded assets declared by
-  `ResourceRecord.path` (the XRechnung presentation and print stylesheets and
+  `ResourceRecord.path` (the XRechnung presentation stylesheet with its print rules and
   the default XHTML package stylesheet), with the package `LICENSE` and
   `NOTICE` legal files and no component payloads or third-party component
   terms.

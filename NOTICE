@@ -20,14 +20,14 @@ mapping under components/ubl/ is the same kind of catalog-owned file; the UBL
 this revision. Licensing of the XML sources these mappings reference is
 separate.
 
-The XRechnung UBL invoice to XHTML stylesheet and the XRechnung invoice print
-stylesheet under src/pyxsd_catalog/xrechnung/assets/ are catalog-owned
-Apache-2.0 files that ship inside this wheel and source distribution. The
+The XRechnung UBL invoice to XHTML stylesheet with its embedded invoice print
+rules under src/pyxsd_catalog/xrechnung/assets/ is catalog-owned Apache-2.0
+source that ships inside this wheel and source distribution. The
 family manifest src/pyxsd_catalog/xrechnung/manifests/publication.toml pins
-each by package-relative path, SHA-256 digest, byte size, media type, license,
+it by package-relative path, SHA-256 digest, byte size, media type, license,
 and role; examples/xrechnung/SOURCES.md records the component revision, its
 first publication, and the Apache-2.0 terms. Licensing of the UBL and
-XRechnung schemas and validation artifacts they accompany is separate.
+XRechnung schemas and validation artifacts is separate.
 
 The default package stylesheet under src/pyxsd_catalog/xhtml/assets/ is a
 catalog-owned Apache-2.0 file that ships inside this wheel and source

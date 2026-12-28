@@ -11,9 +11,9 @@ prepared interpreter, must carry only the invoice's own title and subject and
 no renderer information or comment in its metadata, raw bytes, or pages.
 
 The formula returns the direct ReportLab edge and the discovered
-UBL invoice -> XHTML -> package -> PDF candidates side by side: the family's
-own package edge carries the embedded print stylesheet, the shared XHTML edge
-the catalog default, and both finish through the shared WeasyPrint edge.
+UBL invoice -> XHTML -> package -> PDF candidates side by side. Shared
+XHTML composition and WeasyPrint carry the invoice's embedded print
+rules through to PDF.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from types import SimpleNamespace
 from unittest import mock
 from xml.etree import ElementTree as ET
 
+import pypdfium2 as pdfium
 import pytest
 from pypdf import PdfReader
 
@@ -69,12 +70,12 @@ from pyxsd.resource_policy import ResourceData
 from pyxsd.schematron.model import SchematronReport
 from pyxsd.validation import ValidationReport as NativeDocumentReport
 from pyxsd.xdm.nodes import XdmDocument
+from pyxsd.xslt import SerializationParameters, encode_xdm
 from pyxsd_catalog import release
 from pyxsd_catalog.ubl.invoice import InvoiceMixin
-from pyxsd_catalog.ubl.projections import selected_invoice_facts
+from pyxsd_catalog.ubl.projections import invoice_facts, selected_invoice_facts
 from pyxsd_catalog.xrechnung.adapters import reportlab as rl
 from xrechnung.conftest import (
-    CSS_RESOURCE,
     EN16931_RESOURCE,
     FORMULA,
     NS,
@@ -87,7 +88,6 @@ from xrechnung.conftest import (
     UBL_SCHEMA,
     VALIDATION_ACTIONS,
     VALIDATION_RESOURCES,
-    XHTML_PACKAGE_TRANSFORM,
     XHTML_RESOURCES_TRANSFORM,
     XHTML_TRANSFORM,
     XRECHNUNG_RESOURCE,
@@ -114,7 +114,6 @@ CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
 UBL_NS = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
 GATES = ("invoice-valid", "invoice-valid.2", "invoice-valid.3")
 METHOD_NAMES = ("invoice_parties", "monetary_total", "tax_subtotals", "invoice_lines")
-EMBEDDED = (f"{NS}/resource/ubl-invoice-xhtml-xsl@1", f"{NS}/resource/xrechnung-invoice-css@1")
 
 
 @pytest.fixture(autouse=True)
@@ -156,14 +155,7 @@ def assert_xhtml_candidates(routes):
     """Every XHTML candidate leaves through the XSLT edge and the shared PDF edge."""
     candidates = xhtml_candidates(routes)
     chains = {tuple(_chain(route)) for route in candidates}
-    assert chains == {
-        (
-            XHTML_TRANSFORM,
-            XHTML_PACKAGE_TRANSFORM,
-            XHTML_PDF_TRANSFORM,
-        ),
-        (XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM),
-    }, chains
+    assert chains == {(XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM)}, chains
     # WeasyPrint availability is a property of the shared edge, not of this
     # family: its candidates are available when the extra is installed and
     # blocked with their own setup guidance otherwise.
@@ -171,6 +163,10 @@ def assert_xhtml_candidates(routes):
     assert all(route.status == expected for route in candidates), [
         (route.status, [item.summary for item in route.remediation]) for route in candidates
     ]
+    for route in candidates:
+        assert route.eligibility == "eligible"
+        if route.status == "blocked":
+            assert any("weasyprint" in item.summary.lower() for item in route.remediation)
     return candidates
 
 
@@ -178,6 +174,8 @@ def run_formula(pipeline, document, **options):
     """List the formula routes and execute the available ReportLab candidate."""
     routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA, **options)
     candidate = reportlab_candidate(routes)
+    assert candidate.eligibility == "eligible"
+    assert len(routes.available) + len(routes.blocked) == 2
     assert candidate.status == "available", [item.remediation for item in candidate.remediation]
     assert len(candidate.steps) == 1
     for other in assert_xhtml_candidates(routes):
@@ -272,7 +270,7 @@ def test_en16931_resource_uses_native_five_include_source(catalog, store):
 def test_session_store_holds_exactly_the_selected_closure(catalog, store):
     for ref in VALIDATION_RESOURCES | {SAMPLE_RESOURCE}:
         assert store.contains(catalog.get(ref)), ref
-    for ref in EMBEDDED:
+    for ref in (XSL_RESOURCE, DEFAULT_CSS_RESOURCE):
         assert not store.contains(catalog.get(ref)), ref
 
 
@@ -311,14 +309,11 @@ def test_validation_members_are_reported_as_direct_resources(catalog, store, tmp
     assert resolve_formula(catalog, FORMULA).requirements == {}
 
     closure = VALIDATION_RESOURCES
-    presented = closure | {XSL_RESOURCE, CSS_RESOURCE}
     shared = closure | {XSL_RESOURCE, DEFAULT_CSS_RESOURCE}
     cache = tmp_path / "describe-cache"
     preflight = FormulaPreflight(catalog, VerifiedResourceStore(ResourceCache(cache), STORE_LIMITS))
     described = preflight.describe(FORMULA)
-    assert [item.resource_id for item in described.resources] == sorted(
-        closure | presented | shared
-    )
+    assert [item.resource_id for item in described.resources] == sorted(shared)
     assert all(
         item.state == "declared" and not item.evidence and not item.instructions
         for item in described.resources
@@ -328,7 +323,6 @@ def test_validation_members_are_reported_as_direct_resources(catalog, store, tmp
         for route in described.routes
     } == {
         (REPORTLAB_TRANSFORM,): tuple(sorted(closure)),
-        (XHTML_TRANSFORM, XHTML_PACKAGE_TRANSFORM, XHTML_PDF_TRANSFORM): tuple(sorted(presented)),
         (XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM): tuple(sorted(shared)),
     }
     assert all(route.state == "declared" for route in described.routes)
@@ -346,7 +340,7 @@ def test_validation_members_are_reported_as_direct_resources(catalog, store, tmp
     assert not [path for path in cache.rglob("*") if path.is_file()]
 
     checked = FormulaPreflight(catalog, store, policy=offline_policy(catalog, store)).check(FORMULA)
-    assert [item.resource_id for item in checked.resources] == sorted(closure | presented | shared)
+    assert [item.resource_id for item in checked.resources] == sorted(shared)
     assert all(item.state == "available" for item in checked.resources), [
         (item.resource_id, item.state, item.evidence) for item in checked.resources
     ]
@@ -355,7 +349,6 @@ def test_validation_members_are_reported_as_direct_resources(catalog, store, tmp
         for route in checked.routes
     } == {
         (REPORTLAB_TRANSFORM,): tuple(sorted(closure)),
-        (XHTML_TRANSFORM, XHTML_PACKAGE_TRANSFORM, XHTML_PDF_TRANSFORM): tuple(sorted(presented)),
         (XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM): tuple(sorted(shared)),
     }
 
@@ -514,6 +507,7 @@ def test_direct_reportlab_route_renders_exact_lexical_values(direct_run):
     assert binding.value is binding.bound_document.root
     assert not hasattr(binding.bound_document.root, "invoice_parties")
     assert binding.validity is Validity.VALID
+    assert invoice_facts(binding.bound_document)["totals"]["payable"] == "336.9"
 
 
 def test_resource_evidence_scopes_to_the_selected_route(direct_run):
@@ -696,20 +690,28 @@ def test_prepared_runner_route(direct_run, runner_run):
 
 @pytest.fixture(scope="module")
 def xhtml_run(catalog, store, sample_xml):
-    """The formula candidate that packages the invoice with its own stylesheet."""
+    """Execute the independently selected generic XHTML candidate."""
     assert importlib.util.find_spec("weasyprint") is not None, (
         "the real discovered XHTML route needs the WeasyPrint extra in the test environment"
     )
     pipeline = make_pipeline(catalog, store)
     document = invoice_document(sample_xml)
     routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA)
-    (candidate,) = [
-        route
-        for route in assert_xhtml_candidates(routes)
-        if _chain(route)[1] == XHTML_PACKAGE_TRANSFORM
-    ]
+    (candidate,) = assert_xhtml_candidates(routes)
     result = pipeline.run_route(candidate, document)
     return SimpleNamespace(pipeline=pipeline, document=document, candidate=candidate, result=result)
+
+
+def test_invoice_formula_requires_lexical_preservation_on_every_edge(catalog):
+    assert catalog.get(FORMULA).guarantees == ("valid-invoice",)
+    assert catalog.get(FORMULA).preserves == ("lexical-values",)
+    for edge in (
+        REPORTLAB_TRANSFORM,
+        XHTML_TRANSFORM,
+        XHTML_RESOURCES_TRANSFORM,
+        XHTML_PDF_TRANSFORM,
+    ):
+        assert "lexical-values" in catalog.get(edge).preserves, edge
 
 
 def test_discovered_xhtml_route_renders_the_invoice_with_its_print_stylesheet(xhtml_run):
@@ -719,26 +721,69 @@ def test_discovered_xhtml_route_renders_the_invoice_with_its_print_stylesheet(xh
     provenance = result.provenance
     assert provenance.transform_ids == (
         XHTML_TRANSFORM,
-        XHTML_PACKAGE_TRANSFORM,
+        XHTML_RESOURCES_TRANSFORM,
         XHTML_PDF_TRANSFORM,
     )
     assert provenance.step_transports == ("in-process", "in-process", "in-process")
-    assert XHTML_PACKAGE_TRANSFORM in provenance.adapter_ids
-    # The package edge named the family's embedded print stylesheet; it is
-    # part of this route's verified evidence, while the shared default
-    # stylesheet of the other candidate is not.
+    assert XHTML_RESOURCES_TRANSFORM in provenance.adapter_ids
     named = {identity for _name, identity, _digest in provenance.formula_resources}
-    assert CSS_RESOURCE in named
-    assert f"{NS}/resource/xhtml-package-css@1" not in named
+    assert named == {XSL_RESOURCE, DEFAULT_CSS_RESOURCE}
     assert result.validity is Validity.VALID
     assert result.final_document.format == PDF_FORMAT
-    # The invoice XHTML already links ``styles/invoice.css``, so the package
-    # kept that link and the page carries the exact lexical amount.
-    text = _assert_clean_pdf(pdf_bytes(result))
-    assert "336.9" in " ".join(text.split())
+    xhtml, package, rendered = [
+        action.document for action in result.actions.values() if action.document is not None
+    ]
+    assert rendered is result.final_document
+    parameters = SerializationParameters(method="xml", encoding="UTF-8")
+    xhtml_bytes = encode_xdm(xhtml.xdm, parameters)
+    packaged_bytes = encode_xdm(package.xdm, parameters)
+    ns = {"h": "http://www.w3.org/1999/xhtml"}
+    before, after = ET.fromstring(xhtml_bytes), ET.fromstring(packaged_bytes)
+    style = before.find("./h:head/h:style", ns)
+    assert style is not None and style.text is not None
+    assert "@page" in style.text and "#b00020" in style.text
+    assert before.findall(".//h:link", ns) == []
+    assert after.findtext("./h:head/h:style", namespaces=ns) == style.text
+    before_body, after_body = before.find("h:body", ns), after.find("h:body", ns)
+    assert before_body is not None and after_body is not None
+    assert ET.tostring(before_body) == ET.tostring(after_body)
+    assert before.findtext(".//h:tr[@class='grand']/h:td", namespaces=ns) == "336.9 EUR"
+    (link,) = after.findall("./h:head/h:link", ns)
+    assert link.get("href") == "styles/package.css"
+    assert {member.uri for member in package.resources.resources} == {
+        "document.xhtml",
+        "styles/package.css",
+    }
+    assert package.resources.get("styles/package.css").media_type == "text/css"
+    for data in (xhtml_bytes, packaged_bytes):
+        assert b"123456XX" in data
+        assert b"styles/invoice.css" not in data and b"pyxsd" not in data.lower()
+
     pdf = pdf_bytes(result)
-    assert b"weasyprint" not in pdf.lower()
-    assert "/Producer" not in (PdfReader(io.BytesIO(pdf)).metadata or {})
+    text = _assert_clean_pdf(pdf)
+    assert "336.9" in text.split() and "336.90" not in text
+    assert "123456XX" in text and "[Buyer name]" in text
+    assert "Page 1 of" in text
+    assert b"styles/invoice.css" not in pdf
+    assert all(marker not in pdf.lower() for marker in (b"weasyprint", b"pyxsd", b"/producer"))
+    reader = PdfReader(io.BytesIO(pdf))
+    assert set(reader.metadata) == {"/Title"}
+    assert reader.metadata.title == SAMPLE_TITLE
+    assert float(reader.pages[0].mediabox.width) == pytest.approx(595.28, abs=0.2)
+    # Rasterize the styled heading. The color must reach the visible page,
+    # not just occur in an unused CSS declaration or invisible PDF stream.
+    with pdfium.PdfDocument(pdf) as raster:
+        bitmap = raster[0].render(scale=96 / 72, rev_byteorder=True)
+        pixels = bytes(bitmap.buffer)
+        heading = pixels[: 150 * bitmap.stride]
+        assert (
+            sum(
+                heading[offset : offset + 3] == b"\xb0\x00\x20"
+                for row in range(0, len(heading), bitmap.stride)
+                for offset in range(row, row + bitmap.width * bitmap.n_channels, bitmap.n_channels)
+            )
+            > 30
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -751,6 +796,11 @@ def _blocked(catalog, store, sample_xml, policy=None):
     document = invoice_document(sample_xml)
     routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA)
     assert routes.available == ()
+    assert {tuple(_chain(route)) for route in routes.blocked} == {
+        (REPORTLAB_TRANSFORM,),
+        (XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM),
+    }
+    assert all(route.eligibility == "eligible" and route.remediation for route in routes.blocked)
     candidate = reportlab_candidate(routes)
     assert candidate.remediation
     with pytest.raises(RoutePlanningError) as caught:
@@ -845,7 +895,7 @@ def test_release_bundle_references_the_installed_core_provider(
     builder = runpy.run_path(str(root / "scripts" / "build_release_assets.py"))
     build = builder["build_release_assets"]
     select = builder["_selected_bundles"]
-    route = (XHTML_TRANSFORM, XHTML_PACKAGE_TRANSFORM, XHTML_PDF_TRANSFORM)
+    route = (XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM)
 
     def select_invoice(catalog, store):
         (selection,) = [
@@ -871,6 +921,7 @@ def test_release_bundle_references_the_installed_core_provider(
     fresh = VerifiedResourceStore(ResourceCache(tmp_path / "release-import"), STORE_LIMITS)
     imported = import_bundle(directory / entry["name"], catalog=catalog, store=fresh)
     assert XSLT_PROVIDER in imported.records
+    assert set(imported.resources) == (VALIDATION_RESOURCES | {XSL_RESOURCE, DEFAULT_CSS_RESOURCE})
 
     renderer = f"{NS}/provider/weasyprint@1"
     assert renderer in entry["records"]
@@ -941,4 +992,4 @@ def test_bundle_carries_the_url_pinned_closure_and_imports_offline(
     direct = reportlab_candidate(routes)
     assert (direct.status, direct.step_transports) == ("available", ("in-process",))
     assert_xhtml_candidates(routes)
-    assert not fresh.contains(catalog.get(EMBEDDED[0]))
+    assert not fresh.contains(catalog.get(XSL_RESOURCE))

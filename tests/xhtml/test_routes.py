@@ -23,6 +23,7 @@ from pyxsd.catalog import (
     Catalog,
     CatalogId,
     CatalogIdentityError,
+    CatalogLock,
     CatalogResourcePolicy,
     FetchMode,
     FileCatalogSource,
@@ -36,6 +37,7 @@ from pyxsd.pipeline import (
     FormatRef,
     Pipeline,
     PipelineDocument,
+    PipelineExecutionError,
     PipelineResource,
     SourceRef,
 )
@@ -60,7 +62,6 @@ from xhtml.fakes import (
 )
 
 WEASY_PROVIDER_ID = f"{NS}/provider/weasyprint@1"
-XRE_CHNUNG_PACKAGE_TRANSFORM_ID = f"{NS}/transform/xrechnung-invoice-xhtml-package@1"
 SIMPLE_XHTML = (
     b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Notes</title></head>'
     b"<body><h1>Clouds</h1><p>Look for <em>thin layers</em> above the horizon.</p></body></html>"
@@ -119,7 +120,7 @@ revision = "1"
 description = "Synthetic formula over the installed shared XHTML PDF edge."
 input = "{XHTML_FORMAT_ID}"
 output = "{PDF_FORMAT_ID}"
-guarantees = ["preserves-resources"]
+preserves = ["resources", "lexical-values"]
 """
 
 
@@ -224,8 +225,8 @@ def test_xhtml_source_composes_into_the_package_port_then_pdf(catalog: Catalog, 
     document = xhtml_source(SIMPLE_XHTML, "notes.xhtml")
     routes = pipeline.routes(document, PDF_FORMAT, source=XHTML_FORMAT)
     candidates = {_chain(route): route for route in routes.available}
-    assert ("xhtml-resources", "xhtml-pdf") in candidates
-    assert ("xrechnung-invoice-xhtml-package", "xhtml-pdf") in candidates
+    assert set(candidates) == {("xhtml-resources", "xhtml-pdf")}
+    assert routes.blocked == ()
     assert all(route.step_transports == ("in-process", "in-process") for route in routes.available)
     assert all(route.formula_id is None and route.gates == () for route in routes.available)
 
@@ -236,9 +237,21 @@ def test_xhtml_source_composes_into_the_package_port_then_pdf(catalog: Catalog, 
         CatalogId.parse(XHTML_PDF_TRANSFORM_ID),
     ]
     result = pipeline.run_route(generic, document)
+    package, _pdf = [
+        action.document for action in result.actions.values() if action.document is not None
+    ]
+    page = package.resources.get("document.xhtml").read_bytes()
+    assert b'href="styles/package.css"' in page
+    assert b"<style" not in page and b"styles/invoice.css" not in page
+    assert b"Clouds" in page and b"<em>thin layers</em>" in page
     pdf = base64.b64decode(result.final_document.xdm[0].lexical)
     assert pdf.startswith(b"%PDF") and len(pdf) > 1000
-    assert "Clouds" in _pdf_text(pdf)
+    text = _pdf_text(pdf)
+    assert "Clouds" in text and "thin layers" in text
+    assert "Page 1 of" not in text
+    reader = PdfReader(io.BytesIO(pdf))
+    assert "/Producer" not in (reader.metadata or {})
+    assert b"pyxsd" not in pdf.lower() and b"styles/invoice.css" not in pdf
     assert result.provenance.transform_ids == (
         XHTML_RESOURCES_TRANSFORM_ID,
         XHTML_PDF_TRANSFORM_ID,
@@ -249,6 +262,20 @@ def test_xhtml_source_composes_into_the_package_port_then_pdf(catalog: Catalog, 
         PDF_FORMAT_ID,
     )
     assert result.provenance.step_transports == ("in-process", "in-process")
+
+
+def test_generic_publication_rejects_an_unresolved_stylesheet(catalog: Catalog, tmp_path):
+    pipeline = _pipeline(catalog, tmp_path)
+    xml = SIMPLE_XHTML.replace(
+        b"</head>", b'<link rel="stylesheet" href="styles/missing.css"/></head>'
+    )
+    document = xhtml_source(xml, "notes.xhtml")
+    (candidate,) = pipeline.routes(document, PDF_FORMAT, source=XHTML_FORMAT).available
+    assert _chain(candidate) == ("xhtml-resources", "xhtml-pdf")
+    with pytest.raises(
+        PipelineExecutionError, match=r"missing package reference 'styles/missing\.css'"
+    ):
+        pipeline.run_route(candidate, document)
 
 
 def test_the_two_shared_ports_are_not_interchangeable(catalog: Catalog, tmp_path):
@@ -272,9 +299,8 @@ def test_shared_edges_are_the_only_pdf_route_from_xhtml(catalog: Catalog, tmp_pa
     routes = pipeline.routes(document, PDF_FORMAT, source=XHTML_FORMAT)
     for route in (*routes.available, *routes.blocked):
         steps = _chain(route)
-        assert steps[-1] == "xhtml-pdf"
-        assert steps[0] in {"xhtml-resources", "xrechnung-invoice-xhtml-package"}
-        assert len(steps) == 2
+        assert steps == ("xhtml-resources", "xhtml-pdf")
+        assert route.eligibility == "eligible"
     # No package edge or PDF edge is authored as a full chain.
     for name in ("svg-pdf-weasyprint", "xhtml-pdf-weasyprint", "xrechnung-xhtml-weasyprint"):
         with pytest.raises(CatalogIdentityError):
@@ -315,8 +341,7 @@ def test_a_synthetic_foo_edge_fans_out_through_the_shared_xhtml_node(catalog: Ca
     )
     routes = pipeline.routes(document, PDF_FORMAT, source=FOO_FORMAT)
     chains = {_chain(route) for route in routes.available}
-    assert ("foo-xhtml", "xhtml-resources", "xhtml-pdf") in chains
-    assert ("foo-xhtml", "xrechnung-invoice-xhtml-package", "xhtml-pdf") in chains
+    assert chains == {("foo-xhtml", "xhtml-resources", "xhtml-pdf")}
     result = pipeline.run_route(
         next(route for route in routes.available if _chain(route)[1] == "xhtml-resources"),
         document,
@@ -443,6 +468,16 @@ def test_missing_weasyprint_blocks_only_the_pdf_edge_with_setup_notes(
     )
     report = preflight.check(SYNTHETIC_FORMULA)
     assert report.routes and all(route.state == "blocked" for route in report.routes)
+    (route,) = pipeline.routes(
+        document, PDF_FORMAT, source=XHTML_FORMAT, formula=SYNTHETIC_FORMULA
+    ).blocked
+    assert route.eligibility == "eligible" and route.structural_remediation == ()
+    lock = CatalogLock.create(
+        extended,
+        SYNTHETIC_FORMULA,
+        transforms=[XHTML_RESOURCES_TRANSFORM_ID, XHTML_PDF_TRANSFORM_ID],
+    )
+    assert lock.verify(extended) == ()
     commands = [
         instruction.command for route in report.routes for instruction in route.instructions
     ] + [

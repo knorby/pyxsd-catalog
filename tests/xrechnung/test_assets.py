@@ -1,7 +1,7 @@
 """Embedded XRechnung assets: artifact contents, verified lazy reads, containment.
 
-The embedded stylesheet and print stylesheet are ordinary catalog resources
-whose bytes ship inside the distribution. They are read through public catalog
+The XSLT stylesheet embeds the print rules and ships as a catalog resource.
+Its bytes are read through public catalog
 resource interfaces only: ``importlib.resources`` under the installed package
 anchor (wheel, sdist, and zip importer alike), verified against the record's
 SHA-256 and byte size on every read, and consumed by the atomic UBL invoice to
@@ -40,9 +40,6 @@ from pyxsd.catalog import (
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.xslt import SerializationParameters, encode_xdm
 from xrechnung.conftest import (
-    CSS_PATH,
-    CSS_RESOURCE,
-    CSS_SHA256,
     NS,
     STORE_LIMITS,
     UBL_FORMAT,
@@ -51,6 +48,7 @@ from xrechnung.conftest import (
     XSL_PATH,
     XSL_RESOURCE,
     XSL_SHA256,
+    XSL_SIZE,
     invoice_document,
     make_pipeline,
 )
@@ -60,7 +58,7 @@ SOURCE = ROOT / "src" / "pyxsd_catalog" / "xrechnung" / "assets"
 PACKAGE = Path(pyxsd_catalog.__file__).resolve().parent
 DIST_INFO = "pyxsd_catalog-0.1.0.dist-info"
 SDIST_PREFIX = "pyxsd_catalog-0.1.0/"
-ASSETS = {XSL_PATH: XSL_SHA256, CSS_PATH: CSS_SHA256}
+ASSETS = {XSL_PATH: XSL_SHA256}
 MINIMAL_INVOICE = b"""<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
  xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
  xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
@@ -77,6 +75,24 @@ def digest(data: bytes) -> str:
 
 def serialize(document) -> bytes:
     return encode_xdm(document.xdm, SerializationParameters(method="xml", encoding="UTF-8"))
+
+
+def test_retired_invoice_css_asset_and_records_are_absent(catalog, artifacts):
+    for identity in (
+        f"{NS}/resource/xrechnung-invoice-css@1",
+        f"{NS}/transform/xrechnung-invoice-xhtml-package@1",
+    ):
+        with pytest.raises(KeyError):
+            catalog.get(identity)
+    assert not (SOURCE / "invoice.css").exists()
+    wheel, sdist = artifacts
+    with zipfile.ZipFile(wheel) as archive:
+        assert "pyxsd_catalog/xrechnung/assets/invoice.css" not in archive.namelist()
+    with tarfile.open(sdist) as archive:
+        assert (
+            f"{SDIST_PREFIX}src/pyxsd_catalog/xrechnung/assets/invoice.css"
+            not in archive.getnames()
+        )
 
 
 @pytest.fixture(scope="module")
@@ -97,12 +113,11 @@ def artifacts(tmp_path_factory) -> tuple[Path, Path]:
 
 
 def test_source_assets_match_their_records(catalog: Catalog):
-    for ref, name in ((XSL_RESOURCE, "invoice-xhtml.xsl"), (CSS_RESOURCE, "invoice.css")):
-        data = (SOURCE / name).read_bytes()
-        record = catalog.get(ref)
-        assert record.sha256 == digest(data)
-        assert record.byte_size == len(data)
-        assert record.path == f"xrechnung/assets/{name}"
+    data = (SOURCE / "invoice-xhtml.xsl").read_bytes()
+    record = catalog.get(XSL_RESOURCE)
+    assert record.sha256 == digest(data)
+    assert record.byte_size == len(data)
+    assert record.path == XSL_PATH
 
 
 def test_installed_package_reads_assets_lazily_from_the_package_anchor(catalog: Catalog, tmp_path):
@@ -110,24 +125,23 @@ def test_installed_package_reads_assets_lazily_from_the_package_anchor(catalog: 
     store = VerifiedResourceStore(ResourceCache(root), STORE_LIMITS)
     anchor = importlib.resources.files("pyxsd_catalog")
     locator = PackageLocator("pyxsd_catalog", "")
-    for ref, relative in ((XSL_RESOURCE, XSL_PATH), (CSS_RESOURCE, CSS_PATH)):
-        record = catalog.get(ref)
-        view = store.read_local(record, provenance=record.provenance)
-        assert view.record_id == record.id
-        assert view.source == f"package:pyxsd_catalog:{relative}"
-        assert view.package == record.provenance.package == locator
-        assert view.base_directory is None
-        assert view.origins == ()
-        assert view.final_url is None
-        assert view.archive is None
-        assert view.digest == record.sha256
-        assert view.source_digest == record.sha256
-        data = view.read_bytes()
-        assert digest(data) == record.sha256
-        assert len(data) == record.byte_size
-        assert data == anchor.joinpath(*relative.split("/")).read_bytes()
-        assert view.read_bytes() == data
-        assert not store.contains(record)
+    record = catalog.get(XSL_RESOURCE)
+    view = store.read_local(record, provenance=record.provenance)
+    assert view.record_id == record.id
+    assert view.source == f"package:pyxsd_catalog:{XSL_PATH}"
+    assert view.package == record.provenance.package == locator
+    assert view.base_directory is None
+    assert view.origins == ()
+    assert view.final_url is None
+    assert view.archive is None
+    assert view.digest == record.sha256
+    assert view.source_digest == record.sha256
+    data = view.read_bytes()
+    assert digest(data) == record.sha256
+    assert len(data) == record.byte_size
+    assert data == anchor.joinpath(*XSL_PATH.split("/")).read_bytes()
+    assert view.read_bytes() == data
+    assert not store.contains(record)
     # Package reads never write to the cache: the store only created its
     # empty directory skeleton.
     assert not [path for path in root.rglob("*") if path.is_file()]
@@ -142,18 +156,11 @@ def test_embedded_assets_need_no_cache_and_no_network(catalog: Catalog, tmp_path
     stylesheet = policy.read(XSL_RESOURCE, base=None, purpose="schema")
     assert stylesheet.content == (SOURCE / "invoice-xhtml.xsl").read_bytes()
     assert stylesheet.source_id == f"package:pyxsd_catalog:{XSL_PATH}"
-    css = policy.read(CSS_RESOURCE, base=None, purpose="schema")
-    assert css.content == (SOURCE / "invoice.css").read_bytes()
-    assert css.source_id == f"package:pyxsd_catalog:{CSS_PATH}"
-    views = catalog.fetch([XSL_RESOURCE, CSS_RESOURCE], store, RemoteResourcePolicy())
-    assert [view.source for view in views] == [
-        f"package:pyxsd_catalog:{XSL_PATH}",
-        f"package:pyxsd_catalog:{CSS_PATH}",
-    ]
-    assert all(view.origins == () for view in views)
+    (view,) = catalog.fetch([XSL_RESOURCE], store, RemoteResourcePolicy())
+    assert view.source == f"package:pyxsd_catalog:{XSL_PATH}"
+    assert view.origins == ()
     assert not [path for path in root.rglob("*") if path.is_file()]
     assert not store.contains(catalog.get(XSL_RESOURCE))
-    assert not store.contains(catalog.get(CSS_RESOURCE))
 
 
 def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
@@ -278,14 +285,15 @@ def test_xslt_is_read_from_a_zip_imported_wheel_and_transforms(artifacts, tmp_pa
     ]
     assert payload["source"] == f"package:pyxsd_catalog:{XSL_PATH}"
     assert payload["sha256"] == XSL_SHA256
-    assert payload["bytes"] == 11563
+    assert payload["bytes"] == XSL_SIZE
     assert payload["xhtml"].startswith(
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<html xmlns="http://www.w3.org/1999/xhtml" lang="en">'
     )
     assert "<title>Invoice ZIP-1</title>" in payload["xhtml"]
     assert "<td>336.9</td>" in payload["xhtml"]
-    assert 'href="styles/invoice.css"' in payload["xhtml"]
+    assert "styles/invoice.css" not in payload["xhtml"]
+    assert "<style" in payload["xhtml"] and "#b00020" in payload["xhtml"]
 
 
 def test_xhtml_edge_consumes_the_embedded_stylesheet_by_resource_id(catalog, store, sample_xml):
@@ -306,13 +314,13 @@ def test_xhtml_edge_consumes_the_embedded_stylesheet_by_resource_id(catalog, sto
     assert result.original_document.xdm is document.xdm
     xhtml = serialize(final)
     assert b'<html xmlns="http://www.w3.org/1999/xhtml" lang="en">' in xhtml
-    assert b'<link rel="stylesheet" type="text/css" href="styles/invoice.css"/>' in xhtml
+    assert b"styles/invoice.css" not in xhtml
+    assert b"<style" in xhtml and b"#b00020" in xhtml
     for token in (b"336.9", b"123456XX", b"[Seller trading name]", b"[Buyer name]"):
         assert token in xhtml, token
     assert b"336.90" not in xhtml
     assert b"format-number" not in xhtml
     assert not store.contains(catalog.get(XSL_RESOURCE))
-    assert not store.contains(catalog.get(CSS_RESOURCE))
 
 
 # ---------------------------------------------------------------------------
@@ -419,7 +427,7 @@ print(json.dumps(out))
             lambda package: (package / XSL_PATH).write_bytes(
                 (package / XSL_PATH).read_bytes()[:-1]
             ),
-            "has 11562 bytes, expected byte_size=11563",
+            f"has {XSL_SIZE - 1} bytes, expected byte_size={XSL_SIZE}",
             "verification",
         ),
         (
@@ -436,8 +444,10 @@ print(json.dumps(out))
         ),
         (
             "wrong-size",
-            lambda package: replace_manifest(package, "byte_size = 11563", "byte_size = 11562"),
-            "has 11563 bytes, expected byte_size=11562",
+            lambda package: replace_manifest(
+                package, f"byte_size = {XSL_SIZE}", f"byte_size = {XSL_SIZE - 1}"
+            ),
+            f"has {XSL_SIZE} bytes, expected byte_size={XSL_SIZE - 1}",
             "verification",
         ),
         (
@@ -500,7 +510,7 @@ def test_damaged_embedded_stylesheet_blocks_execution_before_compilation(tmp_pat
     assert payload["blocked"] == 0
     assert payload["code"] == "route-blocked"
     assert XSL_RESOURCE in payload["message"]
-    assert "has 17 bytes, expected byte_size=11563" in payload["message"]
+    assert f"has 17 bytes, expected byte_size={XSL_SIZE}" in payload["message"]
     assert "pyxsd catalog fetch" in payload["message"]
     assert "unexpected" not in payload
 
@@ -540,7 +550,7 @@ manifest_revision = "1"
 revision = "1"
 path = "__PATH__"
 sha256 = "{XSL_SHA256}"
-byte_size = 11563
+byte_size = {XSL_SIZE}
 media_type = "application/xslt+xml"
 """
     )
@@ -571,7 +581,7 @@ media_type = "application/xslt+xml"
         "1",
         path="assets/invoice.xsl",
         sha256=XSL_SHA256,
-        byte_size=11563,
+        byte_size=XSL_SIZE,
         media_type="application/xslt+xml",
     )
     with pytest.raises(
@@ -591,7 +601,7 @@ media_type = "application/xslt+xml"
         "1",
         path=str((base / "assets" / "invoice.xsl").resolve()),
         sha256=XSL_SHA256,
-        byte_size=11563,
+        byte_size=XSL_SIZE,
         media_type="application/xslt+xml",
     )
     assert store.read_local(absolute).read_bytes() == (SOURCE / "invoice-xhtml.xsl").read_bytes()
