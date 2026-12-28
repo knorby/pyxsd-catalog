@@ -229,7 +229,7 @@ def test_source_bare_formats_share_one_manifest_and_no_package_init():
         "manifest_revision",
         "formats",
     }
-    assert set(raw["formats"]) == set(BARE_FORMATS)
+    assert set(BARE_FORMATS) <= set(raw["formats"])
     for name, (media_type, representation, extensions) in BARE_FORMATS.items():
         identity = f"catalog:pyxsd-catalog/format/{name}@1"
         occurrences = formats[identity]
@@ -241,6 +241,19 @@ def test_source_bare_formats_share_one_manifest_and_no_package_init():
         assert tuple(record["extensions"]) == extensions
         assert record["description"]
     assert "svg" not in raw["formats"]["png"]["description"].lower()
+    # Every bare record, including one added later, is a complete declaration
+    # that lives only in the shared manifest and is unique across sources.
+    for name, record in raw["formats"].items():
+        identity = f"catalog:pyxsd-catalog/format/{name}@{record['revision']}"
+        assert record["description"] and record["media_type"]
+        assert record["representation"] in {
+            "xdm-document",
+            "xdm-map",
+            "xdm-sequence",
+            "resource-package",
+            "binary",
+        }
+        assert [path for path, _ in formats[identity]] == [formats_path]
 
     # The converter-specific AST formats remain with Pandoc, and every source
     # catalog record identity is unique.
@@ -514,6 +527,26 @@ def test_sdist_ships_the_inventory_generator_unchanged(distributions):
     # The contributor tool ships with the source distribution exactly as the
     # checkout has it.
     assert shipped == (ROOT / "scripts" / "generate_extension_inventory.py").read_bytes()
+
+
+def test_sdist_ships_the_route_matrix_generator_and_document_unchanged(distributions):
+    wheel, sdist = distributions
+    prefix = "pyxsd_catalog-0.1.0/"
+    with tarfile.open(sdist, "r:gz") as archive:
+        members = {
+            member.name.removeprefix(prefix): member
+            for member in archive.getmembers()
+            if member.isfile()
+        }
+        for relative in ("scripts/generate_route_matrix.py", "docs/routes.md"):
+            assert relative in members, relative
+            shipped = archive.extractfile(members[relative]).read()
+            # The generator and its generated document ship exactly as the
+            # checkout has them, so ``--check`` from an unpacked sdist is green.
+            assert shipped == (ROOT / relative).read_bytes()
+    # Documentation and contributor tools never enter the wheel.
+    with zipfile.ZipFile(wheel) as wheel_zip:
+        assert not any(name.startswith(("docs/", "scripts/")) for name in wheel_zip.namelist())
 
 
 def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):

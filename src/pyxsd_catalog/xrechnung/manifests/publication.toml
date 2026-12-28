@@ -6,8 +6,8 @@ manifest_revision = "2026-12-29"
 # Package-embedded presentation stylesheet. `path` is relative to the installed
 # `pyxsd_catalog` package root and is read lazily through importlib.resources;
 # the bytes are verified against `sha256` and `byte_size` on every read. The
-# catalog-authored component revision and its first publication are recorded in
-# examples/xrechnung/SOURCES.md and the repository NOTICE.
+# catalog-authored component revision, its license evidence, and its first
+# publication are recorded in src/pyxsd_catalog/xrechnung/SOURCES.md.
 
 [resources.ubl-invoice-xhtml-xsl]
 revision = "1"

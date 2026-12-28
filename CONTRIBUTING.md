@@ -211,30 +211,402 @@ is first-class; contributing one must not require an unrelated adapter,
 provider, runner, or registry edit. Every manifest declares `catalog_version = 1`
 with a required clean logical `manifest_id` (the installed identity that locks
 and provenance record), the `pyxsd-catalog` namespace, and `manifest_revision`;
-newly authored records start at revision `1`, and requirement records carry
+newly authored records start at revision `1`, a content change to a shipped
+manifest advances its `manifest_revision`, and requirement records carry
 display-only setup notes.
 
-- **Schemas and resources:** add `manifests/schema.toml` under the family
-  directory with pinned resources and a declarative schema (closure, binding,
-  acquisition, resolver, and extension defaults on `[schemas.*]`). No Python
-  module, entry-point edit, or registry change is needed; consumers use
-  `Catalog.schema_source(...)` and ordinary `pyxsd.Schema` objects.
-- **Python operations:** write ordinary Python operations over the
-  authoritative `pyxsd` document or schema view and ordinary arguments,
-  independent of adapter contexts and renderer mappings. Keep canonical
-  document interpretation separate from presentation and projections, and
-  preserve structure, order, repetition, and exact lexical values. Expose
-  selected methods and additive checks through core's `pyxsd.Extensions`,
-  `@operation`, and `@validation_rule`, and keep extension requirements
-  selective.
-- **Declarative formulas:** declare atomic format edges and goal/constraint
-  formulas in TOML, with existing-provider resources such as stylesheets. No
-  Python module or wrapper is required, and chains are discovered rather than
-  authored. Preserve validation gates, explicit selection, and exact-ID
-  overrides.
-- **Private local authoring:** a private contributor can use local manifests
-  and manifest-anchored `path=` resources or exact-ID overrides without a
-  hosted resource, package, provider, fork, or release.
+The walkthroughs below name the exact destination files, manifest keys, and
+validation commands for each kind of contribution. They run from the catalog
+checkout with the rebuilt wheels installed in `TEST_ENV` and
+`PATH="$TEST_ENV/bin:$PATH"` exported
+([cross-distribution integration](#cross-distribution-integration)); rebuild and
+reinstall the catalog wheel after any change under `src/` before validating.
+
+### Generated documentation
+
+Two documents are generated from the installed records and committed; never
+edit them by hand, and never teach either generator a family name.
+
+`docs/routes.md` is the route matrix: every format node, transform edge,
+provider, runtime requirement, profile, formula, and every route core
+discovers for each formula, direct and indirect, with no result-count cap.
+It is declaration-only (`FormulaPreflight.describe`): generation imports no
+provider or supplier, runs no probe, and reads no resource, so a route that
+is blocked in one environment still appears with its declared needs and its
+structural eligibility. Regenerate it after any change to a format,
+transform, provider, requirement, resource, profile, or formula record;
+`--check` compares without writing and exits `1` on drift:
+
+```console
+$ python scripts/generate_route_matrix.py
+$ python scripts/generate_route_matrix.py --check
+```
+
+The `inventory` table of each `pyxsd.bindings.v1` collection is regenerated
+from its installed supplier between the `# BEGIN GENERATED EXTENSION
+INVENTORY` and `# END GENERATED EXTENSION INVENTORY` markers
+([fourth binding collection](#add-a-fourth-binding-collection)).
+
+Both generators and both generated documents ship in the source distribution
+(`pyproject.toml` `[tool.hatch.build.targets.sdist] include`) and never in the
+wheel, so `--check` runs from an unpacked sdist.
+
+### Validate a contribution
+
+Every walkthrough ends with the same generic gates. They compare
+independently collected views (source TOML, wheel and sdist members, installed
+discovery) and need no family-specific edit:
+
+```console
+$ "$TEST_ENV/bin/python" -m pytest -q tests/packaging/test_wheel_contents.py tests/docs
+$ python scripts/generate_route_matrix.py --check
+$ python -I scripts/test_installed_wheel.py lazy-base
+```
+
+`tests/docs/test_documentation.py` also executes every `sh` and `python` block
+of the top-level README and `docs/releasing.md` and, through
+`tests/svg/test_examples.py`, every block of `examples/svg/README.md`. Keep
+operator procedures in prompt-prefixed `console` fences like the ones here.
+
+### Add a bare format
+
+A bare format is a record, not a package: a node that other families' edges
+name as a port. Add one table to the shared manifest and bump its revision:
+
+- `src/pyxsd_catalog/manifests/formats.toml`: one `[formats.<name>]` table with
+  `revision = "1"`, a `description`, a `representation` (`xdm-document`,
+  `xdm-map`, `xdm-sequence`, `resource-package`, or `binary`), a `media_type`,
+  and optionally `extensions`, `root_namespaces`, `root_local_names`,
+  `package_members`, and `suggested_schemas`; then bump `manifest_revision`.
+- `tests/formats/test_bare_formats.py`: one focused format behavior test, only
+  when the declaration needs a specific regression.
+
+```toml
+[formats.widget]
+revision = "1"
+description = "Widget interchange document."
+representation = "xdm-document"
+media_type = "application/vnd.example.widget+xml"
+extensions = ["wdgt"]
+root_namespaces = ["urn:example:widget"]
+root_local_names = ["widget"]
+```
+
+Create no package or `__init__.py`, edit no entry-point, and touch no
+provider, adapter, release-policy, or generator file; register nothing.
+Installed discovery
+reads the shared manifest recursively and `docs/routes.md` lists the node. The
+shipped revision pins that name the shared manifest in
+`tests/packaging/test_wheel_contents.py`, `tests/pandoc/test_routes.py`,
+`tests/svg/test_publication_routes.py`, and `tests/xrechnung/test_records.py`
+record its current `manifest_revision` like a digest expectation and move with
+the bump.
+
+```console
+$ "$TEST_ENV/bin/python" -m pytest -q tests/formats/test_bare_formats.py
+$ python scripts/generate_route_matrix.py
+$ python scripts/generate_route_matrix.py --check
+```
+
+### Add a schema-only family
+
+A new XML language needs only its family directory and one declarative schema
+record. Consumers use `Catalog.schema_source(...)` and ordinary `pyxsd.Schema`
+objects; nothing is written in Python.
+
+- `src/pyxsd_catalog/foo/manifests/schema.toml` with `catalog_version = 1`,
+  `manifest_id = "foo/schema"`, `namespace = "pyxsd-catalog"`, and
+  `manifest_revision`. Pin every external grammar as a `[resources.<name>]`
+  record (`revision`, `url`, `sha256`, `media_type`, `license`, `role`; for an
+  archive member add `archive_entry`). Declare the schema on `[schemas.<name>]`:
+  `revision`, `language`, `resource` (the entry resource exactly once),
+  `namespaces`, `suggested_for`, and the recipe that lives directly on the
+  record — `closure =` (the ordered complete resource closure),
+  `binding = { preset = "namespaced" }` (or per-field policy overrides),
+  `acquisition = { origins = [...], max_response_bytes = ... }` (the HTTPS
+  origins an explicit fetch may use), and optionally `resolver =` (a pinned
+  `oasis-xml-catalog` resource) and `extensions =` (the declared default
+  extension selection). Optionally declare `[formats.<name>]` with
+  `suggested_schemas` so the format names the schema.
+- `src/pyxsd_catalog/foo/SOURCES.md` when the resources need attribution:
+  provenance, license evidence, modification notes, and redistribution terms
+  belong beside the records they cover, never in the root `NOTICE`.
+- `tests/foo/test_schema_source.py` for concrete schema behavior (closure
+  identities, offline compilation of the pinned grammar, explicit fetch).
+
+Change no central family list, no factory, no schema wrapper, no provider, no
+adapter, no runner, and no `pyproject.toml`: the `pyxsd-catalog` entry point is
+a zero-argument recursive source factory, so `foo/manifests/schema.toml` is
+discovered, packaged, and checked generically.
+
+```console
+$ "$TEST_ENV/bin/python" -m pytest -q tests/foo/test_schema_source.py
+$ "$TEST_ENV/bin/python" -m pytest -q tests/packaging/test_wheel_contents.py
+```
+
+### Add a TOML-plus-stylesheet transform
+
+A manifest plus a stylesheet that runs through an existing provider is a
+complete formula contribution with no Python module or wrapper. The built-in
+XSLT provider is core-owned and referenced by its full canonical ID
+`catalog:pyxsd/provider/xslt@1`; the catalog ships no copy of it.
+
+- `src/pyxsd_catalog/foo/assets/<name>.xsl`: the stylesheet bytes.
+- `src/pyxsd_catalog/foo/manifests/publication.toml` with `catalog_version = 1`,
+  `manifest_id = "foo/publication"`, `namespace = "pyxsd-catalog"`, and
+  `manifest_revision`. Declare the asset as a package-embedded
+  `[resources.<name>]` record with `revision`, `description`, `path = `
+  (package-root-relative), `sha256 = `, `byte_size = `, `media_type = `,
+  `license = `, and `role = `; the bytes are read lazily and verified on every
+  read. Declare one atomic edge in `[transforms.<name>]`: `revision`,
+  `description`, `input`, `output`, `provider = "catalog:pyxsd/provider/xslt@1"`,
+  `capability = "transform.xslt"`, `resources = { stylesheet = "resource/<name>@1" }`,
+  `guarantees = [...]` (facts this edge establishes), and
+  `preserves = [...]` (properties it carries through unchanged). Declare the goal
+  in `[formulas.<name>]`: `revision`, `description`, `input`, `output`, and
+  optionally `profile`, `required_bindings`, `resources`, `guarantees = `,
+  `preserves = `, and `requirements`. A formula requires a property only when
+  every candidate edge declares it in `preserves`.
+- `src/pyxsd_catalog/foo/SOURCES.md` with the asset's license evidence.
+- `tests/foo/test_publication_routes.py` for the route contract: the formula's
+  candidates are structurally eligible, the edge composes with every compatible
+  installed node, and the rendered output carries no library marker.
+
+Compute `sha256` and `byte_size` from the saved asset bytes (`shasum -a 256` and
+`wc -c`); the snippet below uses placeholders for them.
+
+```toml
+catalog_version = 1
+manifest_id = "foo/publication"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[resources.foo-xhtml-xsl]
+revision = "1"
+description = "Catalog-authored Foo to XHTML presentation stylesheet."
+path = "foo/assets/foo-xhtml.xsl"
+sha256 = "<digest of the saved bytes>"
+byte_size = 1234
+media_type = "application/xslt+xml"
+license = "Apache-2.0"
+role = "XHTML presentation stylesheet"
+
+[transforms.foo-xhtml]
+revision = "1"
+description = "Present a Foo document as a self-contained XHTML page."
+input = "format/foo@1"
+output = "catalog:pyxsd-catalog/format/xhtml@1"
+provider = "catalog:pyxsd/provider/xslt@1"
+capability = "transform.xslt"
+resources = { stylesheet = "resource/foo-xhtml-xsl@1" }
+guarantees = ["valid-foo"]
+preserves = ["lexical-values"]
+
+[formulas.foo-xhtml]
+revision = "1"
+description = "Present a validated Foo document as XHTML."
+input = "format/foo@1"
+output = "catalog:pyxsd-catalog/format/xhtml@1"
+profile = "profile/foo@1"
+preserves = ["lexical-values"]
+```
+
+Emit a self-contained page (inline `<style>`, no unsatisfied local links) and
+let the generic XHTML package edge compose it; declare an own package edge only
+for a presentation the shared composer cannot express. Write no Python wrapper,
+register no provider entry point, edit no generator table, maintain no release
+suffix list, and touch no other family.
+
+```console
+$ "$TEST_ENV/bin/python" -m pytest -q tests/foo/test_publication_routes.py
+$ "$TEST_ENV/bin/python" -m pytest -q tests/packaging/test_wheel_contents.py
+$ python scripts/generate_route_matrix.py
+$ python scripts/generate_route_matrix.py --check
+```
+
+### Add a fourth binding collection
+
+Vocabulary operations are ordinary Python over the authoritative document or
+schema view, published through core's `pyxsd.Extensions`, `@operation`, and
+`@validation_rule`. The entry point is the one necessary publication edit; the
+inventory generator and the central tests need no family-specific change.
+
+- `src/pyxsd_catalog/foo/extensions.py` with a zero-argument builder
+  `foo_extensions() -> Extensions` whose `Extensions(collection=..., revision=...)`
+  identity matches the manifest declaration.
+- `src/pyxsd_catalog/foo/manifests/operations.toml` with `catalog_version = 1`,
+  `manifest_id = "foo/operations"`, `namespace = "pyxsd-catalog"`, and
+  `manifest_revision`, declaring one
+  `[[extensions."pyxsd.bindings.v1".collections]]` array entry with `name = `,
+  `revision = `, `target = ` (the schema or format it extends), `binding = `
+  (`xsd`, `rng`, `xml`, `json`, `toml`, or `yaml`), `supplier = "pyxsd-catalog"`,
+  `implementation_revision = `, and `entry_point = "foo"`, followed by an empty
+  inventory between the markers `# BEGIN GENERATED EXTENSION INVENTORY` and
+  `# END GENERATED EXTENSION INVENTORY`. Optionally add
+  `[[extensions."pyxsd.bindings.v1".defaults]]` and `...selections` entries.
+- `pyproject.toml` `[project.entry-points."pyxsd.bindings"]`:
+  `foo = "pyxsd_catalog.foo.extensions:foo_extensions"`.
+- `tests/foo/test_extensions.py` for the published operations and rules.
+
+```toml
+catalog_version = 1
+manifest_id = "foo/operations"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[[extensions."pyxsd.bindings.v1".collections]]
+name = "foo"
+revision = "1"
+target = "schema/foo@1"
+binding = "xsd"
+supplier = "pyxsd-catalog"
+implementation_revision = "1"
+entry_point = "foo"
+
+# BEGIN GENERATED EXTENSION INVENTORY
+# END GENERATED EXTENSION INVENTORY
+```
+
+Generate the inventory from the installed supplier, then check it. Only these
+two commands load the supplier; ordinary `Catalog.discover()` and route matrix
+generation never load a supplier, and `lazy-base` proves it for the installed
+wheel.
+
+```console
+$ python scripts/generate_extension_inventory.py src/pyxsd_catalog/foo/manifests/operations.toml
+$ python scripts/generate_extension_inventory.py --check src/pyxsd_catalog/foo/manifests/operations.toml
+$ "$TEST_ENV/bin/python" -m pytest -q tests/foo/test_extensions.py
+$ python scripts/generate_route_matrix.py
+$ python scripts/generate_route_matrix.py --check
+```
+
+### Add a reusable provider
+
+Write a thin provider only where no existing provider can express the job. The
+adapter owns discovery, pipeline translation, transport, and invocation; it
+calls family operations and never owns vocabulary semantics.
+
+- `src/pyxsd_catalog/foo/manifests/provider.toml` with `catalog_version = 1`,
+  `manifest_id = "foo/provider"`, `namespace = "pyxsd-catalog"`, and
+  `manifest_revision`. Declare `[providers.<name>]` with `revision`,
+  `description`, `kind = "python"`, `distribution = "pyxsd-catalog"`,
+  `entry_point = "<name>"`, and `capabilities = ["<capability>"]`. Declare each
+  runtime prerequisite in `[requirements.<name>]` with `revision`,
+  `description`, `layer` (`python` or `non-python`), `kind` (`extra`,
+  `distribution`, `runner`, `executable`, `native-library`, or `service`),
+  `requires = { ... }`, and `setup = { summary = "...", channels = { ... } }`;
+  the setup text is display-only guidance and nothing evaluates it. Content
+  resources are never requirements: a transform names them in `resources =`.
+  Declare the edges in `[transforms.<name>]` with
+  `provider = "provider/<name>@1"`, the capability, and `modes = [` one entry
+  per transport with its `requirements` `]`.
+- `src/pyxsd_catalog/foo/adapters/__init__.py`: an import-free package whose
+  docstring says so, so importing it loads no adapter, renderer, or optional
+  dependency.
+- `src/pyxsd_catalog/foo/adapters/<name>.py`: the adapter class with `probe`,
+  `supports_transport`, and `transform`, importing optional backends lazily,
+  exposed as the module attribute `provider = <Name>Provider`.
+- `pyproject.toml` `[project.entry-points."pyxsd.providers"]`:
+  `<name> = "pyxsd_catalog.foo.adapters.<name>:provider"`. The factory is
+  loaded only when pyxsd probes that provider.
+- `tests/foo/test_<name>_adapter.py` for probe, transport, invocation, and the
+  blocked-route remediation, plus setup documentation in the requirement
+  `setup` summary.
+
+```toml
+[providers."<name>"]
+revision = "1"
+description = "Renderer for validated Foo documents."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "<name>"
+capabilities = ["render.foo.png"]
+
+[requirements."<name>-python"]
+revision = "1"
+description = "Python backend the in-process transport imports lazily."
+layer = "python"
+kind = "extra"
+requires = { distribution = "pyxsd-catalog", extra = "<name>" }
+setup = { summary = "Add the <name> extra to the environment that runs pyxsd.", extra = "<name>" }
+
+[transforms.foo-png]
+revision = "1"
+description = "Render a validated Foo document to PNG."
+input = "format/foo@1"
+output = "format/png@1"
+provider = "provider/<name>@1"
+capability = "render.foo.png"
+modes = [{ transport = "in-process", requirements = ["requirement/<name>-python@1"] }]
+```
+
+`<name>` is the backend the provider wraps: extras name installable Python
+backends, never a vocabulary, an output format, or a system executable.
+
+Core, release selection, and generic packaging tests need no family-specific
+edit: `lazy-base` proves installed discovery stays import-free, and
+`docs/routes.md` lists the provider, its requirements, and every route that
+uses it.
+
+```console
+$ "$TEST_ENV/bin/python" -m pytest -q tests/foo/test_<name>_adapter.py
+$ "$TEST_ENV/bin/python" -I scripts/test_installed_wheel.py lazy-base
+$ python scripts/generate_route_matrix.py
+$ python scripts/generate_route_matrix.py --check
+```
+
+### Replace one record only for one application
+
+A private application-local replacement needs no package, provider
+registration, hosted component, fork, or release. The application writes a
+local TOML manifest that defines the replacement record under the original
+namespace, anchors any asset it needs beside the manifest with a relative
+`path = `, and loads that one source as an exact-ID override. The manifest
+below replaces the PNG goal's description while keeping its ports, profile,
+and constraints:
+
+```toml
+catalog_version = 1
+manifest_id = "example.ingredients/override"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formulas."svg-png"]
+revision = "1"
+description = "Project-local wording of the PNG goal; ports, profile, and constraints are unchanged."
+input = "format/svg@1"
+output = "format/png@1"
+profile = "profile/svg-tiny-1.2@1"
+required_bindings = ["svg"]
+guarantees = ["valid-svg"]
+```
+
+The application then authorizes exactly that ID for that one source:
+
+- `GOAL = "catalog:pyxsd-catalog/formula/svg-png@1"`: the exact canonical ID
+  being replaced, spelled in full.
+- `project = FileCatalogSource(Path("private/override"), overrides=(GOAL,))`: the
+  local source that defines the replacement, authorized for that ID only.
+- `catalog = Catalog.discover(sources=[project])`: installed sources are
+  appended after the explicit ones and
+  `catalog.overrides == {GOAL: "private/override/catalog.toml"}`.
+
+The replacement affects only that `Catalog` instance. Installed sources
+receive no override grant: an installed manifest that lists an override, or
+two explicit sources that override one ID, fail with `CatalogConflict`, and a
+second definition of the same ID in another explicit manifest is a conflict,
+not an override. Other applications are unchanged because nothing is
+registered or installed. Supplier trust stays bound to the replacement's own
+provenance: the replacement never inherits the replaced record's supplier
+grant, and a replacement that breaks a dependent contract is a definition
+error rather than a silent reroute. The CLI and MCP forms take the same
+explicit source with `--catalog-override FULL_ID` and `catalog_overrides`.
+The override is recorded in lock provenance; `docs/routes.md` documents the
+installed records and is unaffected.
+
+```console
+$ "$TEST_ENV/bin/python" -m pytest -q tests/integration/test_toml_formula.py
+```
 
 Components are pinned `ResourceRecord`s whichever origin they use. Small
 catalog-owned assets may ship under the family `assets/` directory with

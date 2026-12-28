@@ -45,7 +45,10 @@ over the authoritative `pyxsd` document or schema view, written against public
 core interfaces and independent of adapter contexts and renderer mappings.
 Providers, adapters, and runners stay thin translation, transport, and
 invocation layers. See [Architecture](docs/architecture.md) and
-[AGENTS](AGENTS.md) for the full contract.
+[AGENTS](AGENTS.md) for the full contract,
+[Contributing](CONTRIBUTING.md#what-you-can-contribute) for the copyable
+contribution walkthroughs, and the generated [route matrix](docs/routes.md)
+for every format node, transform edge, formula, and discovered route.
 
 The installed records include UBL 2.3 invoice schemas and invoice operations,
 an XRechnung validation profile and PDF publication, verified MusicXML 4.0,
@@ -168,16 +171,28 @@ tools.
 
 A transform record describes one atomic format edge: its input and output
 formats, provider and capability, required bindings, named resources,
-guarantees, and per-transport requirements. A formula describes a goal and
-route-wide constraints (ports, profile, bindings, resources, guarantees); it
-names no chain. `Pipeline.routes(..., formula=...)` resolves the formula and
-runs the same bounded graph search as ordinary format discovery, returning
-every direct and indirect candidate that satisfies the request, each with its
-discovered transform IDs, intermediate formats, gates, and per-step
-transports. Ranking orders candidates; it never removes one, and no format
-is a privileged hub. The caller selects a route by its returned ID, and the
-run rechecks requirements and resources immediately before execution without
-fallback:
+guarantees, preserved properties, and per-transport requirements. A formula
+describes a goal and route-wide constraints (ports, profile, bindings,
+resources, guarantees, preserves); it names no chain. `guarantees` lists facts
+that at least one edge must establish; `preserves` names properties that every
+edge in the route must carry through unchanged, and planning, preflight, and
+locking report the exact edge that misses one. `Pipeline.routes(...,
+formula=...)` resolves the formula and runs the same bounded graph search as
+ordinary format discovery, returning every direct and indirect candidate that
+satisfies the request, each with its discovered transform IDs, intermediate
+formats, gates, and per-step transports. Ranking orders candidates; it never
+removes one, and no format is a privileged hub. Interactive surfaces keep a
+result cap of 32 and report what they omit; `FormulaPreflight.describe` and
+release selection enumerate with no result-count cap. A candidate whose
+declared structure cannot satisfy the formula in any environment is
+structurally ineligible; it stays listed with its structural remediation and
+is never selected. An eligible candidate is `available` or `blocked` by local
+readiness alone, so a missing renderer blocks its own route without hiding it.
+Preflight inspection is declaration-only: `describe` reads no resource and
+probes nothing, while `check` verifies resources and probes only the declared
+modes.
+The caller selects a route by its returned ID, and the run rechecks
+requirements and resources immediately before execution without fallback:
 
 ```sh
 mkdir -p out
@@ -194,9 +209,14 @@ covers locks, batch operations, real pixel checks, and the MCP surface.
 
 An installed shared node serves any family. XHTML documents compose into a
 package and render to PDF through the same two atomic edges without any SVG
-record; a vocabulary whose pages need their own presentation declares its own
-`format/xhtml@1 -> format/xhtml-package@1` edge through the same
-`xhtml-resources` provider:
+record. The XRechnung invoice producer emits self-contained XHTML with its
+print rules embedded in a `<style>` member, so the invoice reaches PDF through
+the same generic XHTML package and PDF edges and no invoice-specific record
+remains; unrelated XHTML never acquires invoice styling. The shared package
+edge keeps a document's linked or inline presentation and adds the default
+package stylesheet, so a vocabulary whose pages need a presentation the
+generic composer cannot express declares one atomic edge to the shared
+`format/xhtml-package@1` node:
 
 ```python
 from base64 import b64decode
@@ -311,7 +331,14 @@ through `importlib.resources` (including zip importers), is verified on every
 read, and is referenced by canonical resource ID. Larger or separately
 licensed grammars stay externally managed pinned resources that are fetched
 explicitly or imported from an offline bundle; see [NOTICE](NOTICE) and each
-family `SOURCES.md`.
+family `SOURCES.md`. Content resources are declared by the records that use
+them: a transform names its stylesheet or validation grammar under
+`resources`, a schema names its members in `closure`, and a formula may name a
+content input directly. No requirement record stands in for a resource.
+`FormulaPreflight.describe` reports the selected closure as
+`SetupReport.resources` and each route's exact `resource_ids` without reading a
+byte; `check` verifies each resource once through the offline store and names
+the fetch command for one that is missing.
 
 ## Extend the catalog with a private project
 
@@ -349,7 +376,7 @@ input = "format/ingredient@1"
 output = "catalog:pyxsd-catalog/format/xhtml@1"
 provider = "catalog:pyxsd/provider/xslt@1"
 capability = "transform.xslt"
-settings = { stylesheet = "resource/ingredient-xhtml-xsl@1" }
+resources = { stylesheet = "resource/ingredient-xhtml-xsl@1" }
 
 [formulas.ingredient-xhtml]
 revision = "1"
@@ -607,10 +634,15 @@ manifests cannot add or change a grant.
 
 Release assets are assembled from one installed catalog snapshot: the
 Python, TOML, and embedded-asset wheel, one deterministic selected-route
-content bundle per locked selection, and checksums. Component notices and
-upstream license files travel with their offline bundles, not with the wheel.
-See [Releasing](docs/releasing.md) for the build, verification, offline import,
-and manual publication steps.
+content bundle for every structurally eligible route whose closure declares
+content, and checksums. Release selection enumerates every candidate core
+discovers, keeps only the eligible ones, and lets a malformed record or an
+exhausted search budget abort rather than narrow the selection. Component
+notices and upstream license files travel with their offline bundles, not with
+the wheel. See [Releasing](docs/releasing.md) for the build, verification,
+offline import, and manual publication steps, and
+`python scripts/generate_route_matrix.py --check` to verify the committed
+[route matrix](docs/routes.md) still matches the installed records.
 
 ## Compatibility contract
 

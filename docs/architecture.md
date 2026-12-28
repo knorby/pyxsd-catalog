@@ -5,7 +5,9 @@ collections** with versioned identities and verified acquisition,
 **vocabulary-specific Python operations and extensions**, and **declarative
 goals and atomic transform edges** that core `pyxsd` composes into discovered
 routes. None is a wrapper around another. The durable contribution rules are in
-[AGENTS.md](../AGENTS.md); this page describes how the pieces fit together.
+[AGENTS.md](../AGENTS.md) and the copyable contribution procedures are in
+[CONTRIBUTING.md](../CONTRIBUTING.md#what-you-can-contribute); this page
+describes how the pieces fit together.
 
 ## One entry point, family-owned manifests
 
@@ -33,21 +35,31 @@ paths.
 The family layout under `src/pyxsd_catalog/` is:
 
 ```text
+pyxsd_catalog/                          catalog.py, release.py
+manifests/                              formats.toml
 bpmn/ citygml/ musicxml/ opendrive/      manifests/schema.toml
 ubl/                                    manifests/{schema,operations}.toml, invoice.py, projections.py, extensions.py
-xrechnung/                              manifests/{validation,publication}.toml, assets/, adapters/, runners/
-pandoc/                                 manifests/{conversion,xml,operations}.toml, ast.py, conversion.py, adapters/
-svg/                                    manifests/{schema,operations,publication}.toml, geometry.py, validation.py, publication.py, adapters/
-xhtml/                                  manifests/{format,publication}.toml, composition.py, assets/, adapters/, runners/
+xrechnung/                              manifests/{validation,publication}.toml, assets/, adapters/, runners/, presentation.py
+pandoc/                                 manifests/{conversion,xml,operations}.toml, ast.py, conversion.py, extensions.py, adapters/
+svg/                                    manifests/{schema,operations,publication}.toml, geometry.py, references.py, validation.py, publication.py, extensions.py, adapters/
+xhtml/                                  manifests/{format,publication}.toml, assets/, adapters/, runners/
 html/                                   manifests/{format,provider}.toml, recovery.py, adapters/
-manifests/                              formats.toml (shared bare output formats)
-runners/                                the shared runner protocol only
+runners/                                _protocol.py
 ```
 
-Core supplies `catalog:pyxsd/provider/xslt@1`; shared XHTML records live under
-`xhtml`. Bundled examples
-live under `examples/<family>/` and ship in the source distribution only;
-externally managed component payloads stay outside the Python distribution.
+`manifests/formats.toml` holds the bare output format nodes that every
+family's edges may name as a port; a family that only declares a format adds a
+table there, not a package. `svg/adapters/` owns the SVG binding and renderer
+integration (`binding.py`, `resvg.py`, `xhtml.py`) while `svg/publication.py`
+keeps the ordinary geometry and publication operations free of pipeline
+inputs; `xhtml/adapters/` owns the XHTML package composition wrapper
+(`composition.py`), the resource and WeasyPrint providers, and their
+transports; `runners/` holds only the shared runner protocol.
+Core supplies `catalog:pyxsd/provider/xslt@1` from its own installed source;
+no family ships a provider record for it. Shared XHTML records live under
+`xhtml`. Bundled examples live under `examples/<family>/` and ship in the
+source distribution only; externally managed component payloads stay outside
+the Python distribution.
 
 ## Core and catalog responsibilities
 
@@ -61,6 +73,13 @@ sources. Factories are registered separately in `pyxsd.providers`
 `svg`, `ubl`); discovery and metadata inspection import neither. Selection,
 probing, and execution use the caller's provider and resource policies; missing
 prerequisites produce setup instructions.
+
+The built-in XSLT provider is core-owned: core distributes
+`catalog:pyxsd/provider/xslt@1` from its own installed source, and the CLI and
+trusted MCP worker bind the built-in processor to it only when the record's
+ID, `pyxsd` distribution, entry point, and installed provenance all match. No
+family ships or copies that record; a transform that needs XSLT references the
+canonical ID and needs no provider registration of its own.
 
 **Family ownership** means each vocabulary family owns its manifests, canonical
 references, reusable Python operations, concrete tests, and component sources
@@ -116,12 +135,38 @@ route, or schema operation that needs an extension declares it.
 ## Atomic edges and discovered routes
 
 A transform record describes one reusable format edge: input and output
-formats, provider and capability, required bindings, named resources,
-guarantees, and per-transport requirements. A formula describes a semantic goal
+formats, provider and capability, required bindings, named resources such as
+stylesheets and validation grammars, the facts it guarantees, the properties it
+preserves, and per-transport requirements. A formula describes a semantic goal
 and route-wide constraints (input/output, profile, required bindings,
-resources, guarantees); it names no implementation and no steps. There is no
-implementation record and no authored end-to-end chain anywhere in the
-catalog.
+resources, guarantees, preserves, shared requirements); it names no
+implementation and no steps. There is no implementation record and no authored
+end-to-end chain anywhere in the catalog.
+
+**Guarantees are existential and preserves are universal.** Each fact in a
+formula's `guarantees` must be established by at least one transform in the
+route; each property in its `preserves` must be declared by every transform in
+the route. Planning, preflight, and locking share that one evaluation and name
+the exact transform that misses a property, so a normalizing edge on a
+preservation-constrained route is reported the same way everywhere.
+
+Content resources are declared by the records that use them: a transform names
+its stylesheet or grammar in `resources`, a schema names its members in
+`closure`, and a formula may name a content input directly. No requirement
+record stands in for a resource. Preflight projects that closure first:
+`FormulaPreflight.describe` reports the relevant union as `SetupReport.resources`
+and each route's exact closure as `SetupRoute.resource_ids` without reading a
+byte, and `check` verifies each resource once through the offline store and
+reports fetch guidance for one that is missing.
+
+**Structural eligibility is not local readiness.** A candidate is structurally
+ineligible when its declared structure cannot satisfy the formula in every
+environment (a missing guarantee or preservation property, an unconnected
+port, an unaccepted loss); it is reported `ineligible`, stays visible with its
+structural remediation, and is never converted into an exception. An `eligible`
+candidate is `declared` by `describe` and only `available` or `blocked` by a
+local `check`, so a missing renderer blocks its route without hiding it or
+changing its eligibility.
 
 `Pipeline.routes(..., formula=...)` resolves the formula's ports and
 constraints and then runs the same bounded simple-path planner as ordinary
@@ -130,21 +175,34 @@ AST, XHTML, and the XHTML package are useful interchange points, never
 designated hubs, and no code branch or record ordering prefers a route because
 it passes through one. Route enumeration returns every direct and indirect
 candidate that satisfies the request; ranking affects presentation order only.
-Each candidate exposes its discovered transform IDs, intermediate formats,
-gates, per-step transports, requirements, fidelity, loss, and cost. Blocked
-candidates stay listed with structured remediation.
+Interactive surfaces keep the default result cap of 32 and report what they
+omit; `FormulaPreflight.describe` enumerates with no result-count cap, so
+release selection sees every candidate, keeps only the eligible ones, and lets
+a malformed record, an exhausted search budget, or a lock failure abort rather
+than narrow the selection. Each candidate exposes its discovered transform IDs,
+intermediate formats, gates, per-step transports, requirements, fidelity, loss,
+and cost. Blocked candidates stay listed with structured remediation.
+
+The generated [route matrix](routes.md) lists every format node, transform
+edge, provider, runtime requirement, profile, and formula with every
+discovered route; `python scripts/generate_route_matrix.py --check` keeps it
+current.
 
 The catalog illustrates these rules without special-casing them. The Pandoc
 family declares one reader edge per source format and one writer edge per
 target format around the XML AST node, so adding one reader makes its source
-reachable through every compatible writer without N-by-M workflow records. The
-SVG PDF goal is satisfied by the discovered chain SVG to the shared
-`format/xhtml-package@1` node and the shared `transform/xhtml-pdf@1` edge; the
-same two XHTML edges serve any XHTML document, and the XRechnung family
-declares its own `format/xhtml@1 -> format/xhtml-package@1` edge through the
-shared `xhtml-resources` provider for its own stylesheet. A private manifest
-that adds one edge to an installed node immediately composes with every
-compatible installed edge.
+reachable through every compatible writer without N-by-M workflow records; each
+XML AST edge names the pinned validation grammar as its one `schema` resource.
+The SVG PDF goal is satisfied by the discovered chain SVG to the shared
+`format/xhtml-package@1` node and the shared `transform/xhtml-pdf@1` edge. The
+XRechnung producer emits a self-contained XHTML page with its print rules
+embedded in a `<style>` member, so the same two generic XHTML edges
+(`xhtml-resources` composing the package, then `xhtml-pdf`) serve it and every
+other XHTML document without any invoice-specific record; a family whose pages
+need a presentation the generic composer cannot express declares its own
+atomic edge to the shared package node through the same provider. A private
+manifest that adds one edge to an installed node immediately composes with
+every compatible installed edge.
 
 Execution rechecks the selected route's identity and requirements immediately
 before running and never installs a prerequisite, falls back to another
@@ -218,10 +276,14 @@ without installing anything.
 
 Core owns the requirement and provider models, setup presentation, probes,
 preflight, and remediation (`RequirementRecord`, `SetupInstruction`,
-`SetupCandidate`, `SetupMode`, `SetupProvider`, `SetupReport`,
-`FormulaPreflight`). The catalog and external modules contribute requirement
-records with display-only setup notes and thin provider adapters; they build no
-parallel installer, preflight framework, or platform selector.
+`SetupCandidate`, `SetupMode`, `SetupProvider`, `SetupResource`, `SetupRoute`,
+`SetupReport`, `FormulaPreflight`). The catalog and external modules contribute
+requirement records with display-only setup notes and thin provider adapters;
+they build no parallel installer, preflight framework, or platform selector.
+Requirement kinds are runtime prerequisites only (`bundle`, `extra`,
+`distribution`, `runner`, `executable`, `native-library`, `service`); content
+resources reach a report through the resource closure, never through a
+requirement record.
 
 System-tool requirements declare a summary, platform channels (Homebrew, apt,
 dnf, winget where applicable), and manual links. Python requirements use a
@@ -245,10 +307,10 @@ A catalog ID pins the namespace, record kind, name, and revision; keep that
 record's meaning stable and publish a new revision for changed semantics or
 bytes. `catalog_version` identifies the manifest grammar and
 `manifest_revision` plus the manifest digest provide contributor provenance.
-The distribution version identifies the release separately. The unreleased
-catalog uses `catalog_version = 1` and `lock_version = 1` only; older
-development grammars, implementation records, and flat manifest aliases are
-rejected rather than read.
+The distribution version identifies the release separately. The catalog uses
+`catalog_version = 1` and `lock_version = 1` only; older development grammars,
+implementation records, and flat manifest aliases are rejected rather than
+read.
 
 Use schema-backed XML for new representations when the upstream format has a
 grammar. Pandoc conversions use Pandoc's XML reader and writer and validate the

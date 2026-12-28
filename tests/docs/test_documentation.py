@@ -71,7 +71,9 @@ RETIRED_TOKENS = (
     "implementation_id",
     "pyxsd_catalog.adapters",
     "pyxsd_catalog.manifests",
-    "pyxsd_catalog/manifests/",
+    "pyxsd_catalog/manifests/core.toml",
+    "pyxsd_catalog/manifests/html5lib.toml",
+    "pyxsd_catalog/manifests/__init__.py",
     "pyxsd_catalog._schemas",
     "fetch_schema",
     "compile_schema",
@@ -181,7 +183,9 @@ def test_docs_name_no_format_named_or_aggregate_extras():
         ("implementation_id field", "implementation_id"),
         ("import pyxsd_catalog.adapters.resvg", "pyxsd_catalog.adapters"),
         ("pyxsd_catalog.manifests.bpmn", "pyxsd_catalog.manifests"),
-        ("src/pyxsd_catalog/manifests/bpmn.toml", "pyxsd_catalog/manifests/"),
+        ("src/pyxsd_catalog/manifests/core.toml", "pyxsd_catalog/manifests/core.toml"),
+        ("src/pyxsd_catalog/manifests/html5lib.toml", "pyxsd_catalog/manifests/html5lib.toml"),
+        ("src/pyxsd_catalog/manifests/__init__.py", "pyxsd_catalog/manifests/__init__.py"),
         ("import pyxsd_catalog._schemas", "pyxsd_catalog._schemas"),
         ("pyxsd_catalog.svg.fetch_schema()", "fetch_schema"),
         ("pyxsd_catalog.svg.compile_schema()", "compile_schema"),
@@ -224,6 +228,9 @@ def test_scanners_accept_the_final_model_examples():
         "pyxsd-catalog[html5lib], pyxsd-catalog[reportlab], pyxsd-catalog[weasyprint]\n"
         "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1 lock_version = 1\n"
         'Catalog.schema_source(...).compile(extensions="declared")\n'
+        # The shared bare-format manifest is the current layout, not the retired
+        # flat family manifests beside it.
+        "src/pyxsd_catalog/manifests/formats.toml bare output formats\n"
     )
     assert _retired_token_hits(clean) == []
     assert _extra_reference_errors(clean) == []
@@ -890,3 +897,493 @@ def test_family_directories_match_the_documented_layout():
     ]
     for family in ("xhtml", "xrechnung"):
         assert (ROOT / "examples" / family / "SOURCES.md").is_file()
+
+
+# --- durable agent guidance --------------------------------------------------
+
+TEMPORARY_NOTE_PATTERNS = (
+    r"\btask \d+\b",
+    r"\bt\d{1,2}\b",
+    r"\bsession\b",
+    r"\bdocs/superpowers\b",
+    r"\bv1\.5\.0\b",
+    r"\b0\.1\.0 is unreleased\b",
+    r"\brelease status\b",
+    r"\bmerged prs\b",
+    r"\bstability rules begin\b",
+    r"\bstill undergoing\b",
+    r"\bunreleased and still in development\b",
+    r"\buntil the first `pyxsd-catalog` release\b",
+    r"\bspend time or money\b",
+    r"\bdo not add aliases\b",
+)
+
+
+def test_agents_file_keeps_durable_rules_and_drops_temporary_working_notes():
+    text = _text("AGENTS.md")
+    lowered = _lower(text)
+    for pattern in TEMPORARY_NOTE_PATTERNS:
+        assert not re.search(pattern, lowered), pattern
+    for durable in (
+        "## ownership and boundaries",
+        "**family ownership:**",
+        "**thin providers, adapters, and runners**",
+        "**manifest-only onboarding:**",
+        "## declarative formulas and private authoring",
+        "`catalog_version = 1`",
+        "`lock_version = 1`",
+        "## components, acquisition, and dependency scope",
+        "**never implicit**",
+        "## records, licensing, and tests",
+        "**licensing evidence is required, not assumed.**",
+        "display-only",
+        "not a package manager",
+        "pyxsd` owns the catalog record/base models",
+        "contributing.md#what-you-can-contribute",
+        "scripts/generate_route_matrix.py",
+        "docs/routes.md",
+        "scripts/generate_extension_inventory.py",
+    ):
+        assert durable in lowered, durable
+    # Durability is a rule about the grammars, not a statement about when
+    # stability begins or which tag lacks which package.
+    assert "## release status" not in lowered
+    assert "last release" not in lowered
+
+
+def test_readme_documents_current_route_and_resource_contracts():
+    text = _lower(README)
+    for concept, phrases in {
+        "shared bare formats": ("bare output formats live in `manifests/formats.toml`",),
+        "core-owned xslt provider": (
+            "core supplies the xslt provider",
+            "catalog:pyxsd/provider/xslt@1",
+        ),
+        "resource-first transforms": (
+            "resources = { stylesheet = ",
+            "content resources are declared by the records that use them",
+        ),
+        "guarantees versus preserves": (
+            "`guarantees` lists facts",
+            "`preserves` names properties that every",
+        ),
+        "complete enumeration": (
+            "no result-count cap",
+            "structurally ineligible",
+            "declaration-only",
+        ),
+        "release selection": ("structurally eligible",),
+        "self-contained invoice": ("self-contained", "generic xhtml package"),
+        "generated route matrix": ("[route matrix](docs/routes.md)",),
+        "walkthrough pointers": (
+            "[contributing](contributing.md#what-you-can-contribute)",
+            "scripts/generate_route_matrix.py --check",
+        ),
+    }.items():
+        missing = [phrase for phrase in phrases if phrase not in text]
+        assert not missing, (concept, missing)
+    for stale in ("every discovered route", "own `format/xhtml@1 -> format/xhtml-package@1` edge"):
+        assert stale not in text, stale
+
+
+def _layout_members(layout: str) -> set[str]:
+    """Expand the documented layout into package-relative production paths.
+
+    A line lists one or more family directories (``a/ b/``) and the members
+    they hold. ``dir/`` claims the whole directory; ``dir/{a,b}.py`` expands;
+    a trailing parenthetical is prose.
+    """
+    documented: set[str] = set()
+    for line in layout.splitlines():
+        match = re.match(r"^(.+?)/\s{2,}(.+)$", line)
+        assert match, line
+        families, members = match.groups()
+        for family in re.findall(r"\w+", families):
+            for member in members.split(", "):
+                member = re.sub(r" \([^)]*\)$", "", member)
+                brace = re.fullmatch(r"(.*?)\{([^{}]*)\}(.*)", member)
+                expanded = (
+                    [f"{brace[1]}{option}{brace[3]}" for option in brace[2].split(",")]
+                    if brace
+                    else [member]
+                )
+                for path in expanded:
+                    prefix = "" if family == "pyxsd_catalog" else f"{family}/"
+                    documented.add(f"{prefix}{path}")
+    return documented
+
+
+def test_architecture_matches_the_current_module_layout_and_ownership():
+    text = _lower(_text("docs/architecture.md"))
+    layout = _text("docs/architecture.md").split("```text\n", 1)[1].split("```", 1)[0]
+    documented = _layout_members(layout)
+    assert "xhtml/composition.py" not in text and "svg_rng_factory" not in text
+    package = ROOT / "src" / "pyxsd_catalog"
+    actual = {
+        path.relative_to(package).as_posix()
+        for path in package.rglob("*")
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and path.name != "__init__.py"
+        and path.suffix in {".py", ".toml"}
+    }
+    covered = {
+        actual_path
+        for actual_path in actual
+        if any(actual_path == item or actual_path.startswith(item) for item in documented)
+    }
+    # Every production module and manifest is accounted for by the layout,
+    # every documented file exists, and the moved modules are where the
+    # layout says.
+    assert actual - covered == set(), sorted(actual - covered)
+    assert {
+        "manifests/formats.toml",
+        "svg/adapters/binding.py",
+        "xhtml/adapters/composition.py",
+    } <= covered
+    for item in documented:
+        assert (package / item).exists(), item
+    for concept, phrases in {
+        "core-owned xslt provider": ("core supplies `catalog:pyxsd/provider/xslt@1`",),
+        "guarantees and preserves": ("`guarantees`", "`preserves`", "every transform"),
+        "complete enumeration": ("no result-count cap", "structurally ineligible"),
+        "resource-first closure": ("`setupreport.resources`", "`setuproute.resource_ids`"),
+        "generated route matrix": ("[route matrix](routes.md)", "scripts/generate_route_matrix.py"),
+        "self-contained invoice": ("self-contained", "generic"),
+        "walkthrough pointer": ("contributing.md#what-you-can-contribute",),
+    }.items():
+        missing = [phrase for phrase in phrases if phrase not in text]
+        assert not missing, (concept, missing)
+    for stale in (
+        "own `format/xhtml@1 -> format/xhtml-package@1` edge",
+        "provider for its own stylesheet",
+        "requires its own stylesheet",
+    ):
+        assert stale not in text, stale
+
+
+def test_release_guide_selects_eligible_routes_with_content_closures():
+    text = _lower(_text("docs/releasing.md"))
+    for stale in (
+        "every discovered route whose closure declares content",
+        "lists every discovered route",
+        "per discovered route",
+    ):
+        assert stale not in text, stale
+    for phrase in (
+        "every structurally eligible route whose closure declares content",
+        "exactly one bundle per structurally eligible route whose closure declares content",
+        "release-manifest.json`, the version-3 rich index",
+        "`core_providers`",
+        "catalog:pyxsd/provider/xslt@1",
+        "never bundled",
+        "no bundle and no index entry",
+        "aborts the build",
+        "after core has returned every candidate",
+    ):
+        assert phrase in text, phrase
+    for retired in ("version-2 release", "release schema version 2", "lock_version = 2"):
+        assert retired not in text, retired
+
+
+def test_stale_pointers_now_name_the_current_attribution_and_support_range():
+    svg_readme = _text("examples/svg/README.md")
+    assert "`resvg` `>=0.51.0,<0.52`" in svg_readme
+    assert "==0.51.0" not in svg_readme
+    publication = _text("src/pyxsd_catalog/xrechnung/manifests/publication.toml")
+    pointer = publication.split("[resources.", 1)[0]
+    assert "src/pyxsd_catalog/xrechnung/SOURCES.md" in pointer
+    assert "examples/xrechnung/SOURCES.md" not in pointer
+    assert "repository NOTICE" not in pointer
+    ubl = _lower(_text("components/ubl/README.md"))
+    assert "catalog-owned apache-2.0 source" in ubl
+    assert "repository `notice`" not in ubl
+    assert "see the repository `license`" in ubl or "see [sources.md]" in ubl
+    for relative in ("src/pyxsd_catalog/xrechnung/SOURCES.md", "src/pyxsd_catalog/ubl/SOURCES.md"):
+        assert (ROOT / relative).is_file(), relative
+
+
+# --- contributor walkthroughs -------------------------------------------------
+
+WALKTHROUGHS = {
+    "add a bare format": {
+        "heading": "### Add a bare format",
+        "files": (
+            "src/pyxsd_catalog/manifests/formats.toml",
+            "tests/formats/test_bare_formats.py",
+        ),
+        "keys": ("[formats.<name>]", 'representation = "', 'media_type = "'),
+        "commands": (
+            '"$TEST_ENV/bin/python" -m pytest -q tests/formats/test_bare_formats.py',
+            "python scripts/generate_route_matrix.py",
+            "python scripts/generate_route_matrix.py --check",
+        ),
+        "scope": (
+            "no package or `__init__.py`",
+            "no entry-point",
+            "no provider, adapter, release-policy, or generator file",
+            "bump `manifest_revision`",
+        ),
+    },
+    "add a schema-only family": {
+        "heading": "### Add a schema-only family",
+        "files": (
+            "src/pyxsd_catalog/foo/manifests/schema.toml",
+            "src/pyxsd_catalog/foo/SOURCES.md",
+            "tests/foo/test_schema_source.py",
+        ),
+        "keys": (
+            'manifest_id = "foo/schema"',
+            "[schemas.<name>]",
+            "closure =",
+            "binding =",
+            "acquisition =",
+            "resolver =",
+            "extensions =",
+        ),
+        "commands": (
+            '"$TEST_ENV/bin/python" -m pytest -q tests/foo/test_schema_source.py',
+            "tests/packaging/test_wheel_contents.py",
+        ),
+        "scope": (
+            "no central family list",
+            "no factory",
+            "no provider",
+            "no adapter",
+            "no `pyproject.toml`",
+        ),
+    },
+    "add a toml-plus-stylesheet transform": {
+        "heading": "### Add a TOML-plus-stylesheet transform",
+        "files": (
+            "src/pyxsd_catalog/foo/manifests/publication.toml",
+            "src/pyxsd_catalog/foo/assets/",
+            "src/pyxsd_catalog/foo/SOURCES.md",
+            "tests/foo/test_publication_routes.py",
+        ),
+        "keys": (
+            "[resources.<name>]",
+            "path = ",
+            "sha256 = ",
+            "byte_size = ",
+            "license = ",
+            "[transforms.<name>]",
+            'provider = "catalog:pyxsd/provider/xslt@1"',
+            'capability = "transform.xslt"',
+            "resources = { stylesheet = ",
+            "guarantees = ",
+            "preserves = ",
+            "[formulas.<name>]",
+        ),
+        "commands": (
+            "python scripts/generate_route_matrix.py",
+            "python scripts/generate_route_matrix.py --check",
+            '"$TEST_ENV/bin/python" -m pytest -q tests/foo/test_publication_routes.py',
+            "tests/packaging/test_wheel_contents.py",
+        ),
+        "scope": (
+            "no python wrapper",
+            "no provider entry point",
+            "no generator table",
+            "no release suffix list",
+            "no other family",
+        ),
+    },
+    "add a fourth binding collection": {
+        "heading": "### Add a fourth binding collection",
+        "files": (
+            "src/pyxsd_catalog/foo/extensions.py",
+            "src/pyxsd_catalog/foo/manifests/operations.toml",
+            '[project.entry-points."pyxsd.bindings"]',
+            "tests/foo/test_extensions.py",
+        ),
+        "keys": (
+            '[[extensions."pyxsd.bindings.v1".collections]]',
+            "name = ",
+            "revision = ",
+            "target = ",
+            "binding = ",
+            'supplier = "pyxsd-catalog"',
+            "implementation_revision = ",
+            "entry_point = ",
+            "# BEGIN GENERATED EXTENSION INVENTORY",
+            "# END GENERATED EXTENSION INVENTORY",
+            'foo = "pyxsd_catalog.foo.extensions:foo_extensions"',
+        ),
+        "commands": (
+            "python scripts/generate_extension_inventory.py "
+            "src/pyxsd_catalog/foo/manifests/operations.toml",
+            "python scripts/generate_extension_inventory.py --check "
+            "src/pyxsd_catalog/foo/manifests/operations.toml",
+            '"$TEST_ENV/bin/python" -m pytest -q tests/foo/test_extensions.py',
+            "python scripts/generate_route_matrix.py",
+            "python scripts/generate_route_matrix.py --check",
+        ),
+        "scope": (
+            "the one necessary publication",
+            "need no family-specific change",
+            "never load a supplier",
+        ),
+    },
+    "add a reusable provider": {
+        "heading": "### Add a reusable provider",
+        "files": (
+            "src/pyxsd_catalog/foo/manifests/provider.toml",
+            "src/pyxsd_catalog/foo/adapters/__init__.py",
+            "src/pyxsd_catalog/foo/adapters/<name>.py",
+            '[project.entry-points."pyxsd.providers"]',
+            "tests/foo/test_<name>_adapter.py",
+        ),
+        "keys": (
+            "[providers.<name>]",
+            'kind = "python"',
+            'distribution = "pyxsd-catalog"',
+            'entry_point = "<name>"',
+            "capabilities = ",
+            "[requirements.<name>]",
+            "setup = { summary = ",
+            'provider = "provider/<name>@1"',
+            "modes = [",
+            "provider = <name>provider",
+            '<name> = "pyxsd_catalog.foo.adapters.<name>:provider"',
+        ),
+        "commands": (
+            '"$TEST_ENV/bin/python" -m pytest -q tests/foo/test_<name>_adapter.py',
+            '"$TEST_ENV/bin/python" -I scripts/test_installed_wheel.py lazy-base',
+            "python scripts/generate_route_matrix.py",
+            "python scripts/generate_route_matrix.py --check",
+        ),
+        "scope": (
+            "core, release selection, and generic packaging tests need no family-specific edit",
+            "display-only",
+            "import-free",
+            "never owns vocabulary semantics",
+        ),
+    },
+    "replace one record for one application": {
+        "heading": "### Replace one record only for one application",
+        "files": (
+            "private/override/catalog.toml",
+            "FileCatalogSource(",
+            "overrides=(GOAL,)",
+        ),
+        "keys": (
+            'namespace = "pyxsd-catalog"',
+            "catalog_overrides",
+            "--catalog-override FULL_ID",
+        ),
+        "commands": ('"$TEST_ENV/bin/python" -m pytest -q tests/integration/test_toml_formula.py',),
+        "scope": (
+            "only that `catalog` instance",
+            "installed sources receive no override grant",
+            "other applications are unchanged",
+            "supplier trust",
+            "catalogconflict",
+            "never inherits",
+        ),
+    },
+}
+
+
+def _walkthrough(heading: str) -> str:
+    contributing = _text("CONTRIBUTING.md")
+    assert contributing.count(heading) == 1, heading
+    start = contributing.index(heading) + len(heading)
+    following = [
+        contributing.index(f"### {name}") for name in WALKTHROUGHS if f"### {name}" in contributing
+    ]
+    following = [offset for offset in following if offset > contributing.index(heading)]
+    return contributing[start : min(following) if following else len(contributing)]
+
+
+@pytest.mark.parametrize("name", sorted(WALKTHROUGHS))
+def test_each_walkthrough_names_destination_files_keys_commands_and_scope(name):
+    section = _walkthrough(WALKTHROUGHS[name]["heading"])
+    lowered = _lower(section)
+    flat = " ".join(section.split())
+    missing = [item for item in WALKTHROUGHS[name]["files"] if item not in flat]
+    assert missing == [], ("files", missing)
+    missing = [item for item in WALKTHROUGHS[name]["keys"] if item.lower() not in lowered]
+    assert missing == [], ("keys", missing)
+    missing = [item for item in WALKTHROUGHS[name]["commands"] if item not in flat]
+    assert missing == [], ("commands", missing)
+    # The scope boundaries are stated in prose exactly as the design fixes them.
+    missing = [item for item in WALKTHROUGHS[name]["scope"] if item not in lowered]
+    assert missing == [], ("scope", missing)
+    # Every walkthrough validates against the installed wheels.
+    assert '"$TEST_ENV/bin/python" -m pytest -q' in section
+    assert section.count("```") % 2 == 0
+
+
+def test_walkthroughs_are_complete_accurate_and_console_only():
+    contributing = _text("CONTRIBUTING.md")
+    headings = re.findall(r"^### (.+)$", contributing, re.M)
+    for spec in WALKTHROUGHS.values():
+        assert spec["heading"][4:] in headings, spec["heading"]
+    # The exact destination files exist for the shipped families the
+    # walkthroughs generalize; no invented flag or family is named.
+    for relative in (
+        "src/pyxsd_catalog/manifests/formats.toml",
+        "src/pyxsd_catalog/bpmn/manifests/schema.toml",
+        "tests/bpmn/test_schema_source.py",
+        "src/pyxsd_catalog/xrechnung/manifests/publication.toml",
+        "src/pyxsd_catalog/xrechnung/assets/invoice-xhtml.xsl",
+        "src/pyxsd_catalog/xrechnung/SOURCES.md",
+        "src/pyxsd_catalog/ubl/extensions.py",
+        "src/pyxsd_catalog/ubl/manifests/operations.toml",
+        "src/pyxsd_catalog/html/manifests/provider.toml",
+        "src/pyxsd_catalog/html/adapters/__init__.py",
+        "src/pyxsd_catalog/html/adapters/html5lib.py",
+    ):
+        assert (ROOT / relative).is_file(), relative
+    for invented in ("--family", "--manifest", "--format=", "pyxsd catalog generate"):
+        assert invented not in contributing, invented
+    # Walkthroughs are operator procedures: prompt-prefixed console fences for
+    # commands and inline code for Python; the only other fences are TOML
+    # snippets, and every one of them must be valid TOML.
+    assert not _fences(contributing, "sh", "python")
+    snippets = [body for _, body in _fences(contributing, "toml")]
+    assert len(snippets) >= 3
+    for body in snippets:
+        tomllib.loads(body)
+    for _, body in _fences(contributing, "console"):
+        for line in body.splitlines():
+            command = line.lstrip("$ ").strip()
+            if command and not line.startswith("    "):
+                assert not command.startswith("pytest "), line
+    # The private override walkthrough shows the exact scope in prose and the
+    # exact syntax in inline code.
+    override = _walkthrough(WALKTHROUGHS["replace one record for one application"]["heading"])
+    assert '`project = FileCatalogSource(Path("private/override"), overrides=(GOAL,))`' in override
+    assert '`GOAL = "catalog:pyxsd-catalog/formula/svg-png@1"`' in override
+    assert 'catalog.overrides == {GOAL: "private/override/catalog.toml"}' in override
+
+
+def test_route_matrix_generator_contract_is_documented_and_shipped():
+    contributing = _lower(_text("CONTRIBUTING.md"))
+    for phrase in (
+        "python scripts/generate_route_matrix.py",
+        "python scripts/generate_route_matrix.py --check",
+        "docs/routes.md",
+        "declaration-only",
+        "no result-count cap",
+        "imports no provider",
+        "source distribution",
+    ):
+        assert phrase in contributing, phrase
+    project = tomllib.loads(_text("pyproject.toml"))
+    sdist = project["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
+    assert "/scripts/generate_route_matrix.py" in sdist
+    assert "/docs/routes.md" in sdist
+    assert "/scripts/generate_extension_inventory.py" in sdist
+    assert "/docs/architecture.md" in sdist and "/docs/releasing.md" in sdist
+    assert project["tool"]["hatch"]["build"]["targets"]["wheel"] == {
+        "packages": ["src/pyxsd_catalog"]
+    }
+    document = _text("docs/routes.md")
+    assert document.startswith("# Route matrix\n")
+    assert "python scripts/generate_route_matrix.py" in document
+    assert "docs/superpowers" not in document
+    assert not _fences(document, "sh", "python", "console")
+    for token in ("catalog_version = 2", "lock_version = 2", "ImplementationRecord"):
+        assert token not in document

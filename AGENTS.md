@@ -1,28 +1,13 @@
 # Working on pyxsd-catalog
 
-## Release status
-
-`pyxsd-catalog` 0.1.0 is unreleased and still undergoing structural design
-correction. Core's last release `v1.5.0` likewise contains no `pyxsd.catalog`
-or `pyxsd.pipeline` package. Current manifests, IDs, locks, schema helpers,
-extras, and entry points are not compatibility contracts. Break them cleanly
-during redesign; do not add aliases, legacy readers, authored-chain
-compatibility, or wrapper
-facades to preserve development-branch mistakes. Stability rules begin with an
-actual release, not with merged PRs.
-
-Build the correct end state directly. Rewrite or delete superseded code and
-tests instead of preserving old expectations, adding shims, or keeping the
-development suite green for its own sake. If an old test obstructs the approved
-design, replace it with a focused test of the new behavior. Do not spend time or
-money preserving unreleased mistakes. This replacement rule applies only until
-the first `pyxsd-catalog` release; afterwards normal compatibility, deprecation,
-and test-preservation discipline applies.
+## Catalog grammar
 
 The only grammars are `catalog_version = 1` manifests with a required clean
 logical `manifest_id` and `lock_version = 1` locks. Every other version, the
 retired implementation records and selectors, family schema wrappers, and flat
-manifest-ID aliases are rejected rather than read.
+manifest-ID aliases are rejected rather than read. Records are not aliased
+when they move: a record keeps its canonical ID, a content change advances its
+`manifest_revision`, and no old manifest ID receives an alias.
 
 ## Product identity
 
@@ -155,6 +140,27 @@ declarative records or demote formulas to convenience integrations.
   content-resource installation does not install Python, native, executable,
   service, or credential prerequisites. Missing setup blocks only dependent
   routes and leaves the guidance inspectable.
+
+## Contributing and generated documentation
+
+- The copyable contribution procedures — a bare format, a schema-only family,
+  a TOML-plus-stylesheet transform, a fourth binding collection, a reusable
+  provider, and an application-local exact-ID replacement — live in
+  [CONTRIBUTING.md](CONTRIBUTING.md#what-you-can-contribute) with their exact
+  destination files, manifest keys, validation commands, and scope boundaries.
+  Keep them accurate to the current code and CLI; never invent a flag, a
+  family, or a registry to fill a gap.
+- `docs/routes.md` is generated from the installed records by
+  `python scripts/generate_route_matrix.py` and verified with `--check`. It is
+  declaration-only, complete (no result-count cap), names no family, and shows
+  structural eligibility separately from the local readiness that only
+  `catalog check` reports. Regenerate and commit it after any change to a
+  format, transform, provider, requirement, resource, profile, or formula
+  record; never edit it by hand and never add a `pyxsd` CLI command for it.
+- `python scripts/generate_extension_inventory.py [--check]` regenerates each
+  `pyxsd.bindings.v1` collection inventory from its declared supplier. Only
+  these explicit commands load a supplier; discovery and route matrix
+  generation never do.
 
 ## Records, licensing, and tests
 

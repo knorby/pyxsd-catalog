@@ -3,9 +3,9 @@
 A catalog release is assembled from one installed catalog snapshot. The same
 snapshot produces the Python, TOML, and embedded-asset wheel and source
 distribution, one deterministic selected-route content bundle for every
-discovered route whose closure declares content, and checksums. Build, verify,
-tag, and publish are separate operations; nothing in this repository tags,
-uploads, or publishes automatically.
+structurally eligible route whose closure declares content, and checksums.
+Build, verify, tag, and publish are separate operations; nothing in this
+repository tags, uploads, or publishes automatically.
 
 ## Compatibility
 
@@ -50,8 +50,8 @@ SHA256SUMS
   package `LICENSE` and `NOTICE`. External component archives travel with the
   selected bundles that need them.
 - One `pyxsd_catalog-<formula>-<revision>-<route>-<version>.tar.zst` bundle
-  per discovered route whose closure declares content, built with verified
-  cache bytes only: exact record and resource identities, the complete
+  per structurally eligible route whose closure declares content, built with
+  verified cache bytes only: exact record and resource identities, the complete
   upstream archives of the selected closure, a canonical `bundle.json` index,
   a deterministic `NOTICE`, and any upstream license members. The SVG PNG and
   PDF selections carry the dated W3C SVG Tiny 1.2 archive; the XRechnung
@@ -63,14 +63,19 @@ SHA256SUMS
   self-declaration in `examples/metadata-license.svg`) alongside the complete
   archive; publishing or redistributing that bundle requires separate
   clearance and all recorded notices.
-- `release-manifest.json`, the version-3 rich index that lists every discovered
-  route. `catalog_records` lists records owned by the catalog distribution.
-  Each bundle separates its catalog-owned `records` from `core_providers`,
-  whose only supported entry is `catalog:pyxsd/provider/xslt@1`. Verification
-  checks those lists against the version-1 `bundle.json` record list.
-  The wheel entry pins declared package assets and family notices.
-  `release.json` is the strict version-1 projection consumed by
-  `pyxsd catalog install` that maps each formula to its default route.
+- `release-manifest.json`, the version-3 rich index. `catalog_records` lists
+  records owned by the catalog distribution and `assets.bundles` holds exactly
+  one bundle per structurally eligible route whose closure declares content.
+  A route core reports as ineligible is never bundled, and neither is an
+  eligible route whose closure declares no content: such a route has no bundle
+  and no index entry, although the selection was made only after core has
+  returned every candidate. Each bundle separates its catalog-owned `records`
+  from `core_providers`, whose only supported entry is
+  `catalog:pyxsd/provider/xslt@1`. Verification checks those lists against the
+  version-1 `bundle.json` record list. The wheel entry pins declared package
+  assets and family notices. `release.json` is the strict version-1 projection
+  consumed by `pyxsd catalog install` that maps each formula to its default
+  route.
 - `SHA256SUMS`, covering exactly the wheel, every bundle, and both indexes.
 
 `verify` requires that exact membership: a source distribution, a lock file,

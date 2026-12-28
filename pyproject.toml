@@ -57,11 +57,13 @@ packages = ["src/pyxsd_catalog"]
 [tool.hatch.build.targets.sdist]
 include = [
     "/scripts/generate_extension_inventory.py",
+    "/scripts/generate_route_matrix.py",
     "/src",
     "/tests",
     "/examples/svg",
     "/docs/architecture.md",
     "/docs/releasing.md",
+    "/docs/routes.md",
     "/CHANGELOG.md",
     "/CONTRIBUTING.md",
     "/uv.lock",
