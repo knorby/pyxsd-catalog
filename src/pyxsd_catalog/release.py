@@ -13,10 +13,12 @@ import importlib
 import json
 import operator
 import re
+import stat
 import sys
 import tarfile
+import tomllib
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, NoReturn
 from urllib.parse import urlsplit
@@ -126,8 +128,18 @@ _RESOURCE_KEYS = frozenset(
 )
 _LICENSE_KEYS = frozenset({"resource_id", "member", "license", "sha256", "size"})
 _MEMBER_KEYS = frozenset({"member", "sha256", "size"})
-_PACKAGE_SUFFIXES = (".py", ".toml")
-_PACKAGE_ASSET_SUFFIXES = (".css", ".xsl")
+_PACKAGE_PREFIX = "pyxsd_catalog/"
+_PATH_COMPONENT = r"[A-Za-z0-9_][A-Za-z0-9._-]*"
+_MEMBER_PATH = rf"{_PATH_COMPONENT}(?:/{_PATH_COMPONENT})*"
+_WHEEL_PATH = re.compile(_MEMBER_PATH)
+_PACKAGE_ASSET = re.compile(rf"pyxsd_catalog/{_TOKEN}/assets/{_MEMBER_PATH}")
+_FAMILY_NOTICE = re.compile(rf"pyxsd_catalog/{_TOKEN}/SOURCES\.md")
+_MEDIA_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
+_PACKAGE_ASSET_KEYS = _MEMBER_KEYS | {"resource_id", "media_type", "license"}
+_WHEEL_METADATA = ("METADATA", "WHEEL", "entry_points.txt", "RECORD")
+_MAX_WHEEL_MEMBERS = 4096
+_MAX_WHEEL_CONTENT_BYTES = 128 * 1024 * 1024
+_MAX_WHEEL_METADATA_BYTES = 1024 * 1024
 _MAX_BUNDLE_INDEX_BYTES = 1024 * 1024
 
 
@@ -326,6 +338,175 @@ def _validate_legal(value: object) -> None:
         _fail("legal entries must list every legal member once in sorted order")
 
 
+def _package_asset(item: dict[str, Any]) -> str:
+    _keys(item, _PACKAGE_ASSET_KEYS, "package asset")
+    member = item["member"]
+    if not isinstance(member, str) or _PACKAGE_ASSET.fullmatch(member) is None:
+        _fail(f"invalid package asset path {member!r}: expected <family>/assets/<path>")
+    _catalog_id(item["resource_id"], "package asset resource", kind="resource")
+    _digest(item["sha256"], f"package asset {member} digest")
+    if _size(item["size"], f"package asset {member} size") > _MAX_WHEEL_CONTENT_BYTES:
+        _fail(f"package asset {member} exceeds the size limit")
+    media_type = item["media_type"]
+    if not isinstance(media_type, str) or _MEDIA_TYPE.fullmatch(media_type) is None:
+        _fail(f"package asset {member} media_type must be a canonical MIME type")
+    license_value = item["license"]
+    if not isinstance(license_value, str) or not license_value.strip():
+        _fail(f"package asset {member} requires a nonblank license")
+    return member
+
+
+def _validate_wheel_contents(wheel: dict[str, Any], resources: set[str]) -> None:
+    assets = _list(wheel["package_assets"], "wheel package_assets")
+    notices = _list(wheel["family_notices"], "wheel family_notices")
+    if len(assets) + len(notices) > _MAX_WHEEL_MEMBERS:
+        _fail("too many wheel package assets and family notices")
+    paths = []
+    identities = []
+    for entry in assets:
+        item = _dict(entry, "package asset")
+        paths.append(_package_asset(item))
+        identity = item["resource_id"]
+        if identity not in resources:
+            _fail(f"package asset resource {identity} is not in catalog_resources")
+        identities.append(identity)
+    if paths != sorted(set(paths)) or len(identities) != len(set(identities)):
+        _fail("wheel package assets must have sorted unique paths and resource identities")
+    paths = []
+    for entry in notices:
+        item = _dict(entry, "family notice")
+        _keys(item, _MEMBER_KEYS, "family notice")
+        member = item["member"]
+        if not isinstance(member, str) or _FAMILY_NOTICE.fullmatch(member) is None:
+            _fail(f"invalid family notice path {member!r}")
+        paths.append(member)
+        _digest(item["sha256"], "family notice digest")
+        if _size(item["size"], "family notice size") > _MAX_WHEEL_METADATA_BYTES:
+            _fail(f"family notice {member} exceeds the size limit")
+    if paths != sorted(set(paths)):
+        _fail("wheel family notices must have sorted unique paths")
+
+
+def _read_package_assets(manifest: str, raw: bytes, assets: dict[str, dict[str, Any]]) -> None:
+    try:
+        document = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ReleaseMetadataError(f"invalid package manifest {manifest}") from exc
+    resources = _dict(document.get("resources", {}), f"{manifest} resources")
+    for name, value in resources.items():
+        item = _dict(value, f"{manifest} resource {name}")
+        if "path" not in item:
+            continue
+        path = item["path"]
+        namespace, revision = document.get("namespace"), item.get("revision")
+        if not isinstance(namespace, str) or not isinstance(revision, str):
+            _fail(f"invalid package asset resource identity in {manifest}: {name!r}")
+        entry = {
+            "member": _PACKAGE_PREFIX + path if isinstance(path, str) else path,
+            "resource_id": f"catalog:{namespace}/resource/{name}@{revision}",
+            "sha256": item.get("sha256"),
+            "size": item.get("byte_size"),
+            "media_type": item.get("media_type"),
+            "license": item.get("license"),
+        }
+        member = _package_asset(entry)
+        if member in assets:
+            _fail(f"duplicate package asset declaration for {member}")
+        assets[member] = entry
+
+
+def _package_contents(
+    members: Mapping[str, int], read: Callable[[str], bytes]
+) -> dict[str, list[dict[str, Any]]]:
+    """Collect and verify the package's declarations and attributed members."""
+    if len(members) > _MAX_WHEEL_MEMBERS or sum(members.values()) > _MAX_WHEEL_CONTENT_BYTES:
+        _fail("wheel package exceeds the member or byte limit")
+    assets: dict[str, dict[str, Any]] = {}
+    notices = {}
+    families = set()
+    payloads = set()
+    for member, size in sorted(members.items()):
+        if _WHEEL_PATH.fullmatch(member) is None:
+            _fail(f"invalid wheel member path {member!r}")
+        parts = member.split("/")
+        if member in ("pyxsd_catalog/release.json", "pyxsd_catalog/release-manifest.json"):
+            _fail(f"wheel must not embed {member}")
+        if _FAMILY_NOTICE.fullmatch(member):
+            if size > _MAX_WHEEL_METADATA_BYTES:
+                _fail(f"family notice {member} exceeds the size limit")
+            data = read(member)
+            if not data.strip():
+                _fail(f"family notice {member} is empty")
+            notices[member] = {
+                "member": member,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": size,
+            }
+        elif "assets" not in parts[:-1] and member.endswith(".py"):
+            continue
+        elif "assets" not in parts[:-1] and "manifests" in parts[:-1] and member.endswith(".toml"):
+            if size > _MAX_WHEEL_METADATA_BYTES:
+                _fail(f"package manifest {member} exceeds the size limit")
+            _read_package_assets(member, read(member), assets)
+            families.add(parts[1])
+        else:
+            payloads.add(member)
+    for member, entry in sorted(assets.items()):
+        if member not in payloads:
+            _fail(f"declared package asset {member} is missing")
+        if members[member] != entry["size"]:
+            _fail(f"package asset {member} size does not match its declaration")
+        if hashlib.sha256(read(member)).hexdigest() != entry["sha256"]:
+            _fail(f"package asset {member} digest does not match its declaration")
+        family = member.split("/")[1]
+        notice = f"{_PACKAGE_PREFIX}{family}/SOURCES.md"
+        if notice not in notices:
+            _fail(f"package asset {member} is missing its family notice {notice}")
+    if undeclared := sorted(payloads - assets.keys()):
+        _fail(f"undeclared wheel package payload(s): {', '.join(undeclared)}")
+    if orphaned := sorted(name for name in notices if name.split("/")[1] not in families):
+        _fail(f"family notices without owning manifests: {', '.join(orphaned)}")
+    return {
+        "package_assets": [assets[member] for member in sorted(assets)],
+        "family_notices": list(notices.values()),
+    }
+
+
+def _wheel_contents(
+    archive: zipfile.ZipFile, version: str, legal: list[dict[str, Any]]
+) -> dict[str, list[dict[str, Any]]]:
+    prefix = f"pyxsd_catalog-{version}.dist-info/"
+    permitted = {prefix + name for name in _WHEEL_METADATA}
+    permitted.update(prefix + "licenses/" + name for name in LEGAL_MEMBERS)
+    members: dict[str, int] = {}
+    for info in archive.infolist():
+        name = info.orig_filename
+        if _WHEEL_PATH.fullmatch(name) is None:
+            _fail(f"invalid wheel member path {name!r}")
+        if name in members:
+            _fail(f"duplicate wheel member {name}")
+        if stat.S_ISLNK(info.external_attr >> 16):
+            _fail(f"wheel member {name} is a symlink")
+        if not name.startswith(_PACKAGE_PREFIX) and name not in permitted:
+            _fail(f"undeclared wheel member {name}")
+        members[name] = info.file_size
+    if len(members) > _MAX_WHEEL_MEMBERS or sum(members.values()) > _MAX_WHEEL_CONTENT_BYTES:
+        _fail("wheel exceeds the member or byte limit")
+    for entry in legal:
+        member = prefix + "licenses/" + entry["member"]
+        if member not in members:
+            _fail(f"wheel is missing legal file {entry['member']}")
+        if (
+            members[member] != entry["size"]
+            or hashlib.sha256(archive.read(member)).hexdigest() != entry["sha256"]
+        ):
+            _fail(f"wheel legal file {entry['member']} does not match release metadata")
+    return _package_contents(
+        {name: size for name, size in members.items() if name.startswith(_PACKAGE_PREFIX)},
+        archive.read,
+    )
+
+
 def _validate_bundle_resources(value: object, route: str, catalog_resources: set[str]) -> set[str]:
     entries = _list(value, f"bundle {route} resources")
     ids: list[str] = []
@@ -512,13 +693,18 @@ def validate_release_index(document: object) -> None:
     assets = _dict(root["assets"], "assets")
     _keys(assets, frozenset({"wheel", "bundles"}), "assets")
     wheel = _dict(assets["wheel"], "wheel")
-    _keys(wheel, frozenset({"kind", "name", "sha256", "size"}), "wheel")
+    _keys(
+        wheel,
+        frozenset({"kind", "name", "sha256", "size", "package_assets", "family_notices"}),
+        "wheel",
+    )
     if wheel["kind"] != "wheel":
         _fail("wheel kind must be 'wheel'")
     if wheel["name"] != wheel_asset_name(version):
         _fail("wheel name is not the deterministic release asset name")
     _digest(wheel["sha256"], "wheel sha256")
     _size(wheel["size"], "wheel size")
+    _validate_wheel_contents(wheel, set(resources))
     bundles = _dict(assets["bundles"], "bundles")
     if list(bundles) != sorted(bundles):
         _fail("bundles must be sorted by canonical route ID")
@@ -654,9 +840,9 @@ def verify_release_assets(directory: str | Path, *, core_version: str) -> dict[s
 
     The directory must contain exactly the wheel, selected-route bundles,
     standalone strict ``release.json``, rich ``release-manifest.json``, and
-    ``SHA256SUMS`` named by the index. The Python/TOML-only wheel with its
-    declared embedded stylesheet assets must not embed release metadata and
-    must contain the matching legal files. ``core_version`` must satisfy the
+    ``SHA256SUMS`` named by the index. The wheel's package assets must match
+    both the release metadata and the package declarations. The wheel must
+    contain the matching legal files and family notices. ``core_version`` must satisfy the
     declared core range. Each bundle's first member, ``bundle.json``, must
     confirm its catalog records and core provider references. Verification
     requires the Zstandard codec supplied by ``pyxsd[bundles]``.
@@ -733,35 +919,11 @@ def verify_release_assets(directory: str | Path, *, core_version: str) -> dict[s
     for entry in bundles.values():
         _verify_bundle_records(actual[entry["name"]], entry)
     with zipfile.ZipFile(actual[wheel["name"]]) as archive:
-        names = set(archive.namelist())
-        for metadata_member in (
-            "pyxsd_catalog/release.json",
-            "pyxsd_catalog/release-manifest.json",
-        ):
-            if metadata_member in names:
-                _fail(f"wheel must not embed {metadata_member}")
-        package_members = sorted(name for name in names if name.startswith("pyxsd_catalog/"))
-        for member in package_members:
-            if member.endswith(_PACKAGE_SUFFIXES):
-                continue
-            parts = member.split("/")
-            if (
-                len(parts) >= 4
-                and parts[-2] == "assets"
-                and member.endswith(_PACKAGE_ASSET_SUFFIXES)
-            ):
-                continue
-            _fail(f"wheel package member {member} is not Python, TOML, or a package asset")
-        prefix = f"pyxsd_catalog-{version}.dist-info/licenses/"
-        for entry in typed["legal"]:
-            member = prefix + entry["member"]
-            if member not in names:
-                _fail(f"wheel is missing legal file {entry['member']}")
-            data = archive.read(member)
-            if hashlib.sha256(data).hexdigest() != entry["sha256"] or len(data) != entry["size"]:
-                raise ReleaseMetadataError(
-                    f"wheel legal file {entry['member']} does not match release metadata"
-                )
+        contents = _wheel_contents(archive, version, typed["legal"])
+    if contents["package_assets"] != wheel["package_assets"]:
+        _fail("wheel package asset declarations do not match release metadata")
+    if contents["family_notices"] != wheel["family_notices"]:
+        _fail("wheel family notices do not match release metadata")
     return {
         "version": version,
         "tag": typed["catalog"]["tag"],

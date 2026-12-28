@@ -262,5 +262,6 @@ before declaring the package's license expression, and keep the Python
 distribution metadata and its notices separate from independently distributed
 component licenses and notices. Carry applicable component notices with
 components and offline packs; external resources retain their upstream terms.
-See [NOTICE](../NOTICE), each resource record, [Releasing](releasing.md), and
+See the distribution [NOTICE](../NOTICE), family and component `SOURCES.md`
+files, resource records, [Releasing](releasing.md), and
 the executable examples linked from [README](../README.md).

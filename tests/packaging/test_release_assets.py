@@ -12,6 +12,7 @@ import json
 import re
 import sys
 import tarfile
+import tomllib
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,6 +31,7 @@ from pyxsd.catalog import (
     FormulaPreflight,
     ProviderRecord,
     ResourceCache,
+    ResourceRecord,
     ResourceVerificationError,
     VerifiedResourceStore,
     core_catalog_source,
@@ -65,6 +67,8 @@ BUNDLE_NAME = release.release_asset_name(FORMULA, VERSION, ROUTE)
 OTHER_BUNDLE_NAME = release.release_asset_name(FORMULA, VERSION, OTHER_ROUTE)
 WHEEL_NAME = release.wheel_asset_name(VERSION)
 CORE_XSLT = "catalog:pyxsd/provider/xslt@1"
+SITE_ASSET = "pyxsd_catalog/demo/assets/site.css"
+SITE_NOTICE = "pyxsd_catalog/demo/SOURCES.md"
 
 
 def load_builder():
@@ -83,6 +87,155 @@ def builder():
 
 def _hash_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def test_release_admits_exactly_the_installed_package_resources(builder, tmp_path):
+    package = ROOT / "src" / "pyxsd_catalog"
+    declared = {}
+    for manifest in package.glob("**/manifests/**/*.toml"):
+        raw = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        for name, item in raw.get("resources", {}).items():
+            if "path" in item:
+                identity = f"catalog:{raw['namespace']}/resource/{name}@{item['revision']}"
+                member = f"pyxsd_catalog/{item['path']}"
+                assert member not in declared
+                data = (package / item["path"]).read_bytes()
+                assert (_hash_bytes(data), len(data)) == (item["sha256"], item["byte_size"])
+                declared[member] = (identity, item)
+    discovered = {
+        f"pyxsd_catalog/{record.path}": record
+        for record in Catalog.discover().records.values()
+        if isinstance(record, ResourceRecord) and record.path is not None
+    }
+    candidate = _fake_release_wheel(ROOT, VERSION, tmp_path)
+    wheel = builder._verify_wheel_snapshot(candidate, ROOT, VERSION)
+    admitted = {entry["member"]: entry for entry in wheel["package_assets"]}
+    assert set(admitted) == set(declared) == set(discovered)
+    for member, (identity, item) in declared.items():
+        record = discovered[member]
+        assert str(record.id) == identity
+        assert admitted[member] == {
+            "member": member,
+            "resource_id": identity,
+            "sha256": record.sha256,
+            "size": record.byte_size,
+            "media_type": item["media_type"],
+            "license": item["license"],
+        }
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("digest", "digest"),
+        ("size", "size"),
+        ("media", "media_type"),
+        ("license", "license"),
+        ("invalid-toml", "invalid package manifest"),
+        ("invalid-identity", "identity"),
+        ("invalid-name", "member path"),
+        ("extra", "undeclared"),
+        ("markdown", "undeclared"),
+        ("traversal", "path"),
+        ("missing", "missing"),
+        ("notice", "SOURCES.md"),
+        ("empty-notice", "is empty"),
+        ("orphan-notice", "without owning manifests"),
+        ("duplicate", "duplicate"),
+        ("symlink", "symlink"),
+        ("root-symlink", "symlink"),
+        ("large-notice", "family notice.*size limit"),
+        ("large-manifest", "package manifest.*size limit"),
+        ("many-members", "member or byte limit"),
+        ("valid", None),
+    ],
+)
+def test_release_source_rejects_invalid_package_assets(
+    builder, tmp_path, monkeypatch, change, message
+):
+    family = tmp_path / "src/pyxsd_catalog/demo"
+    (family / "manifests").mkdir(parents=True)
+    (family / "assets").mkdir()
+    data = b"arbitrary binary payload"
+    path = "demo/assets/template.bin"
+    digest = _hash_bytes(data)
+    size = len(data)
+    media = "application/octet-stream"
+    license_field = 'license = "Apache-2.0"\n'
+    if change == "digest":
+        digest = "e" * 64
+    if change == "size":
+        size += 1
+    if change == "media":
+        media = "not a media type"
+    if change == "license":
+        license_field = ""
+    if change == "traversal":
+        path = "demo/assets/../assets/template.bin"
+    if change != "missing":
+        asset = family / "assets/template.bin"
+        if change == "symlink":
+            outside = tmp_path / "outside.bin"
+            outside.write_bytes(data)
+            asset.symlink_to(outside)
+        else:
+            asset.write_bytes(data)
+    if change != "notice":
+        (family / "SOURCES.md").write_text(
+            "" if change == "empty-notice" else "Synthetic asset source.\n",
+            encoding="utf-8",
+        )
+    if change == "orphan-notice":
+        orphan = family.parent / "orphan"
+        orphan.mkdir()
+        (orphan / "SOURCES.md").write_text("An orphan note.\n", encoding="utf-8")
+    if change == "invalid-name":
+        (family / "invalid name.py").write_bytes(b"")
+    if change == "extra":
+        (family / "assets/undeclared.css").write_bytes(data)
+    if change == "markdown":
+        (family / "assets/RANDOM.md").write_bytes(data)
+    resource = (
+        f'revision = "1"\npath = "{path}"\nsha256 = "{digest}"\nbyte_size = {size}\n'
+        f'media_type = "{media}"\n{license_field}'
+    )
+    manifest = 'namespace = "demo"\n[resources.template]\n' + resource
+    if change == "duplicate":
+        manifest += "[resources.second]\n" + resource
+    if change == "invalid-identity":
+        manifest = manifest.replace('namespace = "demo"', "namespace = 42")
+    if change == "invalid-toml":
+        manifest += "[incomplete\n"
+    (family / "manifests/source.toml").write_text(manifest, encoding="utf-8")
+    if change == "root-symlink":
+        package = family.parent
+        moved = tmp_path / "real-package"
+        package.rename(moved)
+        package.symlink_to(moved, target_is_directory=True)
+    if change in {"large-notice", "large-manifest"}:
+        monkeypatch.setattr(
+            release, "_MAX_WHEEL_METADATA_BYTES", 10 if change == "large-notice" else 40
+        )
+    if change == "many-members":
+        monkeypatch.setattr(release, "_MAX_WHEEL_MEMBERS", 2)
+    for name in ("LICENSE", "NOTICE"):
+        (tmp_path / name).write_text("Synthetic legal file.\n", encoding="utf-8")
+    wheel = _fake_release_wheel(tmp_path, VERSION, tmp_path)
+    if message is None:
+        contents = builder._verify_wheel_snapshot(wheel, tmp_path, VERSION)
+        assert contents["package_assets"] == [
+            {
+                "resource_id": "catalog:demo/resource/template@1",
+                "member": f"pyxsd_catalog/{path}",
+                "sha256": digest,
+                "size": size,
+                "media_type": media,
+                "license": "Apache-2.0",
+            }
+        ]
+        return
+    with pytest.raises(RuntimeError, match=message):
+        builder._verify_wheel_snapshot(wheel, tmp_path, VERSION)
 
 
 def _file_info(member: str, data: bytes) -> dict[str, object]:
@@ -176,9 +329,20 @@ def _truncated_bundle_index(raw: bytes) -> bytes:
 def _create_synthetic_release(directory: Path, *, bundles: dict | None = None) -> tuple[Path, dict]:
     directory.mkdir(parents=True, exist_ok=True)
     legal_files = {member: f"legal {member}\n".encode() for member in sorted(release.LEGAL_MEMBERS)}
+    css = b"body { color: black }\n"
+    source = b"Site stylesheet source.\n"
     wheel_bytes = _wheel_bytes(
         legal=legal_files,
-        extra={"pyxsd_catalog/demo/assets/site.css": b"body { color: black }\n"},
+        extra={
+            SITE_ASSET: css,
+            SITE_NOTICE: source,
+            "pyxsd_catalog/demo/manifests/source.toml": (
+                'namespace = "demo"\n[resources.data]\nrevision = "1"\n'
+                'path = "demo/assets/site.css"\n'
+                f'sha256 = "{_hash_bytes(css)}"\nbyte_size = {len(css)}\n'
+                'media_type = "text/css"\nlicense = "MIT"\n'
+            ).encode(),
+        },
     )
     selected = {ROUTE: _bundle_doc()} if bundles is None else bundles
     provisional = {
@@ -199,6 +363,15 @@ def _create_synthetic_release(directory: Path, *, bundles: dict | None = None) -
                 "name": WHEEL_NAME,
                 "sha256": "0" * 64,
                 "size": 0,
+                "package_assets": [
+                    {
+                        **_file_info(SITE_ASSET, css),
+                        "resource_id": RESOURCE,
+                        "media_type": "text/css",
+                        "license": "MIT",
+                    }
+                ],
+                "family_notices": [_file_info(SITE_NOTICE, source)],
             },
             "bundles": selected,
         },
@@ -380,6 +553,8 @@ def test_core_projection_sorts_formulas_and_picks_first_route(tmp_path):
                 "name": WHEEL_NAME,
                 "sha256": "0" * 64,
                 "size": 0,
+                "package_assets": [],
+                "family_notices": [],
             },
             "bundles": {ROUTE: _bundle_doc(ROUTE), OTHER_ROUTE: _bundle_doc(OTHER_ROUTE)},
         },
@@ -705,6 +880,74 @@ def test_release_index_rejects_malformed_metadata(synthetic_release, name, mutat
         release.validate_release_index(document)
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("member", "pyxsd_catalog/demo/assets/../prefix.css", "path"),
+        ("member", 0, "path"),
+        ("resource_id", "catalog:demo/resource/missing@1", "not in catalog_resources"),
+        ("size", 128 * 1024 * 1024 + 1, "size limit"),
+        ("media_type", None, "media_type"),
+        ("license", " \t", "license"),
+    ],
+)
+def test_release_index_rejects_invalid_package_asset_metadata(
+    synthetic_release, field, value, message
+):
+    _, document = synthetic_release
+    document["assets"]["wheel"]["package_assets"][0][field] = value
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.validate_release_index(document)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("member", "pyxsd_catalog/demo/assets/SOURCES.md", "path"),
+        ("member", 0, "path"),
+        ("sha256", "7" * 63, "digest"),
+        ("size", 1024 * 1024 + 1, "size limit"),
+    ],
+)
+def test_release_index_rejects_invalid_notice_metadata(synthetic_release, field, value, message):
+    _, document = synthetic_release
+    document["assets"]["wheel"]["family_notices"][0][field] = value
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.validate_release_index(document)
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        ("package_assets", "unique paths and resource identities"),
+        ("family_notices", "sorted unique paths"),
+    ],
+)
+def test_release_index_rejects_duplicate_package_members(synthetic_release, field, message):
+    _, document = synthetic_release
+    entries = document["assets"]["wheel"][field]
+    entries += entries
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.validate_release_index(document)
+
+
+@pytest.mark.parametrize(
+    ("limit", "maximum", "message"),
+    [
+        ("_MAX_WHEEL_MEMBERS", 1, "too many"),
+        ("_MAX_WHEEL_MEMBERS", 4, "wheel exceeds the member"),
+        ("_MAX_WHEEL_CONTENT_BYTES", 150, "wheel exceeds the member"),
+    ],
+)
+def test_verify_rejects_wheel_exceeding_limits(
+    synthetic_release, monkeypatch, limit, maximum, message
+):
+    directory, _ = synthetic_release
+    monkeypatch.setattr(release, limit, maximum)
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.verify_release_assets(directory, core_version="1.6.0")
+
+
 def test_validate_accepts_archive_and_package_bundle_resources(tmp_path):
     archive_resource = "catalog:demo/resource/archive@1"
     package_resource = "catalog:demo/resource/package@1"
@@ -755,6 +998,8 @@ def test_validate_accepts_archive_and_package_bundle_resources(tmp_path):
                 "name": WHEEL_NAME,
                 "sha256": "0" * 64,
                 "size": 0,
+                "package_assets": [],
+                "family_notices": [],
             },
             "bundles": {ROUTE: bundle},
         },
@@ -957,7 +1202,7 @@ def test_verify_rejects_wheel_with_embedded_release_non_python_or_legal(
         document2,
         lambda members: members.update({"pyxsd_catalog/payload.bin": b"not python or toml"}),
     )
-    with pytest.raises(ReleaseMetadataError, match="Python, TOML, or a package asset"):
+    with pytest.raises(ReleaseMetadataError, match="undeclared"):
         release.verify_release_assets(directory2, core_version="1.6.0")
 
     directory3, document3 = _create_synthetic_release(tmp_path / "release-legal")
@@ -968,6 +1213,85 @@ def test_verify_rejects_wheel_with_embedded_release_non_python_or_legal(
     )
     with pytest.raises(ReleaseMetadataError, match="legal"):
         release.verify_release_assets(directory3, core_version="1.6.0")
+
+
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    [
+        ("asset-bytes", "digest"),
+        ("asset-size", "size"),
+        ("asset-missing", "missing"),
+        ("asset-extra", "undeclared"),
+        ("asset-identity", "declarations"),
+        ("asset-media", "declarations"),
+        ("asset-license", "declarations"),
+        ("asset-index-digest", "declarations"),
+        ("asset-index-size", "declarations"),
+        ("notice-bytes", "family notices"),
+        ("notice-missing", "SOURCES.md"),
+        ("duplicate-member", "duplicate"),
+        ("unsafe-member", "path"),
+        ("outside-package", "undeclared"),
+        ("asset-symlink", "symlink"),
+    ],
+)
+def test_verify_rejects_wheel_package_asset_or_notice_tampering(
+    synthetic_release, mutation, message
+):
+    directory, document = synthetic_release
+    wheel = directory / WHEEL_NAME
+    with zipfile.ZipFile(wheel) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    asset = SITE_ASSET
+    notice = SITE_NOTICE
+    wheel_index = document["assets"]["wheel"]
+    if mutation == "asset-bytes":
+        members[asset] = members[asset].replace(b"black", b"white")
+    elif mutation == "asset-size":
+        members[asset] += b" "
+    elif mutation == "asset-missing":
+        del members[asset]
+    elif mutation == "asset-extra":
+        members["pyxsd_catalog/demo/assets/unpinned.xsl"] = b"unlisted"
+    elif mutation == "asset-identity":
+        other = "catalog:demo/resource/other@1"
+        document["catalog_records"] = sorted([*document["catalog_records"], other])
+        document["catalog_resources"] = sorted([RESOURCE, other])
+        wheel_index["package_assets"][0]["resource_id"] = other
+    elif mutation in ("asset-media", "asset-license", "asset-index-digest", "asset-index-size"):
+        field, value = {
+            "asset-media": ("media_type", "image/png"),
+            "asset-license": ("license", "Apache-2.0"),
+            "asset-index-digest": ("sha256", "f" * 64),
+            "asset-index-size": ("size", 0),
+        }[mutation]
+        wheel_index["package_assets"][0][field] = value
+    elif mutation == "notice-bytes":
+        members[notice] = b"Wrong family notice."
+    elif mutation == "notice-missing":
+        del members[notice]
+    elif mutation == "unsafe-member":
+        members["pyxsd_catalog/demo/../payload.py"] = b""
+    elif mutation == "outside-package":
+        members["another_package/assets/payload.bin"] = b""
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for member, data in sorted(members.items()):
+            if mutation == "asset-symlink" and member == asset:
+                info = zipfile.ZipInfo(member)
+                info.create_system = 3
+                info.external_attr = 0o120777 << 16
+                archive.writestr(info, data)
+            else:
+                archive.writestr(member, data)
+        if mutation == "duplicate-member":
+            with pytest.warns(UserWarning, match="Duplicate name"):
+                archive.writestr(asset, members[asset])
+    raw = wheel.read_bytes()
+    wheel_index.update(sha256=_hash_bytes(raw), size=len(raw))
+    (directory / release.RELEASE_INDEX_NAME).write_bytes(release.canonical_json(document))
+    _rewrite_sums(directory)
+    with pytest.raises(ReleaseMetadataError, match=message):
+        release.verify_release_assets(directory, core_version="1.6.0")
 
 
 def test_verify_rejects_bad_index_and_checksums_sorting(synthetic_release):
@@ -1144,10 +1468,7 @@ def _install_synthetic_builder(builder, monkeypatch, directory: Path) -> tuple[C
     monkeypatch.setattr(
         builder,
         "_snapshot",
-        lambda discovered: (
-            sorted(str(record_id) for record_id in discovered.records),
-            ["catalog:demo/resource/data@1"],
-        ),
+        lambda discovered: _synthetic_snapshot(discovered),
     )
     return catalog, cache_root
 
@@ -1269,7 +1590,13 @@ def test_installed_snapshot_guards(builder, tmp_path, monkeypatch, problem, mess
         version="9.9.9" if problem == "version" else VERSION,
         files=files,
         read_text=Mock(
-            return_value='{"dir_info":{"editable":true}}' if problem == "editable" else None,
+            return_value=(
+                '{"dir_info":{"editable":true}}'
+                if problem == "editable"
+                else '{"archive_info":{}}'
+                if problem == "bytes"
+                else None
+            ),
         ),
         locate_file=lambda name: (
             different_file if problem == "bytes" and name == package_init else source / name
@@ -1389,7 +1716,10 @@ def test_wheel_snapshot_rejects_mismatches_and_forbidden_metadata(builder, tmp_p
         for member in release.LEGAL_MEMBERS
     }
     good = wheel_with({"pyxsd_catalog/__init__.py": b"", **legal})
-    assert builder._verify_wheel_snapshot(good, root, VERSION) is None
+    assert builder._verify_wheel_snapshot(good, root, VERSION) == {
+        "package_assets": [],
+        "family_notices": [],
+    }
     for members, message in (
         ({"pyxsd_catalog/release.json": b"{}\n", **legal}, "embed"),
         ({"pyxsd_catalog/__init__.py": b"", **legal, "pyxsd_catalog/extra.py": b""}, "match"),
@@ -1749,11 +2079,26 @@ def _install_eligibility_builder(builder, monkeypatch, catalog):
     monkeypatch.setattr(
         builder,
         "_snapshot",
-        lambda discovered: (
-            sorted(str(record_id) for record_id in discovered.records),
-            [DEMO_RESOURCE],
-        ),
+        _synthetic_snapshot,
     )
+
+
+def _synthetic_snapshot(discovered):
+    # The synthetic routes still build a wheel from the actual checkout.
+    installed = importlib.metadata.distribution("pyxsd-catalog")
+    embedded = []
+    for member in installed.files:
+        if member.suffix != ".toml" or "manifests" not in member.parts:
+            continue
+        data = tomllib.loads(installed.locate_file(member).read_text(encoding="utf-8"))
+        embedded.extend(
+            f"catalog:{data['namespace']}/resource/{name}@{resource['revision']}"
+            for name, resource in data.get("resources", {}).items()
+            if "path" in resource
+        )
+    records = sorted([*map(str, discovered.records), *embedded])
+    resources = [identity for identity in records if "/resource/" in identity]
+    return records, resources
 
 
 def _forbid_provider_access(monkeypatch):

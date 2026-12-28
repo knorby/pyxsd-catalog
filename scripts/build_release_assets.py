@@ -95,6 +95,20 @@ def _project_version(root: Path) -> str:
     return version
 
 
+def _source_package_files(root: Path) -> dict[str, Path]:
+    source = root / "src"
+    package = source / "pyxsd_catalog"
+    if source.is_symlink() or package.is_symlink():
+        raise RuntimeError(f"catalog package {package} is a symlink")
+    files = {}
+    for path in package.rglob("*"):
+        if path.is_symlink():
+            raise RuntimeError(f"catalog package member {path} is a symlink")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
+            files[path.relative_to(source).as_posix()] = path
+    return files
+
+
 def _verify_installed_snapshot(root: Path, version: str) -> None:
     """Require the installed catalog wheel to match this checkout's source."""
 
@@ -115,13 +129,7 @@ def _verify_installed_snapshot(root: Path, version: str) -> None:
             raise RuntimeError(
                 "release assets require an installed catalog wheel, not an editable checkout"
             )
-    source_root = root / "src"
-    package_root = source_root / "pyxsd_catalog"
-    expected = {
-        path.relative_to(source_root).as_posix(): path
-        for path in package_root.rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-    }
+    expected = _source_package_files(root)
     installed = {
         str(file).replace("\\", "/")
         for file in (distribution.files or ())
@@ -366,36 +374,40 @@ def _build_wheel(root: Path, version: str, out_dir: Path) -> Path:
     return wheel
 
 
-def _verify_wheel_snapshot(wheel: Path, root: Path, version: str) -> None:
-    source_root = root / "src"
-    package_root = source_root / "pyxsd_catalog"
-    expected = {
-        path.relative_to(source_root).as_posix(): path.read_bytes()
-        for path in package_root.rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-    }
-    forbidden = (
-        "pyxsd_catalog/release.json",
-        "pyxsd_catalog/release-manifest.json",
-    )
-    legal_prefix = f"pyxsd_catalog-{version}.dist-info/licenses/"
+def _root_legal_files(root: Path) -> list[dict[str, Any]]:
+    legal = []
+    for member in sorted(release.LEGAL_MEMBERS):
+        raw = (root / member).read_bytes()
+        legal.append({"member": member, "sha256": _digest_bytes(raw), "size": len(raw)})
+    return legal
+
+
+def _verify_wheel_snapshot(
+    wheel: Path, root: Path, version: str
+) -> dict[str, list[dict[str, Any]]]:
+    expected = _source_package_files(root)
+    try:
+        contents = release._package_contents(
+            {member: path.stat().st_size for member, path in expected.items()},
+            lambda member: expected[member].read_bytes(),
+        )
+        _verify_built_wheel(wheel, expected, version, _root_legal_files(root))
+    except release.ReleaseMetadataError as exc:
+        raise RuntimeError(str(exc)) from exc
+    return contents
+
+
+def _verify_built_wheel(
+    wheel: Path, expected: dict[str, Path], version: str, legal: list[dict[str, Any]]
+) -> None:
     with zipfile.ZipFile(wheel) as archive:
-        all_names = set(archive.namelist())
-        for member in forbidden:
-            if member in all_names:
-                raise RuntimeError(f"release wheel must not embed {member}")
-        names = {name for name in all_names if name.startswith("pyxsd_catalog/")}
+        release._wheel_contents(archive, version, legal)
+        names = {name for name in archive.namelist() if name.startswith("pyxsd_catalog/")}
         if names != set(expected):
             raise RuntimeError("release wheel contents do not match the source snapshot")
-        for name, data in expected.items():
-            if archive.read(name) != data:
+        for name, path in expected.items():
+            if archive.read(name) != path.read_bytes():
                 raise RuntimeError(f"release wheel file {name} does not match source")
-        for member in sorted(release.LEGAL_MEMBERS):
-            legal = legal_prefix + member
-            if legal not in all_names:
-                raise RuntimeError(f"release wheel is missing legal file {member}")
-            if archive.read(legal) != (root / member).read_bytes():
-                raise RuntimeError(f"release wheel legal file {member} does not match source")
 
 
 def build_release_assets(
@@ -421,6 +433,10 @@ def build_release_assets(
     catalog = Catalog.discover()
     record_ids, resource_ids = _snapshot(catalog)
     selections = _selected_bundles(catalog, store)
+    with tempfile.TemporaryDirectory(prefix="pyxsd-catalog-wheel-out-") as temporary:
+        built = _build_wheel(root_path, version, Path(temporary))
+        contents = _verify_wheel_snapshot(built, root_path, version)
+        wheel_bytes = built.read_bytes()
     if allow_network:
         _fetch_resources(
             catalog,
@@ -432,11 +448,6 @@ def build_release_assets(
         asset = _build_bundle_asset(catalog, store, out, selection, version)
         bundles[selection.route] = asset
     bundles = dict(sorted(bundles.items()))
-
-    legal = []
-    for member in sorted(release.LEGAL_MEMBERS):
-        raw = (root_path / member).read_bytes()
-        legal.append({"member": member, "sha256": _digest_bytes(raw), "size": len(raw)})
 
     def document(wheel_entry: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -452,16 +463,12 @@ def build_release_assets(
                 "manifest_versions": list(release.MANIFEST_VERSIONS),
                 "provider_protocols": list(release.PROVIDER_PROTOCOLS),
             },
-            "legal": legal,
+            "legal": _root_legal_files(root_path),
             "catalog_records": record_ids,
             "catalog_resources": resource_ids,
             "assets": {"wheel": wheel_entry, "bundles": bundles},
         }
 
-    with tempfile.TemporaryDirectory(prefix="pyxsd-catalog-wheel-out-") as temporary:
-        built = _build_wheel(root_path, version, Path(temporary))
-        _verify_wheel_snapshot(built, root_path, version)
-        wheel_bytes = built.read_bytes()
     wheel_name = release.wheel_asset_name(version)
     (out / wheel_name).write_bytes(wheel_bytes)
     final_document = document(
@@ -470,6 +477,7 @@ def build_release_assets(
             "name": wheel_name,
             "sha256": _digest_bytes(wheel_bytes),
             "size": len(wheel_bytes),
+            **contents,
         }
     )
     release.validate_release_index(final_document)

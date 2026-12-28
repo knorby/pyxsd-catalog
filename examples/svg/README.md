@@ -12,10 +12,10 @@ classes, downloads implicitly, installs a renderer, or puts a renderer brand or
 generator comment in an output file.
 
 The versioned inputs live beside this file: [`drawing.svg`](drawing.svg)
-(nested groups, repeated rectangles, a circle and an ellipse),
-[`sources.toml`](sources.toml) (canonical resource pins) and
-[`SOURCES.md`](SOURCES.md) (W3C provenance, rights, and non-redistribution
-notes).
+(nested groups, repeated rectangles, a circle and an ellipse) and
+[`sources.toml`](sources.toml) (canonical resource pins). The
+[SVG family source notice](../../src/pyxsd_catalog/svg/SOURCES.md) covers W3C
+provenance and redistribution terms.
 
 ## Records and ownership
 
@@ -94,7 +94,7 @@ pyxsd operations describe --target catalog:pyxsd-catalog/schema/svg-tiny-1.2@1 -
    is fetched into `.cache`. The W3C archive is not bundled in the Python wheel,
    source distribution, or repository; an explicitly built selected-route
    content bundle carries the complete archive with its license/NOTICE evidence
-   (its rights terms are recorded in `SOURCES.md`):
+   (see the [SVG family source notice](../../src/pyxsd_catalog/svg/SOURCES.md)):
 
 ```sh
 python -I examples/svg/download_sources.py --cache-root .cache

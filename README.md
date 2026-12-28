@@ -625,7 +625,6 @@ See the [catalog reference](https://pyxsd.knorby.com/catalog.html) and the
 model, source loading, verified resources, schema sources, locks, bundles,
 routes, and setup reports.
 
-Catalog-owned code and published components are Apache-2.0. See
-[NOTICE](NOTICE) for component provenance and upstream terms; the external
-Pandoc grammar component carries its upstream attribution, modification
-notice, and license text.
+Catalog-owned code and published components are Apache-2.0. The distribution
+carries [NOTICE](NOTICE); family and component `SOURCES.md` files record
+provenance and upstream terms beside the records and assets they cover.

@@ -7,8 +7,8 @@ resources. The family manifest
 SHA-256 digest as the declarative `oasis-xml-catalog` resolver of the CityGML
 2.0 schema record.
 
-The component is catalog-owned Apache-2.0 source (see the repository `LICENSE`
-and `NOTICE`). Its revision and publication are independent of the
+The component is catalog-owned Apache-2.0 source (see [SOURCES.md](SOURCES.md)).
+Its revision and publication are independent of the
 `pyxsd-catalog` Python package release: changes to these bytes require a new
 component publication and a reviewed catalog resource revision. It is not
 packaged in the Python wheel or source distribution. Licensing of the XML

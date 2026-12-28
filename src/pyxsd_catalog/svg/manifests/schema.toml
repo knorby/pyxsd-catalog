@@ -1,7 +1,7 @@
 catalog_version = 1
 manifest_id = "svg/schema"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-27"
+manifest_revision = "2026-12-28"
 
 [resources."svg-tiny-1.2"]
 revision = "2008-12-22"
@@ -12,7 +12,7 @@ byte_size = 6331910
 archive_entry = "REC-SVGTiny12-20081222/relaxng/Tiny-1.2.rng"
 entry_sha256 = "e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7"
 media_type = "application/zip"
-license = "W3C document use rules (Copyright (c) 2008 W3C, MIT, ERCIM, Keio) https://www.w3.org/Consortium/Legal/copyright-documents; W3C copyright-software notice in style/W3C-WD.css https://www.w3.org/Consortium/Legal/copyright-software; CC BY-SA 3.0 self-declaration in examples/metadata-license.svg http://creativecommons.org/licenses/by-sa/3.0/"
+license = "W3C document use rules (Copyright (c) 2008 W3C, MIT, ERCIM, Keio) https://www.w3.org/Consortium/Legal/copyright-documents; W3C copyright-software notice in style/W3C-WD.css https://www.w3.org/Consortium/Legal/copyright-software; CC BY-SA 3.0 self-declaration in examples/metadata-license.svg http://creativecommons.org/licenses/by-sa/3.0/; redistribution requires separate clearance and retention of all notices, including W3C liability https://www.w3.org/Consortium/Legal/ipr-notice#Legal_Disclaimer and trademark https://www.w3.org/Consortium/Legal/ipr-notice#W3C_Trademarks notices and the CC BY-SA attribution and share-alike terms"
 role = "SVG Tiny 1.2 grammar archive and RELAX NG closure"
 
 [schemas."svg-tiny-1.2"]

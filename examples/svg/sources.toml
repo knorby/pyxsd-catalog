@@ -9,4 +9,4 @@ origin = "https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/REC-SVGTiny12-200812
 sha256 = "658fc2ba70f56bc342276f229473944f2b0780e8cf0af41564b685261c22ae52"
 byte_size = 6331910
 entry_sha256 = "e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7"
-license = "W3C document use rules (Copyright (c) 2008 W3C, MIT, ERCIM, Keio); see SOURCES.md"
+license = "W3C document use rules (Copyright (c) 2008 W3C, MIT, ERCIM, Keio); see the SVG family source notice"

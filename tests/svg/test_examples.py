@@ -382,7 +382,9 @@ def test_example_files_sources_and_rights_pins() -> None:
     assert schema_section["entry_sha256"] == record.entry_sha256 == ENTRY_SHA256
     assert schema_section["entry"] == record.archive_entry
 
-    sources_md = (EXAMPLE_DIR / "SOURCES.md").read_text(encoding="utf-8").lower()
+    sources_md = (
+        (EXAMPLE_DIR / "../../src/pyxsd_catalog/svg/SOURCES.md").read_text(encoding="utf-8").lower()
+    )
     for token in (
         "658fc2ba",
         "e9048db",

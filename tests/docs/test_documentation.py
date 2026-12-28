@@ -28,12 +28,21 @@ import subprocess
 import sys
 import tarfile
 import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
+from tests.pandoc.fixtures import PANDOC_COMPONENT_ID, PANDOC_COMPONENT_URL, seed_pandoc_component
 
 import pyxsd_catalog
-from pyxsd.catalog import Catalog, FileCatalogSource, ResourceCache, VerifiedResourceStore
+from pyxsd.catalog import (
+    Catalog,
+    FileCatalogSource,
+    ResourceCache,
+    VerifiedResourceStore,
+    build_bundle,
+    resolve_formula,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -631,11 +640,15 @@ def readme_run(tmp_path_factory: pytest.TempPathFactory) -> dict:
     return {"work": work, "env": env, "results": results}
 
 
-def _bundle_notice(path: Path) -> str:
+def _open_bundle(path: Path) -> tarfile.TarFile:
     module = importlib.import_module(
         "compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd"
     )
-    with tarfile.open(fileobj=io.BytesIO(module.decompress(path.read_bytes()))) as archive:
+    return tarfile.open(fileobj=io.BytesIO(module.decompress(path.read_bytes())))
+
+
+def _bundle_notice(path: Path) -> str:
+    with _open_bundle(path) as archive:
         member = archive.extractfile("NOTICE")
         assert member is not None
         return member.read().decode("utf-8")
@@ -675,8 +688,10 @@ def test_readme_blocks_execute_in_document_order(readme_run):
             "https://www.w3.org/Consortium/Legal/copyright-software",
             "http://creativecommons.org/licenses/by-sa/3.0/",
             "https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/REC-SVGTiny12-20081222.zip",
+            "separate clearance",
         ):
             assert phrase in notice, (name, phrase)
+        assert "ubl-invoice-xhtml-xsl" not in notice
     imported = VerifiedResourceStore(ResourceCache(work / "import-cache"))
     assert imported.contains(
         Catalog.discover().get("catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22")
@@ -713,6 +728,44 @@ def test_readme_blocks_execute_in_document_order(readme_run):
     )
 
 
+def test_selected_bundle_notices_and_licenses_follow_their_own_resource_closure(
+    readme_run, tmp_path
+):
+    catalog = Catalog.discover()
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    original = seed_pandoc_component(catalog, store)
+    bundle = tmp_path / "xhtml-docx.tar.zst"
+    build_bundle(
+        resolve_formula(catalog, "catalog:pyxsd-catalog/formula/xhtml-docx@1"),
+        store,
+        bundle,
+        catalog=catalog,
+        transforms=(
+            "catalog:pyxsd-catalog/transform/xhtml-pandoc-ast@1",
+            "catalog:pyxsd-catalog/transform/pandoc-ast-docx@1",
+        ),
+        extension_policy="off",
+    )
+    svg = readme_run["work"] / "staging" / "pyxsd_catalog-svg-png-1.tar.zst"
+    svg_notice = _bundle_notice(svg)
+    notice = _bundle_notice(bundle)
+    assert notice.partition("\nresources:\n")[2] == (
+        f"  {PANDOC_COMPONENT_ID}  GPL-2.0-or-later  {PANDOC_COMPONENT_URL}\n"
+    )
+    svg_rows = svg_notice.partition("\nresources:\n")[2].splitlines()
+    assert len(svg_rows) == 1
+    assert svg_rows[0].split()[0] == "catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22"
+    assert "separate clearance" in svg_rows[0]
+    assert "svg-tiny" not in notice and "ubl-invoice" not in notice
+    assert "pandoc" not in svg_notice.lower() and "ubl-invoice" not in svg_notice
+    with _open_bundle(bundle) as archive, zipfile.ZipFile(io.BytesIO(original)) as component:
+        [license_member] = [name for name in archive.getnames() if name.startswith("licenses/")]
+        [object_member] = [name for name in archive.getnames() if name.startswith("objects/")]
+        assert archive.extractfile(license_member).read() == component.read("COPYING")
+        assert archive.extractfile(object_member).read() == original
+        assert b"Pandoc" in component.read("NOTICE")
+
+
 def test_readme_schema_only_manifest_loads_without_python(tmp_path: Path):
     [(_, toml_fence)] = [
         fence for fence in _fences(README, "toml") if 'namespace = "acme"' in fence[1]
@@ -735,7 +788,7 @@ def test_readme_schema_only_manifest_loads_without_python(tmp_path: Path):
 
 
 def test_svg_rights_and_offline_bundle_documentation_agree():
-    sources = _lower(_text("examples/svg/SOURCES.md"))
+    sources = _lower(_text("src/pyxsd_catalog/svg/SOURCES.md"))
     for phrase in (
         "not bundled** in the python wheel",
         "selected-route offline content bundle",
@@ -768,7 +821,7 @@ def test_svg_rights_and_offline_bundle_documentation_agree():
         "selected-route content bundle carries the complete verified archive",
         "separate clearance",
     ):
-        assert phrase in notice, phrase
+        assert phrase not in notice, phrase
     assert "referenced upstream material (not bundled)" not in notice
     architecture = _lower(_text("docs/architecture.md"))
     for phrase in (

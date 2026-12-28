@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import configparser
 import hashlib
+import importlib.metadata
 import re
 import subprocess
 import tarfile
@@ -15,6 +16,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST_INFO = "pyxsd_catalog-0.1.0.dist-info"
+FAMILY_NOTICES = {
+    f"pyxsd_catalog/{family}/SOURCES.md"
+    for family in ("svg", "xrechnung", "ubl", "xhtml", "pandoc", "opendrive")
+}
 MIGRATED_MANIFESTS = (
     "pyxsd_catalog/bpmn/manifests/schema.toml",
     "pyxsd_catalog/citygml/manifests/schema.toml",
@@ -115,17 +120,6 @@ MIGRATED_SCHEMAS = (
     "ubl",
     "xrechnung",
 )
-# Package-embedded assets: exactly the files the family's resource records
-# declare by package-relative ``path``, pinned by digest in its publication
-# manifest.
-EMBEDDED_ASSETS = {
-    "pyxsd_catalog/xrechnung/assets/invoice-xhtml.xsl": (
-        "99b76515e4aebf96764681ba914696fb5f4a436ef1b5feb61b74da8167b88dd4"
-    ),
-    "pyxsd_catalog/xhtml/assets/package.css": (
-        "32e7cf101b62f644a6113ae15d86ae130ff645d3e890476e3a4050e6182d0cbb"
-    ),
-}
 BACKEND_DEPENDENCIES = {
     "html5lib": ["html5lib>=1.1"],
     "reportlab": ["reportlab>=5,<6"],
@@ -405,13 +399,28 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
 
 def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
     wheel, sdist = distributions
+    manifests, _ = _source_manifests()
+    declared = {}
+    for manifest in manifests.values():
+        for resource in manifest.get("resources", {}).values():
+            if "path" in resource:
+                member = f"pyxsd_catalog/{resource['path']}"
+                assert member not in declared
+                declared[member] = resource
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         assert not any(name.startswith("pyxsd_catalog/xslt/") for name in names)
-        embedded = {name for name in names if "/assets/" in name}
-        assert embedded == set(EMBEDDED_ASSETS)
-        for name, digest in EMBEDDED_ASSETS.items():
-            assert hashlib.sha256(archive.read(name)).hexdigest() == digest
+        embedded = {
+            name
+            for name in names
+            if name.startswith("pyxsd_catalog/") and not name.endswith((".py", ".toml"))
+        }
+        assert embedded == set(declared) | FAMILY_NOTICES
+        for name, record in declared.items():
+            raw = archive.read(name)
+            assert raw == (ROOT / "src" / name).read_bytes()
+            assert hashlib.sha256(raw).hexdigest() == record["sha256"]
+            assert len(raw) == record["byte_size"]
         for name in (
             "pyxsd_catalog/xrechnung/adapters/reportlab.py",
             "pyxsd_catalog/xrechnung/runners/reportlab.py",
@@ -429,10 +438,12 @@ def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
             if member.isfile()
         }
         assert not any(name.startswith("src/pyxsd_catalog/xslt/") for name in files)
-        assert {name for name in files if "/assets/" in name} == {
-            f"src/{name}" for name in EMBEDDED_ASSETS
-        }
-        for name in EMBEDDED_ASSETS:
+        assert {
+            name
+            for name in files
+            if name.startswith("src/pyxsd_catalog/") and not name.endswith((".py", ".toml"))
+        } == {f"src/{name}" for name in set(declared) | FAMILY_NOTICES}
+        for name in declared:
             assert (
                 archive.extractfile(files[f"src/{name}"]).read()
                 == (ROOT / "src" / name).read_bytes()
@@ -441,6 +452,29 @@ def test_wheel_and_sdist_ship_exactly_the_embedded_assets(distributions):
         assert not any(name.startswith("components/xrechnung/") for name in files)
         assert "src/pyxsd_catalog/manifests/xrechnung.toml" not in files
         assert "src/pyxsd_catalog/manifests/profiles.toml" not in files
+
+
+def test_legal_files_accompany_their_content_in_source_wheel_sdist_and_install(distributions):
+    wheel, sdist = distributions
+    installed = importlib.metadata.distribution("pyxsd-catalog")
+    installed_members = {str(path) for path in installed.files}
+    with zipfile.ZipFile(wheel) as wheel_zip, tarfile.open(sdist, "r:gz") as source_tar:
+        for member in sorted(FAMILY_NOTICES):
+            source = (ROOT / "src" / member).read_bytes()
+            assert source.strip()
+            assert wheel_zip.read(member) == source
+            assert source_tar.extractfile(f"pyxsd_catalog-0.1.0/src/{member}").read() == source
+            assert member in installed_members
+            assert installed.locate_file(member).read_bytes() == source
+        for name in ("LICENSE", "NOTICE"):
+            source = (ROOT / name).read_bytes()
+            assert wheel_zip.read(f"{DIST_INFO}/licenses/{name}") == source
+            assert source_tar.extractfile(f"pyxsd_catalog-0.1.0/{name}").read() == source
+        for family in ("citygml", "musicxml"):
+            member = f"components/{family}/SOURCES.md"
+            assert "Apache-2.0" in (ROOT / member).read_text(encoding="utf-8")
+            assert member not in wheel_zip.namelist()
+            assert f"pyxsd_catalog-0.1.0/{member}" not in source_tar.getnames()
 
 
 def test_sdist_pyproject_declares_backend_extras_and_family_entry_points(distributions):
@@ -557,9 +591,8 @@ def test_project_metadata_notice_classifiers_and_ruff_config():
         "ipr-notice#Legal_Disclaimer",
         "ipr-notice#W3C_Trademarks",
         "by-sa/3.0",
-        "not in the wheel or sdist",
     ):
-        assert phrase in notice, phrase
+        assert phrase not in notice, phrase
     classifiers = {
         item.removeprefix("Programming Language :: Python :: ")
         for item in project["classifiers"]

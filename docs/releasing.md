@@ -46,10 +46,9 @@ SHA256SUMS
 
 - `pyxsd_catalog-<version>-py3-none-any.whl`: Python modules, the family
   `manifests/**/*.toml` records, and the package-embedded assets declared by
-  `ResourceRecord.path` (the XRechnung presentation stylesheet with its print rules and
-  the default XHTML package stylesheet), with the package `LICENSE` and
-  `NOTICE` legal files and no component payloads or third-party component
-  terms.
+  `ResourceRecord.path`, plus the owning families' `SOURCES.md` and the
+  package `LICENSE` and `NOTICE`. External component archives travel with the
+  selected bundles that need them.
 - One `pyxsd_catalog-<formula>-<revision>-<route>-<version>.tar.zst` bundle
   per discovered route whose closure declares content, built with verified
   cache bytes only: exact record and resource identities, the complete
@@ -68,7 +67,8 @@ SHA256SUMS
   route. `catalog_records` lists records owned by the catalog distribution.
   Each bundle separates its catalog-owned `records` from `core_providers`,
   whose only supported entry is `catalog:pyxsd/provider/xslt@1`. Verification
-  checks the two lists against the version-1 `bundle.json` record list.
+  checks those lists against the version-1 `bundle.json` record list.
+  The wheel entry pins declared package assets and family notices.
   `release.json` is the strict version-1 projection consumed by
   `pyxsd catalog install` that maps each formula to its default route.
 - `SHA256SUMS`, covering exactly the wheel, every bundle, and both indexes.
@@ -92,7 +92,7 @@ is checksummed where it is staged:
 
 Bundles carry content only, never code, installers, or runtime environments.
 Component notices and license files travel with the bundles that carry them;
-the Python wheel retains only its Apache `LICENSE` and `NOTICE` legal files.
+the Python wheel carries its Apache `LICENSE`, `NOTICE`, and family source notes.
 
 ## Build the release asset directory
 
