@@ -56,8 +56,8 @@ BARE_FORMATS = {
 # Shared XHTML family modules: composition, the family-local resources and
 # WeasyPrint adapters with their transports, and the prepared runner.
 XHTML_MODULES = (
-    "xhtml/composition.py",
     "xhtml/adapters/__init__.py",
+    "xhtml/adapters/composition.py",
     "xhtml/adapters/resources.py",
     "xhtml/adapters/weasyprint.py",
     "xhtml/adapters/fetch.py",
@@ -76,10 +76,11 @@ HTML_MODULES = (
     "html/adapters/__init__.py",
     "html/adapters/html5lib.py",
 )
-# SVG family modules: the import-free adapters package and its two
-# family-local provider modules.
+# SVG family modules: the import-free adapters package, binding integration,
+# and two family-local provider modules.
 SVG_MODULES = (
     "svg/adapters/__init__.py",
+    "svg/adapters/binding.py",
     "svg/adapters/resvg.py",
     "svg/adapters/xhtml.py",
 )
@@ -87,6 +88,7 @@ SVG_MODULES = (
 # family ownership. The data-only root manifests tree carries no package init.
 RETIRED_FLAT_PREFIXES = ("pyxsd_catalog/adapters/",)
 RETIRED_FLAT_FILES = (
+    "pyxsd_catalog/xhtml/composition.py",
     "pyxsd_catalog/manifests/__init__.py",
     "pyxsd_catalog/manifests/core.toml",
     "pyxsd_catalog/manifests/html5lib.toml",

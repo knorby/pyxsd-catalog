@@ -1,12 +1,9 @@
-"""Shared validated SVG Tiny 1.2 drawing boundary for publication adapters.
+"""Static publication operations for validated SVG Tiny 1.2 drawings.
 
-The family profile ``profile/svg-tiny-1.2@1`` validates ``format/svg@1`` with
-``schema/svg-tiny-1.2@1`` (action ``svg-rng``), binds the checked native
-:class:`~pyxsd.relaxng.RelaxNGDocument` as ``svg`` from ``svg-rng`` and gates on
-``svg-valid``. Bare profile or formula runs select no Python collection and
-require no renderer. Callers select T13 policy behavior on ``svg-rng`` through
-``extension_policy`` (``off``, ``report`` or ``enforce``) with a host grant for
-the SVG collection when checks or methods are enabled.
+Compile the pinned ``schema/svg-tiny-1.2@1`` closure through
+:class:`~pyxsd.catalog.SchemaSource`. Compilation is grammar-only by default;
+with a host grant, callers can select the declared SVG extensions and set the
+extension validation policy.
 
 ``static_drawing`` serializes only the authoritative validated lexical tree of
 such a document. It never reopens ``document.source`` or parses replacement
@@ -21,40 +18,21 @@ viewports before rendering. Unsupported content is rejected, never stripped.
 
 from __future__ import annotations
 
-import hashlib
 import math
 import re
-from io import BytesIO
-from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
 from pyxsd import ExtensionValidationIncompleteError
-from pyxsd.catalog import CatalogResourcePolicy
 from pyxsd.nodes import expanded_name
-from pyxsd.pipeline import (
-    AdapterExecutionError,
-    PlanDefinitionError,
-    TransformInput,
-    Validity,
-)
-from pyxsd.pipeline.native import RelaxNgValidator
-from pyxsd.relaxng import RelaxNGDocument, RelaxNGElement, RelaxNGSchema
-from pyxsd.resource_policy import ResourceData
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from pyxsd import ExtensionPolicy, Extensions
+from pyxsd.relaxng import RelaxNGDocument, RelaxNGElement
 
 PROFILE_ID = "catalog:pyxsd-catalog/profile/svg-tiny-1.2@1"
 
 __all__ = [
     "PROFILE_ID",
-    "drawing_from_input",
     "drawing_viewport",
     "static_drawing",
-    "svg_rng_factory",
 ]
 
 _SVG_NS = "http://www.w3.org/2000/svg"
@@ -197,62 +175,6 @@ _NAMED_COLORS = frozenset(
         "yellow",
     )
 )
-
-
-class _SchemaStream(BytesIO):
-    """Named binary stream retaining the verified schema resource identity."""
-
-    def __init__(self, content: bytes, name: str) -> None:
-        super().__init__(content)
-        self.name = name
-
-
-def svg_rng_factory(
-    *,
-    resource: ResourceData,
-    options: Mapping[str, object],
-    resource_policy: object,
-    document: object,
-    extensions: Extensions | None = None,
-    extension_policy: ExtensionPolicy | Literal["off"] | None = None,
-) -> RelaxNgValidator:
-    """Compile the pinned SVG Tiny 1.2 grammar for a pipeline ``rng`` action.
-
-    This is a public ``SchemaFactory`` implementation for ``ActionAdapterRegistry``
-    ``schemas={"rng": svg_rng_factory}`` so profile or formula routes compile the
-    W3C archive entry against the pipeline's verified store and offline resource
-    policy, including all 36 relative includes. Requested catalog ``extensions``
-    and ``extension_policy`` from T13 selection are passed directly to
-    :meth:`~pyxsd.relaxng.RelaxNGSchema.compile`; bare runs pass neither. It performs
-    no downloads and no renderer imports.
-
-    :param resource: Verified schema resource bytes supplied by the pipeline.
-    :param options: Action schema options; must be empty.
-    :param resource_policy: Pipeline ``CatalogResourcePolicy``.
-    :param document: Pipeline document retained by the ``SchemaFactory`` protocol;
-        unused because compilation depends only on verified schema bytes.
-    :param extensions: Optional resolved ``Extensions`` registry from T13 selection.
-    :param extension_policy: Optional ``ExtensionPolicy`` or ``"off"`` from T13.
-    :returns: A ``RelaxNgValidator`` over the compiled pinned grammar.
-    :raises TypeError: ``resource_policy`` is not a ``CatalogResourcePolicy``.
-    :raises PlanDefinitionError: ``options`` is non-empty or ``resource.content``
-        is not the pinned SVG Tiny 1.2 RELAX NG driver member.
-    """
-    if not isinstance(resource_policy, CatalogResourcePolicy):
-        raise TypeError("svg_rng_factory requires a CatalogResourcePolicy resource_policy")
-    if options:
-        raise PlanDefinitionError("svg_rng: unsupported schema options")
-    if hashlib.sha256(resource.content).hexdigest() != _DRIVER_SHA256:
-        raise PlanDefinitionError("svg_rng: resource is not the pinned SVG Tiny 1.2 driver")
-    with _SchemaStream(resource.content, resource.source_id) as stream:
-        schema = RelaxNGSchema.compile(
-            stream,
-            syntax="xml",
-            resource_policy=resource_policy,
-            extensions=extensions,
-            extension_policy=extension_policy,
-        )
-    return RelaxNgValidator(schema)
 
 
 def _split_clark(name: str) -> tuple[str, str]:
@@ -431,8 +353,7 @@ def static_drawing(document: RelaxNGDocument) -> bytes:
     with no generator comments, branding or schema-added metadata. The positive
     static subset and resource bounds are documented at module level.
 
-    :param document: Checked RELAX NG document from ``svg-rng`` binding (or a
-        direct parse of the pinned SVG Tiny 1.2 schema).
+    :param document: Checked RELAX NG document from the pinned SVG Tiny 1.2 schema.
     :returns: UTF-8 encoded ``<svg ...>...</svg>`` XML bytes for PNG or PDF adapters.
     :raises TypeError: ``document`` is not a ``RelaxNGDocument``.
     :raises ValidationError: Base grammar validation or enforced rules failed.
@@ -478,56 +399,3 @@ def drawing_viewport(svg_bytes: bytes) -> tuple[float, float]:
         _viewport_length(root.attrib.get("width"), "width"),
         _viewport_length(root.attrib.get("height"), "height"),
     )
-
-
-def _binding_view_error(message: str) -> AdapterExecutionError:
-    return AdapterExecutionError(message, adapter_id="svg-publication", reason="view")
-
-
-def drawing_from_input(input: TransformInput) -> bytes:
-    """Verify the T14 ``svg`` binding on ``input`` and serialize its checked tree.
-
-    Ownership is verified through the T14 binding contract before calling
-    :func:`static_drawing`: ``input.bindings['svg']`` must be a valid
-    ``BindingView`` from ``svg-rng`` whose ``bound_document`` is the exact checked
-    native document in its ``validated_view`` (same ``checked_document``,
-    ``schema_pool`` and captured XDM snapshot), produced from ``input.document``
-    provenance, with current interpretations. The serialized bytes always come
-    from ``bound_document.root``, never from ``input.document`` or a path.
-
-    :param input: Transform adapter input carrying the profile's ``svg`` binding.
-    :returns: Checked UTF-8 SVG bytes from :func:`static_drawing`.
-    :raises TypeError: ``input`` is not a ``TransformInput``.
-    :raises AdapterExecutionError: The ``svg`` binding is missing, invalid,
-        foreign, mismatched, unverified or stale for ``input.document``.
-    :raises ValidationError: The bound document failed grammar or enforced checks.
-    :raises ValueError: The bound drawing is outside the supported static subset.
-    """
-    if not isinstance(input, TransformInput):
-        raise TypeError("input must be a TransformInput")
-    binding = input.bindings.get("svg")
-    if binding is None:
-        raise _binding_view_error("TransformInput lacks the required svg binding")
-    if binding.source_action != "svg-rng":
-        raise _binding_view_error("svg binding did not originate from svg-rng")
-    if binding.validity is not Validity.VALID:
-        raise _binding_view_error("svg binding is not valid")
-    document = binding.bound_document
-    if not isinstance(document, RelaxNGDocument):
-        raise _binding_view_error("svg binding lacks a RelaxNGDocument bound_document")
-    if not document.interpretations_current:
-        raise _binding_view_error("svg bound_document interpretations are stale")
-    view = binding.validated_view
-    if view is None:
-        raise _binding_view_error("svg binding lacks its T14 validated_view")
-    if view.action_id != "svg-rng":
-        raise _binding_view_error("svg binding validated_view is not svg-rng")
-    if view.checked_document is not document:
-        raise _binding_view_error("svg binding bound_document differs from checked_document")
-    if view.schema_pool is not document.schema:
-        raise _binding_view_error("svg binding schema differs from validated_view schema")
-    if view.source is not input.document.provenance:
-        raise _binding_view_error("svg binding was validated from another input document")
-    if document.to_xdm() is not view.xdm:
-        raise _binding_view_error("svg bound_document does not match the validated XDM view")
-    return static_drawing(document)

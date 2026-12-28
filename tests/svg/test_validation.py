@@ -10,12 +10,13 @@ from pathlib import Path
 import pytest
 
 from pyxsd import ExtensionPolicy, Extensions, HttpClientTransport, Schema, ValidationError
-from pyxsd.catalog import Catalog, ExtensionGrant
+from pyxsd.catalog import Catalog, CatalogId, ExtensionGrant
 from pyxsd.locations import PathStep
 from pyxsd.schemaless import parse_xml
 from pyxsd.validation import IssueSeverity
 from pyxsd_catalog import svg
 from pyxsd_catalog.svg import geometry
+from svg.conftest import PROFILE_ID, make_pipeline, svg_document
 
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
@@ -100,6 +101,46 @@ def _assert_clean_rule_run(doc: object) -> None:
     assert all(
         not issue.code.startswith("extension-rule-") for issue in doc.validation.report.issues
     )
+
+
+def test_declared_enforcement_compiles_the_same_pinned_closure(svg_cache: Path):
+    catalog = _trusted_catalog()
+    source = catalog.schema_source(SCHEMA_ID, cache_root=svg_cache)
+    grammar = source.compile()
+    enforced = _compile_for_mode(svg_cache, "enforce")
+    closure = {(item.canonical_id, item.content_sha256) for item in grammar.dependencies}
+    assert len(closure) == 37
+    assert all(
+        identity.endswith("#catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22")
+        for identity, _ in closure
+    )
+    assert {(item.canonical_id, item.content_sha256) for item in enforced.dependencies} == closure
+
+    drawing = _wrap('<rect width="4" height="3"/><g id="loop"><use xlink:href="#loop"/></g>')
+    bare_doc = grammar.parse(StringIO(drawing))
+    checked_doc = enforced.parse(StringIO(drawing))
+    assert bare_doc.is_valid and checked_doc.is_valid
+    assert not hasattr(bare_doc.root.rect[0], "area")
+    assert checked_doc.root.rect[0].area() == 12.0
+    assert bare_doc.validation.status == "disabled"
+    _assert_clean_rule_run(checked_doc)
+    assert [issue.code for issue in _rule_issues(checked_doc)] == ["circular-use"]
+    with pytest.raises(ValidationError):
+        checked_doc.validation.require_valid()
+
+    pipeline = make_pipeline(catalog, svg_cache)
+    document = svg_document(drawing.encode())
+    report = ExtensionPolicy(extension_validation="report")
+    plan = pipeline.compile(CatalogId.parse(PROFILE_ID), document=document, extension_policy=report)
+    result = pipeline.run(plan, document, extension_policy=report)
+    bound_doc = result.bindings["svg"].bound_document
+    assert {(item.canonical_id, item.content_sha256) for item in bound_doc.schema.dependencies} == (
+        closure
+    )
+    assert bound_doc.root.rect[0].area() == 12.0
+    assert bound_doc.validation.effective_valid
+    assert bound_doc.validation.policy.extension_validation == "report"
+    assert [issue.code for issue in _rule_issues(bound_doc)] == ["circular-use"]
 
 
 def test_local_use_cycle(svg_cache: Path):

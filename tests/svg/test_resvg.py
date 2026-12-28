@@ -37,7 +37,7 @@ from pyxsd.pipeline.documents import ValidatedXdmView
 from pyxsd.pipeline.providers import ProviderExecutionContext
 from pyxsd.providers import ProviderContext
 from pyxsd.providers.local import ProcessCancelledError, ProcessLimitError
-from pyxsd_catalog.svg.publication import drawing_from_input
+from pyxsd_catalog.svg.adapters.binding import drawing_from_input
 from svg.conftest import (
     FIXTURES,
     PNG_FORMAT,

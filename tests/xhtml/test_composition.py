@@ -34,14 +34,13 @@ from pyxsd.pipeline.providers import ProviderExecutionContext
 from pyxsd.providers import ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.xslt import XsltSerializationError
-from pyxsd_catalog.xhtml import composition
-from pyxsd_catalog.xhtml.adapters import resources
+from pyxsd_catalog.xhtml.adapters import composition, resources
+from pyxsd_catalog.xhtml.adapters.composition import XHTML_PACKAGE_FORMAT
 from pyxsd_catalog.xhtml.adapters.resources import (
     XhtmlPackageTransform,
     XhtmlResourcesProvider,
     provider,
 )
-from pyxsd_catalog.xhtml.composition import XHTML_PACKAGE_FORMAT
 from xhtml.conftest import NS
 from xhtml.fakes import (
     ARTICLE_CSS,

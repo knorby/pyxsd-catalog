@@ -1,4 +1,4 @@
-"""Static SVG drawing boundary, RNG factory, and profile policy contract.
+"""Static SVG drawing boundary and declarative schema policy.
 
 The static boundary serializes only the authoritative validated lexical tree of
 a checked SVG Tiny 1.2 drawing and refuses scripts, events, animation, links,
@@ -21,20 +21,8 @@ from pyxsd import (
     HttpClientTransport,
     ValidationError,
 )
-from pyxsd.catalog import (
-    Catalog,
-    CatalogResourcePolicy,
-    ExtensionGrant,
-    FetchMode,
-    ResourceCache,
-    ResourceLimits,
-    VerifiedResourceStore,
-)
-from pyxsd.pipeline import PlanDefinitionError
-from pyxsd.pipeline.native import RelaxNgValidator
+from pyxsd.catalog import Catalog, ExtensionGrant
 from pyxsd.relaxng import RelaxNGDocument, RelaxNGElement, RelaxNGSchema
-from pyxsd.remote import RemoteResourcePolicy
-from pyxsd.resource_policy import ResourceData
 from pyxsd_catalog.svg import publication
 
 NAMESPACE = "pyxsd-catalog"
@@ -89,38 +77,9 @@ def enforce_schema(svg_cache: Path):
     )
 
 
-def _store(svg_cache: Path) -> VerifiedResourceStore:
-    return VerifiedResourceStore(
-        ResourceCache(svg_cache), ResourceLimits(source_bytes=80 * 1024 * 1024)
-    )
-
-
 def _parse(schema: object, xml: str | bytes) -> RelaxNGDocument:
     stream = StringIO(xml) if isinstance(xml, str) else BytesIO(xml)
     return schema.parse(stream)
-
-
-def test_svg_rng_factory_uses_core_archive_policy_without_family_wrapper(svg_cache):
-    assert not hasattr(publication, "_ArchiveMemberPolicy")
-    catalog = Catalog.discover()
-    policy = CatalogResourcePolicy(
-        catalog,
-        RemoteResourcePolicy(),
-        store=_store(svg_cache),
-        fetch_mode=FetchMode.OFFLINE,
-    )
-    resource = policy.read(RESOURCE_ID, base=None, purpose="schema")
-    assert isinstance(resource, ResourceData)
-    validator = publication.svg_rng_factory(
-        resource=resource,
-        options={},
-        resource_policy=policy,
-        document=None,
-    )
-    assert isinstance(validator, RelaxNgValidator)
-    schema = validator.schema
-    document = schema.parse(StringIO((FIXTURES / "shapes.svg").read_text(encoding="utf-8")))
-    assert document.is_valid and document.report.error_count == 0
 
 
 def test_static_drawing_accepts_gradient_paint_through_public_names(svg_cache):
@@ -416,11 +375,11 @@ def test_static_drawing_budgets_and_document_contract(monkeypatch: pytest.Monkey
         publication.static_drawing(stale_doc)
 
 
-def test_profile_policy_and_direct_resource_closure_target_svg_rng(catalog, svg_cache):
+def test_profile_policy_and_direct_resource_closure_target_svg_rng(catalog):
     assert publication.PROFILE_ID == PROFILE_ID
     assert not hasattr(publication, "REQUIREMENT_ID")
     assert "REQUIREMENT_ID" not in publication.__all__
-    for name in ("drawing_from_input", "drawing_viewport", "static_drawing", "svg_rng_factory"):
+    for name in ("drawing_viewport", "static_drawing"):
         doc = getattr(publication, name).__doc__
         assert doc and ":param" in doc and ":returns:" in doc
 
@@ -454,34 +413,3 @@ def test_profile_policy_and_direct_resource_closure_target_svg_rng(catalog, svg_
     assert resource.entry_sha256 == (
         "e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7"
     )
-
-    policy = CatalogResourcePolicy(
-        base,
-        RemoteResourcePolicy(),
-        store=_store(svg_cache),
-        fetch_mode=FetchMode.OFFLINE,
-    )
-    verified = policy.read(RESOURCE_ID, base=None, purpose="schema")
-    assert isinstance(verified, ResourceData)
-    with pytest.raises(TypeError):
-        publication.svg_rng_factory(
-            resource=verified,
-            options={},
-            resource_policy=RemoteResourcePolicy(),
-            document=None,
-        )
-    with pytest.raises(PlanDefinitionError):
-        publication.svg_rng_factory(
-            resource=verified,
-            options={"unsupported": True},
-            resource_policy=policy,
-            document=None,
-        )
-    wrong = ResourceData(verified.source_id, b"not the driver")
-    with pytest.raises(PlanDefinitionError):
-        publication.svg_rng_factory(
-            resource=wrong,
-            options={},
-            resource_policy=policy,
-            document=None,
-        )

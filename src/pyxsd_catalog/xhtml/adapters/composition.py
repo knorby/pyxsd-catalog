@@ -1,4 +1,4 @@
-"""Renderer-independent composition of one XHTML resource package.
+"""Adapt pipeline documents and verified resources for XHTML composition.
 
 The package keeps one primary XHTML member, one verified stylesheet, and the
 nested assets a transform names. Member paths, the optional logical base, and

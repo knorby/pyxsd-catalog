@@ -1,7 +1,7 @@
 """Confined resvg SVG-to-PNG provider, adapter, CLI execution, and validation.
 
 The adapter consumes the checked ``svg`` binding via
-:func:`~pyxsd_catalog.svg.publication.drawing_from_input`, validates target
+:func:`~pyxsd_catalog.svg.adapters.binding.drawing_from_input`, validates target
 pixel dimensions, aspect ratio and byte/pixel/time budgets before launch, and
 runs a supported resvg 0.51.x CLI once through network-denied OS confinement with
 fixed arguments on stdin/stdout. Output container structure is validated
@@ -50,7 +50,7 @@ from pyxsd.providers.local import (
     run_local,
 )
 from pyxsd.xdm import as_xdm
-from pyxsd_catalog.svg.publication import drawing_from_input
+from pyxsd_catalog.svg.adapters.binding import drawing_from_input
 
 if TYPE_CHECKING:
     from collections.abc import Callable

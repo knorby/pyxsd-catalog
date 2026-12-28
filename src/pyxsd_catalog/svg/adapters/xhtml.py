@@ -1,7 +1,7 @@
 """Compose the captured static SVG drawing into a minimal XHTML package.
 
 The transform consumes the checked ``svg`` binding via
-:func:`~pyxsd_catalog.svg.publication.drawing_from_input` and composes a fresh
+:func:`~pyxsd_catalog.svg.adapters.binding.drawing_from_input` and composes a fresh
 ``format/xhtml-package@1`` package with ``drawing.xhtml``, page-local
 ``print.css`` and the exact serialized ``drawing.svg`` bytes. No catalog
 stylesheet, persistent resource registration, raster intermediate, or external
@@ -27,7 +27,8 @@ from pyxsd.pipeline import (
 )
 from pyxsd.providers import ProviderProbe
 from pyxsd.xdm import XdmDocument
-from pyxsd_catalog.svg.publication import drawing_from_input, drawing_viewport
+from pyxsd_catalog.svg.adapters.binding import drawing_from_input
+from pyxsd_catalog.svg.publication import drawing_viewport
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

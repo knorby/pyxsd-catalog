@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
+import re
+import tokenize
 import tomllib
 from pathlib import Path
 
@@ -150,6 +153,80 @@ def test_svg_adapters_are_family_local_modules():
         assert _find_spec(old) is None, old
 
 
+def test_svg_publication_exposes_only_document_operations_and_profile_id():
+    publication = _module("pyxsd_catalog.svg.publication")
+    assert set(publication.__all__) == {"PROFILE_ID", "drawing_viewport", "static_drawing"}
+    for name in ("svg_rng_factory", "_SchemaStream", "drawing_from_input", "_binding_view_error"):
+        assert not hasattr(publication, name), name
+    tree = ast.parse(Path(publication.__file__).read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            imports = (node.module or "",)
+        elif isinstance(node, ast.Import):
+            imports = tuple(alias.name for alias in node.names)
+        else:
+            continue
+        assert not any(
+            name == prefix or name.startswith(f"{prefix}.")
+            for name in imports
+            for prefix in ("pyxsd.pipeline", "pyxsd_catalog.svg.adapters")
+        ), imports
+
+
+def test_svg_adapters_share_the_adapter_owned_binding_check():
+    name = "pyxsd_catalog.svg.adapters.binding"
+    assert _find_spec(name) is not None
+    binding = _module(name)
+    assert binding.drawing_from_input.__module__ == name
+    for adapter_name in ("resvg", "xhtml"):
+        adapter = _module(f"pyxsd_catalog.svg.adapters.{adapter_name}")
+        assert adapter.drawing_from_input is binding.drawing_from_input
+        assert "drawing_from_input" not in adapter.__all__
+
+
+def test_xhtml_resources_uses_adapter_owned_composition():
+    assert _find_spec("pyxsd_catalog.xhtml.composition") is None
+    composition = _module("pyxsd_catalog.xhtml.adapters.composition")
+    resources = _module("pyxsd_catalog.xhtml.adapters.resources")
+    assert resources.build_package is composition.build_package
+    assert resources.build_package.__module__ == composition.__name__
+
+
+@pytest.mark.parametrize(
+    "module_name",
+    [
+        "pyxsd_catalog.svg.publication",
+        "pyxsd_catalog.svg.adapters.binding",
+        "pyxsd_catalog.svg.adapters.resvg",
+        "pyxsd_catalog.svg.adapters.xhtml",
+        "pyxsd_catalog.xhtml.adapters.composition",
+        "pyxsd_catalog.xhtml.adapters.resources",
+        None,
+    ],
+)
+def test_family_integration_has_no_working_notes(module_name):
+    if module_name is None:
+        path = ROOT / "tests" / "svg" / "test_publication_routes.py"
+    else:
+        spec = _find_spec(module_name)
+        assert spec is not None and spec.origin is not None
+        path = Path(spec.origin)
+    with tokenize.open(path) as source:
+        docstrings = (
+            ast.get_docstring(node) or ""
+            for node in ast.walk(ast.parse(source.read()))
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+        )
+        source.seek(0)
+        comments = (
+            token.string
+            for token in tokenize.generate_tokens(source.readline)
+            if token.type == tokenize.COMMENT
+        )
+        pattern = r"\b(?:T\d+|task\s*[-#:]?\s*\d+|temporary\s+rewrite|working[- ]note)\b"
+        assert not any(re.search(pattern, text, re.IGNORECASE) for text in (*docstrings, *comments))
+
+
 def test_xrechnung_reportlab_is_a_family_local_adapter_and_runner():
     adapter = _module("pyxsd_catalog.xrechnung.adapters.reportlab")
     presentation = _module("pyxsd_catalog.xrechnung.presentation")
@@ -225,6 +302,7 @@ FAMILY_MODULES_WITHOUT_OPTIONAL_RENDERERS = (
     "pyxsd_catalog.runners._protocol",
     "pyxsd_catalog.svg",
     "pyxsd_catalog.svg.adapters",
+    "pyxsd_catalog.svg.adapters.binding",
     "pyxsd_catalog.svg.adapters.resvg",
     "pyxsd_catalog.svg.adapters.xhtml",
     "pyxsd_catalog.svg.extensions",
@@ -241,11 +319,11 @@ FAMILY_MODULES_WITHOUT_OPTIONAL_RENDERERS = (
     "pyxsd_catalog.xhtml.adapters._cli",
     "pyxsd_catalog.xhtml.adapters._cli_hook",
     "pyxsd_catalog.xhtml.adapters._pdf",
+    "pyxsd_catalog.xhtml.adapters.composition",
     "pyxsd_catalog.xhtml.adapters.fetch",
     "pyxsd_catalog.xhtml.adapters.resources",
     "pyxsd_catalog.xhtml.adapters.runner",
     "pyxsd_catalog.xhtml.adapters.weasyprint",
-    "pyxsd_catalog.xhtml.composition",
     "pyxsd_catalog.xhtml.runners",
     "pyxsd_catalog.xhtml.runners.weasyprint",
     "pyxsd_catalog.xrechnung",

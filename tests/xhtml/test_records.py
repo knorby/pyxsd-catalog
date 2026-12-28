@@ -55,8 +55,8 @@ PUBLICATION = PACKAGE / "xhtml" / "manifests" / "publication.toml"
 XHTML_PACKAGE_CSS = f"{NS}/resource/xhtml-package-css@1"
 WEASY_PROVIDER_ID = f"{NS}/provider/weasyprint@1"
 XHTML_MODULES = (
-    "composition.py",
     "adapters/__init__.py",
+    "adapters/composition.py",
     "adapters/resources.py",
     "adapters/weasyprint.py",
     "adapters/fetch.py",

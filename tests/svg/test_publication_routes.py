@@ -82,6 +82,7 @@ from pyxsd.providers.local import (
     ProcessTimeoutError,
 )
 from pyxsd.xdm import XdmDocument
+from pyxsd_catalog.svg.adapters.binding import drawing_from_input
 from pyxsd_catalog.svg.publication import static_drawing
 from svg.conftest import (
     CLI_REQUIREMENT_ID,
@@ -269,7 +270,7 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
         assert record.provenance.entry_point == "pyxsd-catalog"
         assert record.provenance.base_directory is None
         assert record.provenance.package == PackageLocator("pyxsd_catalog", "")
-    # T13's declarative SVG schema, resource, format, and operations collection remain.
+    # The SVG schema declares both its resource closure and its extension collection.
     assert "installed:pyxsd-catalog:pyxsd-catalog:svg/operations" in catalog.sources
     schema = catalog.get(SCHEMA_ID)
     assert str(schema.resource.to_id()) == RESOURCE_ID
@@ -1377,39 +1378,50 @@ def _input_for(schema, xml: bytes, label: str = "drawing.svg") -> TransformInput
 
 
 def test_drawing_boundary_ownership_checks_preserve_binding_contract(bare_schema, svg_cache):
-    from pyxsd_catalog.svg import publication
-
     shapes = (FIXTURES / "shapes.svg").read_bytes()
     doc = bare_schema.parse(BytesIO(shapes), capture_xdm=True)
     real = _input_for(bare_schema, shapes)
-    assert publication.drawing_from_input(real) == publication.static_drawing(doc)
-    with pytest.raises(TypeError):
-        publication.drawing_from_input(object())
-    with pytest.raises(AdapterExecutionError):
-        publication.drawing_from_input(TransformInput(real.document, {}, {}))
+    assert drawing_from_input(real) == static_drawing(doc)
+    with pytest.raises(TypeError, match="input must be a TransformInput"):
+        drawing_from_input(object())
+    with pytest.raises(AdapterExecutionError, match="lacks the required svg binding") as missing:
+        drawing_from_input(TransformInput(real.document, {}, {}))
+    assert missing.value.adapter_id == "svg-publication"
+    assert missing.value.reason == "view"
 
     binding = real.bindings["svg"]
+    doc = binding.bound_document
     view = binding.validated_view
     other_doc = svg_document((FIXTURES / "changed.svg").read_bytes(), "other.svg")
-    with pytest.raises(AdapterExecutionError):
-        publication.drawing_from_input(TransformInput(other_doc, {"svg": binding}, {}))
+    with pytest.raises(AdapterExecutionError, match="validated from another input document"):
+        drawing_from_input(TransformInput(other_doc, {"svg": binding}, {}))
 
-    def reject(b: BindingView) -> None:
-        with pytest.raises(AdapterExecutionError):
-            publication.drawing_from_input(TransformInput(real.document, {"svg": b}, {}))
+    def reject(b: BindingView, message: str) -> None:
+        with pytest.raises(AdapterExecutionError, match=message) as rejected:
+            drawing_from_input(TransformInput(real.document, {"svg": b}, {}))
+        assert rejected.value.reason == "view"
+        assert rejected.value.adapter_id == "svg-publication"
 
     reject(
         BindingView(
             "svg", doc.root, Validity.VALID, "other-rng", validated_view=view, bound_document=doc
-        )
+        ),
+        "did not originate from svg-rng",
     )
     reject(
         BindingView(
             "svg", doc.root, Validity.INVALID, "svg-rng", validated_view=view, bound_document=doc
-        )
+        ),
+        "svg binding is not valid",
     )
-    reject(BindingView("svg", object(), Validity.VALID, "svg-rng"))
-    reject(BindingView("svg", doc.root, Validity.VALID, "svg-rng", bound_document=doc))
+    reject(
+        BindingView("svg", object(), Validity.VALID, "svg-rng"),
+        "lacks a RelaxNGDocument bound_document",
+    )
+    reject(
+        BindingView("svg", doc.root, Validity.VALID, "svg-rng", bound_document=doc),
+        "svg binding lacks its .*validated_view",
+    )
     reject(
         BindingView(
             "svg",
@@ -1424,7 +1436,8 @@ def test_drawing_boundary_ownership_checks_preserve_binding_contract(bare_schema
                 checked_document=doc,
             ),
             bound_document=doc,
-        )
+        ),
+        "validated_view is not svg-rng",
     )
     other_checked = bare_schema.parse(
         BytesIO((FIXTURES / "changed.svg").read_bytes()), capture_xdm=True
@@ -1443,7 +1456,8 @@ def test_drawing_boundary_ownership_checks_preserve_binding_contract(bare_schema
                 checked_document=other_checked,
             ),
             bound_document=doc,
-        )
+        ),
+        "bound_document differs from checked_document",
     )
     other_schema = (
         Catalog.discover()
@@ -1464,7 +1478,8 @@ def test_drawing_boundary_ownership_checks_preserve_binding_contract(bare_schema
                 checked_document=doc,
             ),
             bound_document=doc,
-        )
+        ),
+        "binding schema differs from validated_view schema",
     )
     fresh_xdm = XdmDocument.parse(shapes)
     reject(
@@ -1481,13 +1496,14 @@ def test_drawing_boundary_ownership_checks_preserve_binding_contract(bare_schema
                 checked_document=doc,
             ),
             bound_document=doc,
-        )
+        ),
+        "bound_document does not match the validated XDM view",
     )
     stale_input = _input_for(bare_schema, shapes)
     stale = stale_input.bindings["svg"].bound_document
     stale.root.set_attribute("width", "130")
-    with pytest.raises(AdapterExecutionError):
-        publication.drawing_from_input(stale_input)
+    with pytest.raises(AdapterExecutionError, match="bound_document interpretations are stale"):
+        drawing_from_input(stale_input)
 
 
 def test_svg_xhtml_provider_composes_exact_package_and_errors(bare_schema, monkeypatch):

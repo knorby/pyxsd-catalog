@@ -2,7 +2,7 @@
 
 Provider discovery and transform record translation live here; the
 renderer-independent package composition lives in
-:mod:`pyxsd_catalog.xhtml.composition`. The provider is vocabulary-neutral:
+:mod:`pyxsd_catalog.xhtml.adapters.composition`. The provider is vocabulary-neutral:
 which document member, stylesheet, and assets a package holds is declared by
 the transform record that uses it, never by this module.
 """
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from pyxsd.pipeline.errors import AdapterExecutionError, CapabilityUnavailable, Remediation
 from pyxsd.providers import ProviderProbe
-from pyxsd_catalog.xhtml.composition import XHTML_PACKAGE_FORMAT, build_package
+from pyxsd_catalog.xhtml.adapters.composition import XHTML_PACKAGE_FORMAT, build_package
 
 if TYPE_CHECKING:
     from pyxsd.catalog import ResolvedResource, TransformRecord
