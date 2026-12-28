@@ -953,10 +953,10 @@ def test_readme_documents_current_route_and_resource_contracts():
 
 
 def _layout_members(layout: str) -> set[str]:
-    """Expand the documented layout into package-relative production paths.
+    """Expand the layout examples into package-relative paths.
 
     A line lists one or more family directories (``a/ b/``) and the members
-    they hold. ``dir/`` claims the whole directory; ``dir/{a,b}.py`` expands;
+    they hold. ``dir/`` names a directory; ``dir/{a,b}.py`` expands;
     a trailing parenthetical is prose.
     """
     documented: set[str] = set()
@@ -979,36 +979,49 @@ def _layout_members(layout: str) -> set[str]:
     return documented
 
 
-def test_architecture_matches_the_current_module_layout_and_ownership():
-    text = _lower(_text("docs/architecture.md"))
-    layout = _text("docs/architecture.md").split("```text\n", 1)[1].split("```", 1)[0]
+def _assert_architecture_layout(architecture: str, package: Path) -> None:
+    layout = architecture.split("```text\n", 1)[1].split("```", 1)[0]
     documented = _layout_members(layout)
-    assert "xhtml/composition.py" not in text and "svg_rng_factory" not in text
-    package = ROOT / "src" / "pyxsd_catalog"
-    actual = {
-        path.relative_to(package).as_posix()
-        for path in package.rglob("*")
-        if path.is_file()
-        and "__pycache__" not in path.parts
-        and path.name != "__init__.py"
-        and path.suffix in {".py", ".toml"}
-    }
-    covered = {
-        actual_path
-        for actual_path in actual
-        if any(actual_path == item or actual_path.startswith(item) for item in documented)
-    }
-    # Every production module and manifest is accounted for by the layout,
-    # every documented file exists, and the moved modules are where the
-    # layout says.
-    assert actual - covered == set(), sorted(actual - covered)
     assert {
+        "catalog.py",
         "manifests/formats.toml",
+        "release.py",
+        "runners/_protocol.py",
+        "svg/adapters/",
+        "xhtml/adapters/",
+    } <= documented
+    for item in documented:
+        path = package / item
+        assert path.is_dir() if item.endswith("/") else path.is_file(), item
+    for item in (
         "svg/adapters/binding.py",
         "xhtml/adapters/composition.py",
-    } <= covered
-    for item in documented:
-        assert (package / item).exists(), item
+    ):
+        assert (package / item).is_file(), item
+    for item in ("adapters", "xhtml/composition.py"):
+        assert not (package / item).exists(), item
+
+    manifests(package)
+    for module in package.rglob("*.py"):
+        relative = module.relative_to(package)
+        assert {"assets", "manifests"}.isdisjoint(relative.parts[:-1]), (
+            f"Python module in a data directory: {relative}"
+        )
+        assert module.stem.isidentifier(), f"Invalid module name: {relative}"
+        for parent in module.parents:
+            assert parent.name.isidentifier(), f"Invalid package name: {parent}"
+            assert (parent / "__init__.py").is_file(), (
+                f"Missing package initializer for {relative}: {parent.relative_to(package)}"
+            )
+            if parent == package:
+                break
+
+
+def test_architecture_matches_the_current_module_layout_and_ownership():
+    architecture = _text("docs/architecture.md")
+    _assert_architecture_layout(architecture, ROOT / "src" / "pyxsd_catalog")
+    text = _lower(architecture)
+    assert "xhtml/composition.py" not in text and "svg_rng_factory" not in text
     for concept, phrases in {
         "core-owned xslt provider": ("core supplies `catalog:pyxsd/provider/xslt@1`",),
         "guarantees and preserves": ("`guarantees`", "`preserves`", "every transform"),
@@ -1026,6 +1039,87 @@ def test_architecture_matches_the_current_module_layout_and_ownership():
         "requires its own stylesheet",
     ):
         assert stale not in text, stale
+
+
+@pytest.fixture
+def architecture_probe_package(tmp_path: Path) -> Path:
+    return shutil.copytree(
+        ROOT / "src" / "pyxsd_catalog",
+        tmp_path / "pyxsd_catalog",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+
+
+def test_architecture_layout_accepts_new_contributions(architecture_probe_package: Path):
+    package = architecture_probe_package
+    schema = package / "foo/manifests/schema.toml"
+    schema.parent.mkdir(parents=True)
+    schema.write_text(
+        """catalog_version = 1
+namespace = "pyxsd-catalog"
+manifest_id = "foo/schema"
+manifest_revision = "1"
+
+[schemas.foo]
+revision = "1"
+language = "xsd"
+resource = "resource/foo-xsd@1"
+
+[resources.foo-xsd]
+revision = "1"
+url = "https://example.org/foo.xsd"
+sha256 = "06baa0abfd9229015ebe96ec743ca2a891ded432fece6b577eb8fbf7f756a802a"
+media_type = "application/xml"
+license = "CC0-1.0"
+""",
+        encoding="utf-8",
+    )
+    (package / "manifests/extra-bare.toml").write_text(
+        """catalog_version = 1
+namespace = "pyxsd-catalog"
+manifest_id = "extra-bare"
+manifest_revision = "1"
+
+[formats.architecture-probe]
+revision = "1"
+description = "Synthetic binary format."
+representation = "binary"
+media_type = "application/x-architecture-probe"
+""",
+        encoding="utf-8",
+    )
+    architecture = _text("docs/architecture.md")
+    _assert_architecture_layout(architecture, package)
+
+    (package / "foo/__init__.py").touch()
+    (package / "foo/operations.py").write_text('"""Family operations."""\n', encoding="utf-8")
+    _assert_architecture_layout(architecture, package)
+
+
+@pytest.mark.parametrize(
+    ("relative", "contents", "error"),
+    [
+        (
+            "foo/manifests/schema.toml",
+            'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+            'manifest_id = "wrong/schema"\nmanifest_revision = "1"\n',
+            "foo/manifests/schema.toml",
+        ),
+        ("manifests/nested/extra.toml", "", "manifests/nested/extra.toml"),
+        ("manifests/helper.py", "", "Python module in a data directory"),
+        ("foo/helper.py", "", "Missing package initializer"),
+        ("bad-name.py", "", "Invalid module name"),
+        ("bad-name/__init__.py", "", "Invalid package name"),
+    ],
+)
+def test_architecture_layout_rejects_invalid_source(
+    architecture_probe_package: Path, relative: str, contents: str, error: str
+):
+    path = architecture_probe_package / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(contents, encoding="utf-8")
+    with pytest.raises(AssertionError, match=re.escape(error)):
+        _assert_architecture_layout(_text("docs/architecture.md"), architecture_probe_package)
 
 
 def test_release_guide_selects_eligible_routes_with_content_closures():

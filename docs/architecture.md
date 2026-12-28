@@ -32,7 +32,9 @@ content change still advances `manifest_revision` and the manifest digest.
 Duplicate logical IDs fail deterministically regardless of their physical
 paths.
 
-The family layout under `src/pyxsd_catalog/` is:
+This layout shows shared modules and examples of family organization under
+`src/pyxsd_catalog/`. New family modules and manifests follow the same
+structure without requiring an update to this diagram:
 
 ```text
 pyxsd_catalog/                          catalog.py, release.py
