@@ -152,7 +152,7 @@ def test_missing_matplotlib_is_503(isolated):
     with TestClient(application) as client:
         response = client.get("/render/one?format=png")
     assert response.status_code == 503
-    assert "examples-matplotlib" in response.text
+    assert "--with matplotlib" in response.text
 
 
 def test_default_sample_inventory_lists_the_pinned_networks():

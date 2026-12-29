@@ -6,7 +6,7 @@ semantic tree supplies each element's tag (task, gateway, event) and name,
 and the DI tree supplies ``dc:Bounds`` and ``di:waypoint`` coordinates.
 BPMN DI is authoritative -- no auto-layout is attempted.
 
-Run from a pyxsd checkout after fetching the pinned catalog resources::
+Run from a pyxsd-catalog checkout after fetching the pinned resources::
 
     uv run python examples/bpmn/render_svg.py <file.bpmn> [-o out.svg]
 """

@@ -17,7 +17,7 @@ Python, so the example also shows how much of a CAD/GIS pipeline is just
 
 ## Setup
 
-From a pyxsd checkout:
+From a pyxsd-catalog checkout:
 
 ```console
 $ uv run python examples/opendrive/download_sources.py \

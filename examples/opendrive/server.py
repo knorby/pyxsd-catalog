@@ -260,7 +260,7 @@ def create_app(
         except FileNotFoundError as exc:
             raise _unavailable() from exc
         except ImportError as exc:
-            raise HTTPException(503, "Install the examples-matplotlib group") from exc
+            raise HTTPException(503, "Rerun with --with matplotlib to render PNG output") from exc
         except (PyXSDError, ValueError, LookupError, ParseError, DefusedXmlException):
             return JSONResponse(_input_error(), status_code=422)
 

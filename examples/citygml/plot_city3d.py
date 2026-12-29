@@ -7,11 +7,11 @@ absolute elevation and the building's ``measuredHeight``; walls and roofs
 then read as one shaded mass.
 
 matplotlib is imported inside :func:`plot_city_3d` so importing this module
-(and the SVG plan renderer) never needs the ``examples-matplotlib`` group.
+(and the SVG plan renderer) never needs Matplotlib until a 3D plot is drawn.
 
 Run it directly::
 
-    uv run python examples/citygml/plot_city3d.py [sample.gml] [-o out.png]
+    uv run --with matplotlib python examples/citygml/plot_city3d.py [sample.gml] [-o out.png]
 """
 
 from __future__ import annotations
