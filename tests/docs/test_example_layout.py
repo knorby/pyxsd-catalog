@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ast
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -90,6 +93,31 @@ def test_family_readme_local_links_resolve(family):
             continue
         destination = (readme.parent / relative).resolve()
         assert destination.exists(), f"{readme}: broken local link {target!r}"
+
+
+def test_family_tests_import_example_sources_outside_the_checkout(tmp_path):
+    environment = os.environ.copy()
+    environment.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "--collect-only",
+            "-q",
+            str(ROOT / "tests/bpmn/test_example_examples.py"),
+        ],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_docs_describe_family_servers_not_domain_dispatch():
