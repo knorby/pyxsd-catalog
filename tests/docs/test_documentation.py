@@ -406,7 +406,19 @@ def test_every_executable_documentation_block_is_covered_by_a_runner():
         for path in _markdown_files()
         if _fences(path.read_text(encoding="utf-8"), "sh", "python")
     }
-    assert executable == {"README.md", "examples/svg/README.md", "docs/releasing.md"}
+    # Application Python walkthroughs are covered by each source family's
+    # example tests; find their owners from the server modules.
+    application_readmes = {
+        path.with_name("README.md").relative_to(ROOT).as_posix()
+        for path in ROOT.glob("examples/*/server.py")
+    }
+    for readme in executable & application_readmes:
+        assert (ROOT / "tests" / Path(readme).parent.name / "test_example_examples.py").is_file()
+    assert executable - application_readmes == {
+        "README.md",
+        "examples/svg/README.md",
+        "docs/releasing.md",
+    }
     contributing = _text("CONTRIBUTING.md")
     assert not _fences(contributing, "sh", "python"), "CONTRIBUTING uses console procedures only"
     assert _fences(contributing, "console"), "CONTRIBUTING keeps its operator procedures"

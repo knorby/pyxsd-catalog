@@ -184,11 +184,14 @@ These focused modules never skip when selected through the harness: provide
 (if pre-publication). Point `TMPDIR` at an existing directory outside both
 checkouts (the harness refuses a `TMPDIR` inside a checkout).
 
-**Example families that live in core** (from the core checkout, using the same
-installed wheels, plus `fastapi`, `httpx`, and `matplotlib`). The BPMN,
-CityGML, MusicXML, OpenDRIVE, and XRechnung examples select `pyxsd-catalog`
-records through their `sources.toml` pins. Point `TMPDIR` at an existing
-scratch directory before fetching and testing. The CityGML and MusicXML
+**Family applications** live in this checkout; see the
+[application guide](docs/examples.md) for each command and source notice.
+The installed suite adds `fastapi`, `httpx`, and `matplotlib` for the
+application tests; the catalog's published backend extras are unchanged.
+The standard installed suite covers the offline cases. The
+`example_resources` tests use explicit downloads: follow each application's
+source instructions before selecting them. Point `TMPDIR` at the same existing
+scratch directory when fetching and testing. The CityGML and MusicXML
 catalog-owned OASIS mappings are publication-gated until their component
 publication commit is live; seed their verified bytes offline from a local
 `pyxsd-catalog` checkout with `PYXSD_CATALOG_COMPONENT_ROOT` (or pass
@@ -196,12 +199,12 @@ publication commit is live; seed their verified bytes offline from a local
 
 ```console
 $ export PYXSD_CATALOG_COMPONENT_ROOT=/path/to/pyxsd-catalog
-$ for family in bpmn citygml musicxml opendrive xrechnung; do
-$   python -m "examples.$family.download_sources" || exit
-$ done
-$ python -m pytest -q -rs tests/test_{bpmn,citygml,musicxml,opendrive,xrechnung}_examples.py \
-      tests/test_example_sources.py tests/test_xrechnung_server.py
+$ python -m pytest -q -rs -m example_resources
 ```
+
+After all family resources are available, set `PYXSD_RUN_EXAMPLE_RESOURCES=1`
+to include them in `scripts/test_installed_wheel.py --mode suite`; this
+additional gate requires every selected test to run.
 
 ## What you can contribute
 

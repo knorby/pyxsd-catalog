@@ -207,8 +207,10 @@ def test_harness_names_no_retired_identity_or_flat_layout():
         assert retired not in source, retired
 
 
-def test_suite_mode_installs_the_backend_extras_only(tmp_path, harness, monkeypatch):
-    """The suite install command names the core extras and exactly the backend extras."""
+def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
+    tmp_path, harness, monkeypatch
+):
+    """Application dependencies are installed by the suite, without a new extra."""
     core = tmp_path / "pyxsd-1.5.0-py3-none-any.whl"
     core.write_bytes(b"core candidate")
     catalog = tmp_path / "pyxsd_catalog-0.1.0-py3-none-any.whl"
@@ -253,6 +255,9 @@ def test_suite_mode_installs_the_backend_extras_only(tmp_path, harness, monkeypa
         "pytest-cov",
         "pyyaml",
         "pypdfium2",
+        "fastapi>=0.115,<1",
+        "httpx>=0.28,<1",
+        "matplotlib>=3.9,<4",
     ]
 
 
@@ -601,8 +606,10 @@ def _resvg_executable() -> str:
     return resolved
 
 
-@pytest.mark.parametrize("mode", ["suite", "core-only"])
-def test_configure_suite_env_and_run_gates_modes(mode, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("mode", "example_resources"), [("suite", False), ("suite", True), ("core-only", False)]
+)
+def test_configure_suite_env_and_run_gates_modes(mode, example_resources, tmp_path, monkeypatch):
     real_resvg = _resvg_executable()
     mod = _fresh_harness(f"t23_harness_gates_{mode}")
     work = tmp_path / f"work-{mode}"
@@ -647,6 +654,10 @@ def test_configure_suite_env_and_run_gates_modes(mode, tmp_path, monkeypatch):
     monkeypatch.delenv("PYXSD_REQUIRE_RESVG", raising=False)
     monkeypatch.delenv("PYXSD_REQUIRE_PANDOC", raising=False)
     monkeypatch.delenv("PYXSD_WEASYPRINT_CLI", raising=False)
+    if example_resources:
+        monkeypatch.setenv("PYXSD_RUN_EXAMPLE_RESOURCES", "1")
+    else:
+        monkeypatch.delenv("PYXSD_RUN_EXAMPLE_RESOURCES", raising=False)
     if mode == "suite":
         monkeypatch.setenv("PYXSD_RESVG_CLI", real_resvg)
     else:
@@ -676,6 +687,16 @@ def test_configure_suite_env_and_run_gates_modes(mode, tmp_path, monkeypatch):
         assert len(pandoc_envs) == 1
         assert install_envs[0]["PYXSD_RESVG_CLI"] == os.path.abspath(real_resvg)
         assert install_envs[0]["PYXSD_REQUIRE_PANDOC"] == "1"
+        (catalog_gate,) = [cmd for cmd, _ in run_records if "--junitxml=catalog-only.xml" in cmd]
+        assert catalog_gate[-3:-1] == ["-m", "not example_resources"]
+        example_gates = [
+            cmd for cmd, _ in run_records if "--junitxml=family-example-resources.xml" in cmd
+        ]
+        if example_resources:
+            (example_gate,) = example_gates
+            assert example_gate[-3:-1] == ["-m", "example_resources"]
+        else:
+            assert not example_gates
     else:
         assert pandoc_envs == []
         assert "PYXSD_REQUIRE_PANDOC" not in install_envs[0]

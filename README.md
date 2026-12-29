@@ -60,6 +60,9 @@ runnable [SVG example family](examples/svg/README.md) exercises schema-only
 use, operations, discovered routes, locks, and the Python, CLI, and MCP
 surfaces end to end.
 
+The [family application guide](docs/examples.md) covers rendering and local
+servers for BPMN, CityGML, MusicXML, OpenDRIVE, and XRechnung.
+
 `SchemaSource.compile` caches successful compilations per process. A `Schema`
 must not be parsed concurrently or reentrantly; applications that parse from
 multiple threads or tasks request `fresh=True` or compile separate instances

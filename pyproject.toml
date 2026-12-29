@@ -60,8 +60,9 @@ include = [
     "/scripts/generate_route_matrix.py",
     "/src",
     "/tests",
-    "/examples/svg",
+    "/examples",
     "/docs/architecture.md",
+    "/docs/examples.md",
     "/docs/releasing.md",
     "/docs/routes.md",
     "/CHANGELOG.md",
@@ -85,6 +86,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["example_resources: requires an explicitly populated family example cache"]
 
 [tool.coverage.run]
 branch = true

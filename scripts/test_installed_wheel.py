@@ -372,6 +372,9 @@ def run_gates(args, work):
             "pytest-cov",
             "pyyaml",
             "pypdfium2",
+            "fastapi>=0.115,<1",
+            "httpx>=0.28,<1",
+            "matplotlib>=3.9,<4",
         ]
     subprocess.run(
         ["uv", "--no-config", "pip", "install", "--python", str(python), *packages],
@@ -539,7 +542,17 @@ print("lazy-base SVG metadata discovery OK (no extras, no processes, no cache wr
             *(f"--ignore={ROOT / path}" for path in CROSS_FILES),
             *suite_deselections(args.exclude_darwin_sandbox),
         )
-        pytest_gate(run, work, "catalog-only", ("tests",), (*cov, *excluded))
+        pytest_gate(
+            run, work, "catalog-only", ("tests",), (*cov, *excluded, "-m", "not example_resources")
+        )
+        if env.get("PYXSD_RUN_EXAMPLE_RESOURCES") == "1":
+            pytest_gate(
+                run,
+                work,
+                "family-example-resources",
+                ("tests",),
+                (*cov, *excluded, "--cov-append", "-m", "example_resources"),
+            )
         pytest_gate(
             run, work, "cross-distribution", (*CROSS_FILES, *CROSS_NODES), (*cov, "--cov-append")
         )
