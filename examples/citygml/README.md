@@ -23,7 +23,6 @@ wrapper).
 ```console
 $ uv run python examples/citygml/download_sources.py \
     --only citygml-schema --only citygml-samples
-$ uv sync --with matplotlib   # only needed for plot_city3d.py
 ```
 
 The catalog manifest (`src/pyxsd_catalog/citygml/manifests/schema.toml` in the `pyxsd-catalog` repository)

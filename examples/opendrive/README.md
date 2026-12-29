@@ -30,12 +30,7 @@ Re-running the command verifies the cached content without network access.
 The catalog manifest (`src/pyxsd_catalog/opendrive/manifests/schema.toml` in the `pyxsd-catalog` repository)
 supplies the origin URLs, revisions, SHA-256 digests, licenses, and roles;
 [`sources.toml`](sources.toml) selects the canonical resource IDs and sample
-roles, and [`SOURCES.md`](SOURCES.md) records the license evidence. The
-matplotlib extra is only needed for the profile plot:
-
-```console
-$ uv sync --with matplotlib
-```
+roles, and [`SOURCES.md`](SOURCES.md) records the license evidence.
 
 ## Run
 
