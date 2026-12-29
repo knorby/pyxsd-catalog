@@ -88,9 +88,9 @@ The **separately built material** stays outside the release asset directory and
 is checksummed where it is staged:
 
 - The source distribution, built with `uv build --sdist`. It carries the test
-  suite (except the CI-contract tests), the `examples/svg` family, and the
-  architecture, contribution, and release documentation, and is never placed
-  in the release asset directory.
+  suite (except the CI-contract tests), the example families under `examples/`,
+  and the architecture, contribution, and release documentation, and is never
+  placed in the release asset directory.
 - Version-1 locks, the optional operator records of a selection created with
   `pyxsd catalog lock create` (see the manual selection checks below). The
   builder never writes them.

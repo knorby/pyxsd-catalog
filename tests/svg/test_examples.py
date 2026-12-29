@@ -880,7 +880,7 @@ def test_sdist_carries_versioned_examples_but_wheel_does_not(tmp_path: Path) -> 
         "reportlab",
         "weasyprint",
     }
-    assert "/examples/svg" in project["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
+    assert "/examples" in project["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
     assert "mcp>=2.3,<3" in project["dependency-groups"]["dev"]
 
     subprocess.run(
@@ -907,3 +907,6 @@ def test_sdist_carries_versioned_examples_but_wheel_does_not(tmp_path: Path) -> 
             assert rel in files
             member = archive.extractfile(files[rel])
             assert member is not None and member.read() == (EXAMPLE_DIR / name).read_bytes()
+        for family in ("bpmn", "citygml", "musicxml", "opendrive", "xrechnung"):
+            for name in ("server.py", "README.md", "SOURCES.md", "sources.toml"):
+                assert f"examples/{family}/{name}" in files
