@@ -49,6 +49,10 @@ def test_reference_classification_and_local_fragments():
 
 
 def test_rootless_and_non_use_references_are_ignored():
+    assert references.analyze_use_references(None) == references.ReferenceAnalysis((), ())
+    assert references.analyze_use_references(SimpleNamespace()) == references.ReferenceAnalysis(
+        (), ()
+    )
     empty_analysis = references.analyze_use_references(SimpleNamespace(root=None))
     assert empty_analysis.cycles == () and empty_analysis.unresolved == ()
 

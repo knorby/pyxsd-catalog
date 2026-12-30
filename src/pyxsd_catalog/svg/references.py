@@ -37,6 +37,8 @@ __all__ = [
 
 def analyze_use_references(document: Any) -> ReferenceAnalysis:
     """Inspect SVG Tiny ``use`` expansion via ``xlink:href`` and plain ``id``."""
+    if getattr(document, "root", None) is None:
+        return ReferenceAnalysis((), ())
     return xlink.analyze_expansions(
         document, element_names=(_USE_TAG,), href_attributes=(XLINK_HREF,), ids=("id",)
     )

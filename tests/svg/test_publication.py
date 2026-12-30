@@ -358,6 +358,20 @@ def test_static_lookup_after_limits(monkeypatch, bare_schema):
     assert calls == [(doc.root, ("id",))]
 
 
+def test_static_drawing_rejects_duplicate_paint_servers():
+    root = RelaxNGElement.from_etree(
+        ET.fromstring(
+            f'<svg xmlns="{SVG_NS}" width="10" height="10">'
+            '<defs><linearGradient id="paint"/><linearGradient id="paint"/></defs>'
+            '<rect width="2" height="2" fill="url(#paint)"/></svg>'
+        )
+    )
+    with pytest.raises(
+        ValueError, match=r"^paint server fragment is unresolved or ambiguous: #paint$"
+    ):
+        publication._check_tree(root)
+
+
 def test_static_drawing_budgets_and_document_contract(monkeypatch: pytest.MonkeyPatch, bare_schema):
     doc = _parse(bare_schema, (FIXTURES / "shapes.svg").read_bytes())
     path_doc = _parse(
