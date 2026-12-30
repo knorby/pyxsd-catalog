@@ -37,6 +37,7 @@ SUPPORTED_CORE_MODULES = {
     "pyxsd.schemaless",
     "pyxsd.source_spans",
     "pyxsd.xdm",
+    "pyxsd.xlink",
     "pyxsd.xslt",
 }
 # Core modules that declare no ``__all__``; only these public helpers are used.

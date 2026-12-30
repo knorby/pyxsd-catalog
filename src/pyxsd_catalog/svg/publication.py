@@ -23,7 +23,8 @@ import re
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from pyxsd import ExtensionValidationIncompleteError, xlink
+import pyxsd.xlink as xlink
+from pyxsd import ExtensionValidationIncompleteError
 from pyxsd.nodes import expanded_name
 from pyxsd.relaxng import RelaxNGDocument, RelaxNGElement
 

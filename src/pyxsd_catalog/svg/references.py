@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pyxsd import xlink
+import pyxsd.xlink as xlink
 from pyxsd.xlink import (
     XLINK_HREF,
     ReferenceAnalysis,

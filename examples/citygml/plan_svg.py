@@ -33,7 +33,7 @@ if __package__ in (None, ""):
 from examples.citygml.common import render
 from examples.citygml.common.sources import SECTION_ENTRIES, SETUP_HINT, resolve_sample
 
-from pyxsd import xlink
+import pyxsd.xlink as xlink
 from pyxsd.nodes import expanded_name
 
 FAMILY_ROOT = Path(__file__).resolve().parent
