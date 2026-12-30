@@ -23,7 +23,7 @@ import re
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from pyxsd import ExtensionValidationIncompleteError
+from pyxsd import ExtensionValidationIncompleteError, xlink
 from pyxsd.nodes import expanded_name
 from pyxsd.relaxng import RelaxNGDocument, RelaxNGElement
 
@@ -36,7 +36,6 @@ __all__ = [
 ]
 
 _SVG_NS = "http://www.w3.org/2000/svg"
-_XLINK_NS = "http://www.w3.org/1999/xlink"
 _XML_NS = "http://www.w3.org/XML/1998/namespace"
 
 _DRIVER_SHA256 = "e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7"
@@ -204,7 +203,7 @@ def _is_color_value(value: str) -> bool:
     return _HEX_OR_RGB_RE.fullmatch(value) is not None
 
 
-def _check_paint(value: str, id_index: dict[str, list[RelaxNGElement]]) -> None:
+def _check_paint(value: str, id_index: xlink.LocalIndex[RelaxNGElement]) -> None:
     match = _URL_FUNC_RE.fullmatch(value.strip())
     if match is None:
         if not _is_color_value(value.strip()):
@@ -216,10 +215,10 @@ def _check_paint(value: str, id_index: dict[str, list[RelaxNGElement]]) -> None:
     if inner is None:
         inner = match.group(3)
     fragment = _local_fragment(inner)
-    candidates = id_index.get(fragment, ())
-    if len(candidates) != 1:
+    target = id_index.resolve(f"#{fragment}").target
+    if target is None:
         raise ValueError(f"paint server fragment is unresolved or ambiguous: #{fragment}")
-    _, target_local = _split_clark(expanded_name(candidates[0]))
+    _, target_local = _split_clark(expanded_name(target))
     if target_local not in _PAINT_SERVER_TAGS:
         raise ValueError(f"paint server fragment does not target a gradient: #{fragment}")
 
@@ -288,7 +287,6 @@ def _bounded_expansion(root: RelaxNGElement, use_targets: dict[int, RelaxNGEleme
 
 def _check_tree(root: RelaxNGElement) -> None:
     elements: list[RelaxNGElement] = []
-    id_index: dict[str, list[RelaxNGElement]] = {}
     stack = [root]
     while stack:
         node = stack.pop()
@@ -300,26 +298,24 @@ def _check_tree(root: RelaxNGElement) -> None:
             raise ValueError(f"only SVG namespace elements are supported, got {namespace!r}")
         if local not in _ALLOWED_ELEMENTS:
             raise ValueError(f"SVG element {local!r} is outside the static drawing subset")
-        node_id = node.attributes.get("id")
-        if node_id is not None:
-            id_index.setdefault(node_id, []).append(node)
         children = node.children
         if children:
             stack.extend(reversed(children))
 
+    id_index = xlink.LocalIndex(root, ids=("id",))
     use_targets: dict[int, RelaxNGElement] = {}
     for node in elements:
         _, local = _split_clark(expanded_name(node))
         for attr_name, value in node.attributes.items():
             attr_ns, attr_local = _split_clark(attr_name)
-            if attr_ns == _XLINK_NS:
+            if attr_ns == xlink.XLINK_NS:
                 if (local, attr_local) != ("use", "href"):
                     raise ValueError(f"unsupported xlink attribute {attr_local!r} on {local}")
                 fragment = _local_fragment(value)
-                candidates = id_index.get(fragment, ())
-                if len(candidates) != 1:
+                target = id_index.resolve(f"#{fragment}").target
+                if target is None:
                     raise ValueError(f"local use fragment is unresolved or ambiguous: {value!r}")
-                use_targets[id(node)] = candidates[0]
+                use_targets[id(node)] = target
                 continue
             if attr_ns == _XML_NS:
                 if attr_local != "space":

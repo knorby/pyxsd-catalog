@@ -332,6 +332,32 @@ def test_static_drawing_rejects_nonallowlisted_and_event_content(monkeypatch):
         publication._check_tree(small)
 
 
+def test_static_lookup_after_limits(monkeypatch, bare_schema):
+    from pyxsd import xlink
+
+    calls = []
+    index = xlink.LocalIndex
+
+    def record_index(root, *, ids):
+        calls.append((root, ids))
+        return index(root, ids=ids)
+
+    monkeypatch.setattr(xlink, "LocalIndex", record_index)
+    doc = _parse(
+        bare_schema,
+        f'<svg xmlns="{SVG_NS}" xmlns:l="{XLINK_NS}" width="10" height="10">'
+        '<defs><linearGradient id="paint"/><rect id="shape" width="2" height="2"/></defs>'
+        '<use l:href="#shape"/><rect width="2" height="2" fill="url(#paint)"/></svg>',
+    )
+    with monkeypatch.context() as limits:
+        limits.setattr(publication, "_MAX_ELEMENTS", 1)
+        with pytest.raises(ValueError, match="element count"):
+            publication._check_tree(doc.root)
+    assert calls == []
+    publication._check_tree(doc.root)
+    assert calls == [(doc.root, ("id",))]
+
+
 def test_static_drawing_budgets_and_document_contract(monkeypatch: pytest.MonkeyPatch, bare_schema):
     doc = _parse(bare_schema, (FIXTURES / "shapes.svg").read_bytes())
     path_doc = _parse(
