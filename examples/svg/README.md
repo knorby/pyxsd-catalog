@@ -40,6 +40,9 @@ is registered under the `pyxsd.bindings` entry-point group as `svg`
 Geometry operations on `rect`, `circle`, and `ellipse` belong to collection
 `pyxsd-catalog:svg@1` (`area`, `local_bounds`, `contains_point`), with additive
 checks `negative-dimensions` (lexical) and `circular-use` (local `use` cycles).
+The latter uses `pyxsd.xlink` to follow `xlink:href` on SVG Tiny `use` elements
+against unqualified `id` attributes. The SVG rule assigns severity and guidance
+to the resulting cycle and reference evidence.
 Neither check changes the base RELAX NG report (`doc.report`), and neither is a
 full SVG conformance claim. Geometry reads local user units before stroke,
 paint, clipping, transforms, or animation.

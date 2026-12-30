@@ -6,8 +6,8 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
+from pyxsd import xlink
 from pyxsd.locations import PathStep
-from pyxsd.nodes import expanded_name, index_by_id
 from pyxsd.schemaless import parse_xml
 from pyxsd_catalog import svg
 from pyxsd_catalog.svg import references
@@ -160,9 +160,34 @@ def test_local_use_cycles_enclosing_scopes_and_self_reference():
     assert self_cycle.sequence == 2
 
 
-def test_references_consume_public_xml_identity_helpers():
-    assert references.expanded_name is expanded_name
-    assert references.index_by_id is index_by_id
+def test_references_delegate_to_public_xlink(monkeypatch):
+    assert references.UseCycle is xlink.ReferenceCycle
+    assert references.ReferenceAnalysis is xlink.ReferenceAnalysis
+    assert references.UnresolvedReference is xlink.UnresolvedReference
+    assert references.classify_reference is xlink.classify_reference
+    assert references.local_fragment is xlink.local_fragment
+    assert references.XLINK_NAMESPACE == xlink.XLINK_NS
+    assert references.XLINK_HREF == xlink.XLINK_HREF
+
+    document = _parse('<use id="u" xlink:href="#u"/>')
+    analyze = xlink.analyze_expansions
+    observed = []
+
+    def record(doc, **options):
+        result = analyze(doc, **options)
+        observed.append((doc, options, result))
+        return result
+
+    monkeypatch.setattr(xlink, "analyze_expansions", record)
+    result = references.analyze_use_references(document)
+    ((doc, options, analysis),) = observed
+    assert doc is document and result is analysis
+    assert options == {
+        "element_names": (f"{{{SVG_NS}}}use",),
+        "href_attributes": (XLINK_HREF,),
+        "ids": ("id",),
+    }
+    assert result.cycles[0].chain == ("#u", "#u")
 
 
 def test_svg_sources_do_not_read_private_names_or_wrap_archive_policy():

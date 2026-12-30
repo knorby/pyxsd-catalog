@@ -24,6 +24,7 @@ from pyxsd.nodes import expanded_name
 from pyxsd.operation_service import call_operation, describe_operations
 from pyxsd.relaxng import compile as compile_relaxng
 from pyxsd.schemaless import parse_xml
+from pyxsd.xlink import XLINK_NS
 from pyxsd_catalog import svg
 from pyxsd_catalog.svg import geometry
 from pyxsd_catalog.svg.references import SVG_NAMESPACE
@@ -41,7 +42,7 @@ INNER_RECTS_PATH = (
 )
 
 CYCLE_XML = (
-    f'<svg xmlns="{SVG_NAMESPACE}" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="80" '
+    f'<svg xmlns="{SVG_NAMESPACE}" xmlns:xlink="{XLINK_NS}" width="120" height="80" '
     'viewBox="0 0 120 80"><g id="a"><rect x="4" y="4" width="12" height="12"/>'
     '<use xlink:href="#b"/></g>'
     '<g id="b"><circle cx="40" cy="40" r="6"/>'
