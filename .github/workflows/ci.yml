@@ -32,8 +32,8 @@ jobs:
       - name: Check lock, lint, and format
         run: |
           uv lock --check
-          uv run --locked ruff check .
-          uv run --locked ruff format --check .
+          uv run --locked --only-group dev ruff check .
+          uv run --locked --only-group dev ruff format --check .
       - name: Install Gitleaks
         run: |
           archive="$RUNNER_TEMP/gitleaks.tar.gz"
@@ -45,15 +45,15 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Check pre-commit hooks and workflows
         run: |
-          uv run --locked pre-commit validate-config
+          uv run --locked --only-group dev pre-commit validate-config
           # The branch guard is for local commits; CI may test main itself.
-          SKIP=no-commit-to-branch uv run --locked pre-commit run --all-files
+          SKIP=no-commit-to-branch uv run --locked --only-group dev pre-commit run --all-files
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
   base:
-    name: Core-only and catalog lazy-base / Python ${{ matrix.python }}
+    name: Core-only, catalog lazy-base, and clean worker / Python ${{ matrix.python }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -72,11 +72,15 @@ jobs:
         run: python -I scripts/test_installed_wheel.py core-only
       - name: Build catalog wheel and sdist
         run: uv build
-      - name: Catalog lazy-base and artifact contents (no extras)
+      # Every family manifest is discovered from the installed wheel with no
+      # backend extra, provider import, process, network access, or cache write.
+      - name: Catalog lazy-base, artifact contents and dependency-free SVG discovery (no extras)
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py lazy-base
-      - name: Cross-distribution clean worker (external providers blocked)
+      # WeasyPrint and Pandoc stay blocked in the clean worker and under
+      # trusted-local execution; nothing is installed and no route is retried.
+      - name: Cross-distribution clean worker (XHTML and SVG external providers blocked, no renderer executables)
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py clean-worker

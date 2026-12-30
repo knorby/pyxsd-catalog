@@ -1,0 +1,102 @@
+catalog_version = 1
+manifest_id = "xhtml/publication"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-29"
+
+# Shared publication records of the XHTML representation. The package is an
+# ordinary, unprivileged graph node: `format/xhtml@1 -> format/xhtml-package@1`
+# composes one document with a verified stylesheet and nested assets, and
+# `format/xhtml-package@1 -> format/pdf@1` renders it with WeasyPrint. Each
+# edge is atomic and owns its settings, named resources, preservation, and
+# per-transport requirements; routes through these edges are discovered by the
+# format graph, never authored here. The shared composition edge is
+# vocabulary-neutral: it names only the catalog's default package stylesheet.
+# Producers can embed vocabulary-specific presentation in the XHTML they emit.
+
+[formats.xhtml-package]
+revision = "1"
+description = "Self-contained XHTML resource package: a primary XHTML member with its stylesheet and nested assets."
+representation = "resource-package"
+media_type = "application/vnd.pyxsd.xhtml-package"
+
+# Package-embedded asset. `path` is relative to the installed `pyxsd_catalog`
+# package root and is read lazily through importlib.resources; the bytes are
+# verified against `sha256` and `byte_size` on every read.
+
+[resources.xhtml-package-css]
+revision = "1"
+description = "Catalog-authored default stylesheet of the shared XHTML package edge; it declares no rules."
+path = "xhtml/assets/package.css"
+sha256 = "32e7cf101b62f644a6113ae15d86ae130ff645d3e890476e3a4050e6182d0cbb"
+byte_size = 291
+media_type = "text/css"
+license = "Apache-2.0"
+role = "Default package stylesheet"
+
+[providers.xhtml-resources]
+revision = "1"
+description = "In-process composer of XHTML documents and their verified stylesheet and assets."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "xhtml-resources"
+capabilities = ["compose.xhtml.resources"]
+
+[transforms.xhtml-resources]
+revision = "1"
+description = "Compose an XHTML document with the default package stylesheet into a resource package."
+input = "format/xhtml@1"
+output = "format/xhtml-package@1"
+provider = "provider/xhtml-resources@1"
+capability = "compose.xhtml.resources"
+resources = { stylesheet = "resource/xhtml-package-css@1" }
+settings = { document_uri = "document.xhtml", stylesheet_uri = "styles/package.css" }
+preserves = ["lexical-values", "resources"]
+
+[providers.weasyprint]
+revision = "1"
+description = "WeasyPrint renderer for self-contained XHTML resource packages."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "weasyprint"
+capabilities = ["render.xhtml.pdf"]
+
+# Runtime requirements of the three WeasyPrint transports. Their setup tables
+# are display-only guidance for operators and agents; nothing evaluates them.
+
+[requirements.weasyprint-python]
+revision = "1"
+description = "WeasyPrint extra in the interpreter that runs the in-process transport."
+layer = "python"
+kind = "extra"
+requires = { distribution = "pyxsd-catalog", extra = "weasyprint" }
+setup = { summary = "Add the WeasyPrint extra to the environment that runs pyxsd.", extra = "weasyprint", uvx = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[weasyprint]' pyxsd-mcp" }
+
+[requirements.weasyprint-runner]
+revision = "1"
+description = "Prepared interpreter with the WeasyPrint extra for the isolated runner transport."
+layer = "python"
+kind = "runner"
+requires = { distribution = "pyxsd-catalog", extra = "weasyprint", module = "pyxsd_catalog.xhtml.runners.weasyprint", protocol = "1" }
+setup = { summary = "Prepare a Python environment with the WeasyPrint extra for the isolated runner.", extra = "weasyprint", uvx = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[weasyprint]' pyxsd-mcp" }
+
+[requirements.weasyprint-cli]
+revision = "1"
+description = "WeasyPrint CLI executable and a host confinement profile for the confined CLI transport."
+layer = "non-python"
+kind = "executable"
+requires = { executable = "weasyprint", version = ">=70,<71" }
+setup = { summary = "Install the WeasyPrint CLI where the executor can find it; a confinement profile is required before it can be used.", package = "weasyprint", channels = { homebrew = "brew install weasyprint", apt = "apt-get install weasyprint", manual = "https://doc.courtbouillon.org/weasyprint/stable/first_steps.html" } }
+
+[transforms.xhtml-pdf]
+revision = "1"
+description = "Render a self-contained XHTML resource package to PDF with WeasyPrint."
+input = "format/xhtml-package@1"
+output = "format/pdf@1"
+provider = "provider/weasyprint@1"
+capability = "render.xhtml.pdf"
+preserves = ["lexical-values", "resources"]
+modes = [
+  { transport = "in-process", requirements = ["requirement/weasyprint-python@1"] },
+  { transport = "cli", requirements = ["requirement/weasyprint-cli@1"] },
+  { transport = "runner", requirements = ["requirement/weasyprint-runner@1"] },
+]

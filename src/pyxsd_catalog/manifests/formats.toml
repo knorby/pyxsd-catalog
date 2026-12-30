@@ -1,29 +1,49 @@
-catalog_version = 2
-namespace = "pyxsd.official"
-manifest_revision = "2026-12-13"
+catalog_version = 1
+manifest_id = "formats"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-27"
 
-[formats.ubl-invoice]
-revision = "1"
-representation = "xdm-document"
-media_type = "application/xml"
-root_namespaces = ["urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"]
-root_local_names = ["Invoice"]
-
-[formats.xhtml]
-revision = "1"
-representation = "xdm-document"
-media_type = "application/xhtml+xml"
-root_namespaces = ["http://www.w3.org/1999/xhtml"]
-root_local_names = ["html"]
-
-[formats.xhtml-package]
-revision = "1"
-representation = "resource-package"
-media_type = "application/vnd.pyxsd.xhtml-package"
-package_members = ["invoice.xhtml", "styles/invoice.css"]
+# Bare format nodes shared by every family's edges. Converter-specific
+# representations (such as the Pandoc AST nodes) stay with their converter.
 
 [formats.pdf]
 revision = "1"
+description = "Portable Document Format binary document."
 representation = "binary"
 media_type = "application/pdf"
 extensions = ["pdf"]
+
+[formats.png]
+revision = "1"
+description = "Portable Network Graphics raster image."
+representation = "binary"
+media_type = "image/png"
+extensions = ["png"]
+
+[formats.docx]
+revision = "1"
+description = "Office Open XML WordprocessingML document."
+representation = "binary"
+media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+extensions = ["docx"]
+
+[formats.docbook]
+revision = "1"
+description = "DocBook XML document."
+representation = "xdm-document"
+media_type = "application/docbook+xml"
+extensions = ["dbk", "docbook"]
+
+[formats.latex]
+revision = "1"
+description = "LaTeX document source."
+representation = "xdm-sequence"
+media_type = "application/x-latex"
+extensions = ["tex", "latex"]
+
+[formats.markdown]
+revision = "1"
+description = "Markdown text document."
+representation = "xdm-sequence"
+media_type = "text/markdown"
+extensions = ["md", "markdown"]

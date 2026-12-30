@@ -2,10 +2,13 @@
 
 Run ``build`` inside an environment that has a candidate pyxsd wheel and the
 built base pyxsd-catalog wheel installed (never an editable checkout). The
-build discovers the installed catalog snapshot, builds one selected bundle per
-formula implementation with declared catalog content, writes the standalone
-strict version-1 ``release.json`` and rich ``release-index.json``, and writes
-``SHA256SUMS`` beside the Python/TOML-only wheel and bundles. ``verify`` checks
+build discovers the installed catalog snapshot, enumerates every formula route
+core reports, builds one selected-route content bundle for each structurally
+eligible route whose closure declares content, writes the standalone strict
+version-1 ``release.json`` and rich ``release-manifest.json``, and writes
+``SHA256SUMS`` beside the Python/TOML/asset wheel and bundles. Structurally
+ineligible candidates stay out of the release; a malformed record, an
+exhausted search budget, or a lock failure aborts the build. ``verify`` checks
 the resulting directory and its core compatibility separately.
 """
 
@@ -34,8 +37,9 @@ from pyxsd.catalog import (
     CatalogLock,
     CatalogResourcePolicy,
     FetchMode,
+    FormulaPreflight,
     FormulaRecord,
-    ImplementationRecord,
+    ProviderRecord,
     ResolvedFormula,
     ResourceCache,
     ResourceFetcher,
@@ -44,6 +48,7 @@ from pyxsd.catalog import (
     build_bundle,
     resolve_formula,
 )
+from pyxsd.pipeline import RoutePlanningError
 from pyxsd.remote import RemoteLimits, RemoteResourcePolicy
 from pyxsd_catalog import release
 
@@ -70,8 +75,9 @@ REMOTE_LIMITS = RemoteLimits(
 @dataclass(frozen=True, slots=True)
 class _SelectedBundle:
     formula: FormulaRecord
-    implementation: ImplementationRecord
     resolved: ResolvedFormula
+    route: str
+    transforms: tuple[str, ...]
     resources: tuple[str, ...]
 
 
@@ -87,6 +93,20 @@ def _project_version(root: Path) -> str:
     version = project["version"]
     release.wheel_asset_name(version)
     return version
+
+
+def _source_package_files(root: Path) -> dict[str, Path]:
+    source = root / "src"
+    package = source / "pyxsd_catalog"
+    if source.is_symlink() or package.is_symlink():
+        raise RuntimeError(f"catalog package {package} is a symlink")
+    files = {}
+    for path in package.rglob("*"):
+        if path.is_symlink():
+            raise RuntimeError(f"catalog package member {path} is a symlink")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
+            files[path.relative_to(source).as_posix()] = path
+    return files
 
 
 def _verify_installed_snapshot(root: Path, version: str) -> None:
@@ -109,13 +129,7 @@ def _verify_installed_snapshot(root: Path, version: str) -> None:
             raise RuntimeError(
                 "release assets require an installed catalog wheel, not an editable checkout"
             )
-    source_root = root / "src"
-    package_root = source_root / "pyxsd_catalog"
-    expected = {
-        path.relative_to(source_root).as_posix(): path
-        for path in package_root.rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-    }
+    expected = _source_package_files(root)
     installed = {
         str(file).replace("\\", "/")
         for file in (distribution.files or ())
@@ -128,31 +142,55 @@ def _verify_installed_snapshot(root: Path, version: str) -> None:
             f"installed catalog snapshot does not match source (missing={missing}, extra={extra})"
         )
     for relative, path in expected.items():
-        located = Path(distribution.locate_file(relative))
+        located = distribution.locate_file(relative)
         if located.read_bytes() != path.read_bytes():
             raise RuntimeError(f"installed catalog file {relative} does not match source")
 
 
 def _snapshot(catalog: Catalog) -> tuple[list[str], list[str]]:
+    record_ids = []
     for record in catalog.records.values():
         provenance = record.provenance
         if (
+            isinstance(record, ProviderRecord)
+            and str(record.id) == release.CORE_XSLT_PROVIDER
+            and record.distribution == "pyxsd"
+            and record.entry_point == "pyxsd.pipeline.xslt:XsltProvider"
+            and provenance is not None
+            and provenance.distribution == "pyxsd"
+            and provenance.entry_point == "pyxsd"
+            and provenance.source_id == "installed:pyxsd:pyxsd:providers"
+        ):
+            # Core's provider is available to route selection, not catalog-owned.
+            continue
+        if (
             provenance is None
             or provenance.distribution != release.DISTRIBUTION
-            or provenance.entry_point != "official"
+            or provenance.entry_point != "pyxsd-catalog"
         ):
             raise RuntimeError(
                 "release assets must be built against a clean environment containing only the "
-                "installed official pyxsd-catalog entry point"
+                "installed pyxsd-catalog entry point and core XSLT provider"
             )
-    record_ids = sorted(str(record_id) for record_id in catalog.records)
+        record_ids.append(str(record.id))
     resource_ids = sorted(
         str(record.id) for record in catalog.records.values() if record.id.kind.value == "resource"
     )
-    return record_ids, resource_ids
+    return sorted(record_ids), resource_ids
 
 
-def _selected_bundles(catalog: Catalog) -> list[_SelectedBundle]:
+def _selected_bundles(catalog: Catalog, store: VerifiedResourceStore) -> list[_SelectedBundle]:
+    """Select every structurally eligible formula route whose closure declares content.
+
+    Core's preflight enumerates each formula's complete candidate set in
+    declared-only mode, so local readiness never enters the selection. A route
+    core reports ``ineligible`` cannot be selected in any environment and is
+    skipped before any lock is attempted; every other candidate, direct or
+    indirect, is locked for its exact resource closure. Definition, planning,
+    and lock errors propagate and abort the build rather than narrowing the
+    selection.
+    """
+    preflight = FormulaPreflight(catalog, store)
     entries: list[_SelectedBundle] = []
     formulas = sorted(
         (record for record in catalog.records.values() if isinstance(record, FormulaRecord)),
@@ -160,13 +198,23 @@ def _selected_bundles(catalog: Catalog) -> list[_SelectedBundle]:
     )
     for record in formulas:
         resolved = resolve_formula(catalog, record)
-        for implementation in resolved.implementations:
+        report = preflight.describe(record, extension_policy="off")
+        for route in report.routes:
+            if route.state == "ineligible":
+                continue
+            transforms = tuple(step.transform_id for step in route.steps)
             lock = json.loads(
-                CatalogLock.create(catalog, record, implementation=implementation).to_json()
+                CatalogLock.create(
+                    catalog,
+                    record,
+                    transforms=transforms,
+                    extension_policy="off",
+                ).to_json()
             )
             resources = tuple(sorted(lock.get("resources", ())))
-            if resources:
-                entries.append(_SelectedBundle(record, implementation, resolved, resources))
+            if not resources:
+                continue
+            entries.append(_SelectedBundle(record, resolved, route.id, transforms, resources))
     return entries
 
 
@@ -221,15 +269,16 @@ def _build_bundle_asset(
     version: str,
 ) -> dict[str, Any]:
     formula = str(selection.formula.id)
-    implementation = str(selection.implementation.id)
-    name = release.release_asset_name(formula, version, implementation)
+    route = selection.route
+    name = release.release_asset_name(formula, version, route)
     path = out_dir / name
     index = build_bundle(
         selection.resolved,
         store,
         path,
         catalog=catalog,
-        implementation=implementation,
+        transforms=selection.transforms,
+        extension_policy="off",
     )
     members = _read_bundle_members(
         path,
@@ -262,13 +311,19 @@ def _build_bundle_asset(
     return {
         "kind": "bundle",
         "formula": formula,
-        "implementation": implementation,
+        "route": route,
+        "transforms": list(selection.transforms),
         "name": name,
         "sha256": _digest_bytes(raw),
         "size": len(raw),
         "namespace": index.namespace,
         "manifest_revision": index.manifest_revision,
-        "records": sorted({*index.records, formula, implementation}),
+        "records": sorted(
+            {*index.records, formula, *selection.transforms} - {release.CORE_XSLT_PROVIDER}
+        ),
+        "core_providers": [
+            record for record in index.records if record == release.CORE_XSLT_PROVIDER
+        ],
         "resources": resources,
         "licenses": licenses,
         "notice": {
@@ -319,32 +374,40 @@ def _build_wheel(root: Path, version: str, out_dir: Path) -> Path:
     return wheel
 
 
-def _verify_wheel_snapshot(wheel: Path, root: Path, version: str) -> None:
-    source_root = root / "src"
-    package_root = source_root / "pyxsd_catalog"
-    expected = {
-        path.relative_to(source_root).as_posix(): path.read_bytes()
-        for path in package_root.rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-    }
-    release_member = "pyxsd_catalog/manifests/release.json"
-    legal_prefix = f"pyxsd_catalog-{version}.dist-info/licenses/"
+def _root_legal_files(root: Path) -> list[dict[str, Any]]:
+    legal = []
+    for member in sorted(release.LEGAL_MEMBERS):
+        raw = (root / member).read_bytes()
+        legal.append({"member": member, "sha256": _digest_bytes(raw), "size": len(raw)})
+    return legal
+
+
+def _verify_wheel_snapshot(
+    wheel: Path, root: Path, version: str
+) -> dict[str, list[dict[str, Any]]]:
+    expected = _source_package_files(root)
+    try:
+        contents = release._package_contents(
+            {member: path.stat().st_size for member, path in expected.items()},
+            lambda member: expected[member].read_bytes(),
+        )
+        _verify_built_wheel(wheel, expected, version, _root_legal_files(root))
+    except release.ReleaseMetadataError as exc:
+        raise RuntimeError(str(exc)) from exc
+    return contents
+
+
+def _verify_built_wheel(
+    wheel: Path, expected: dict[str, Path], version: str, legal: list[dict[str, Any]]
+) -> None:
     with zipfile.ZipFile(wheel) as archive:
-        all_names = set(archive.namelist())
-        if release_member in all_names:
-            raise RuntimeError(f"release wheel must not embed {release_member}")
-        names = {name for name in all_names if name.startswith("pyxsd_catalog/")}
+        release._wheel_contents(archive, version, legal)
+        names = {name for name in archive.namelist() if name.startswith("pyxsd_catalog/")}
         if names != set(expected):
             raise RuntimeError("release wheel contents do not match the source snapshot")
-        for name, data in expected.items():
-            if archive.read(name) != data:
+        for name, path in expected.items():
+            if archive.read(name) != path.read_bytes():
                 raise RuntimeError(f"release wheel file {name} does not match source")
-        for member in sorted(release.LEGAL_MEMBERS):
-            legal = legal_prefix + member
-            if legal not in all_names:
-                raise RuntimeError(f"release wheel is missing legal file {member}")
-            if archive.read(legal) != (root / member).read_bytes():
-                raise RuntimeError(f"release wheel legal file {member} does not match source")
 
 
 def build_release_assets(
@@ -369,7 +432,11 @@ def build_release_assets(
     store = VerifiedResourceStore(ResourceCache(cache_root), STORE_LIMITS)
     catalog = Catalog.discover()
     record_ids, resource_ids = _snapshot(catalog)
-    selections = _selected_bundles(catalog)
+    selections = _selected_bundles(catalog, store)
+    with tempfile.TemporaryDirectory(prefix="pyxsd-catalog-wheel-out-") as temporary:
+        built = _build_wheel(root_path, version, Path(temporary))
+        contents = _verify_wheel_snapshot(built, root_path, version)
+        wheel_bytes = built.read_bytes()
     if allow_network:
         _fetch_resources(
             catalog,
@@ -379,14 +446,8 @@ def build_release_assets(
     bundles: dict[str, dict[str, Any]] = {}
     for selection in selections:
         asset = _build_bundle_asset(catalog, store, out, selection, version)
-        bundles[str(selection.implementation.id)] = asset
-    # Rich-index keys are globally sorted by implementation ID, not by formula.
+        bundles[selection.route] = asset
     bundles = dict(sorted(bundles.items()))
-
-    legal = []
-    for member in sorted(release.LEGAL_MEMBERS):
-        raw = (root_path / member).read_bytes()
-        legal.append({"member": member, "sha256": _digest_bytes(raw), "size": len(raw)})
 
     def document(wheel_entry: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -402,16 +463,12 @@ def build_release_assets(
                 "manifest_versions": list(release.MANIFEST_VERSIONS),
                 "provider_protocols": list(release.PROVIDER_PROTOCOLS),
             },
-            "legal": legal,
+            "legal": _root_legal_files(root_path),
             "catalog_records": record_ids,
             "catalog_resources": resource_ids,
             "assets": {"wheel": wheel_entry, "bundles": bundles},
         }
 
-    with tempfile.TemporaryDirectory(prefix="pyxsd-catalog-wheel-out-") as temporary:
-        built = _build_wheel(root_path, version, Path(temporary))
-        _verify_wheel_snapshot(built, root_path, version)
-        wheel_bytes = built.read_bytes()
     wheel_name = release.wheel_asset_name(version)
     (out / wheel_name).write_bytes(wheel_bytes)
     final_document = document(
@@ -420,6 +477,7 @@ def build_release_assets(
             "name": wheel_name,
             "sha256": _digest_bytes(wheel_bytes),
             "size": len(wheel_bytes),
+            **contents,
         }
     )
     release.validate_release_index(final_document)
@@ -438,6 +496,16 @@ def build_release_assets(
     return final_document
 
 
+def _check_release_lock(path: Path) -> None:
+    lock = tomllib.loads(path.read_text(encoding="utf-8"))
+    core = [package for package in lock.get("package", []) if package["name"] == "pyxsd"]
+    if not core or any(not (package.get("sdist") or package.get("wheels")) for package in core):
+        raise RuntimeError(
+            "uv.lock has no core release artifact; after core publication run "
+            "'uv lock --refresh-package pyxsd --upgrade-package pyxsd' and commit the lock"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -453,6 +521,10 @@ def main(argv: list[str] | None = None) -> int:
     verify = subcommands.add_parser("verify", help="verify a built release asset directory")
     verify.add_argument("--directory", required=True, type=Path)
     verify.add_argument("--core-version", default=None)
+    check_lock = subcommands.add_parser(
+        "check-lock", help="check the publication lock has core artifacts"
+    )
+    check_lock.add_argument("--lock", type=Path, default=PROJECT_ROOT / "uv.lock")
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
@@ -473,12 +545,15 @@ def main(argv: list[str] | None = None) -> int:
                     sort_keys=True,
                 )
             )
-        else:
+        elif args.command == "verify":
             core_version = args.core_version or importlib.metadata.version("pyxsd")
             summary = release.verify_release_assets(args.directory, core_version=core_version)
             print(json.dumps(summary, sort_keys=True))
+        else:
+            _check_release_lock(args.lock)
     except (
         CatalogError,
+        RoutePlanningError,
         OSError,
         RuntimeError,
         release.ReleaseMetadataError,

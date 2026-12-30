@@ -4,7 +4,7 @@ This module owns the ordinary conversion operation: validated format,
 extension, standalone, executable, and limit inputs; the sandboxed argv;
 version and reader/writer observation; and the bounded local subprocess.
 Provider discovery, pipeline record translation, document conversion, and
-provenance live in :mod:`pyxsd_catalog.adapters.pandoc`.
+provenance live in :mod:`pyxsd_catalog.pandoc.adapters`.
 """
 
 from __future__ import annotations

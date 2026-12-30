@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80" preserveAspectRatio="xMidYMid meet">
+  <g id="scene" transform="translate(0 0)">
+    <rect id="plate" x="4" y="4" width="40" height="32" fill="#ff0000"/>
+    <circle id="dot" cx="90" cy="40" r="12" fill="#0000ff"/>
+  </g>
+</svg>

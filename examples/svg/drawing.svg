@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80" preserveAspectRatio="xMidYMid meet">
+  <title>Shape study</title>
+  <g id="outer">
+    <rect id="plate" x="4" y="4" width="40" height="32" fill="#ff0000"/>
+    <g id="inner">
+      <rect id="tile-one" x="6" y="44" width="14" height="14" fill="#cc6600"/>
+      <rect id="tile-two" x="24" y="44" width="20" height="14" rx="3" fill="#cc6600"/>
+    </g>
+  </g>
+  <circle id="dot" cx="90" cy="40" r="12" fill="#0000ff"/>
+  <ellipse id="oval" cx="88" cy="66" rx="14" ry="7" fill="#008800"/>
+</svg>

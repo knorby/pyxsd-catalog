@@ -1,0 +1,14 @@
+catalog_version = 1
+manifest_id = "html/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-26"
+
+# The HTML document node of the format graph. It is an ordinary, unprivileged
+# node; the family's html5lib import provider recovers HTML text into it.
+
+[formats.html]
+revision = "1"
+description = "HTML document recovered into an XHTML-namespaced XDM node tree."
+representation = "xdm-document"
+media_type = "text/html"
+extensions = ["html", "htm"]

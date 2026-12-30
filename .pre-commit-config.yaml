@@ -8,13 +8,9 @@ repos:
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
-        # The manifest pins the upstream and validation-derivative bytes.
-        exclude: ^src/pyxsd_catalog/manifests/resources/pandoc/.*\.rnc$
       - id: mixed-line-ending
         args: [--fix=lf]
-        exclude: ^src/pyxsd_catalog/manifests/resources/pandoc/.*\.rnc$
       - id: end-of-file-fixer
-        exclude: ^src/pyxsd_catalog/manifests/resources/pandoc/.*\.rnc$
       - id: check-merge-conflict
       - id: check-case-conflict
       - id: check-symlinks

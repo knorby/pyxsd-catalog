@@ -1,206 +1,253 @@
 # Releasing pyxsd-catalog
 
 A catalog release is assembled from one installed catalog snapshot. The same
-snapshot produces the Python and TOML-only wheel, one selected-implementation
-bundle for every formula implementation with declared content, a SHA-256
-manifest, a rich catalog-owned release index, and the standalone strict
-version-1 `release.json` projection. `pyxsd catalog import <selected bundle>`
-is the supported install path today; package-based `pyxsd catalog install`
-discovery is blocked because the wheel embeds no release index. Build, verify,
-tag, and publish are separate operations; nothing in this repository tags,
-uploads, or publishes automatically.
+snapshot produces the Python, TOML, and embedded-asset wheel and source
+distribution, one deterministic selected-route content bundle for every
+structurally eligible route whose closure declares content, and checksums.
+Build, verify, tag, and publish are separate operations; nothing in this
+repository tags, uploads, or publishes automatically.
 
 ## Compatibility
 
-The release index declares the range `>=1.6.0,<1.7`. That is the tested line
-containing the public pyxsd interfaces this catalog requires. Released PyPI
-pyxsd `1.5.0` predates those interfaces and is deliberately excluded.
+The tested line is `pyxsd>=1.6,<2`, the release that carries the public
+catalog, schema-source, pipeline, provider, and MCP interfaces this catalog
+requires. Released PyPI pyxsd `1.5.0` predates those interfaces and is
+deliberately excluded.
 
-A candidate core wheel built from the current pyxsd head still carries
-`1.5.0` metadata until core release preparation bumps `__version__`, refreshes
-the lockfile, and regenerates the version-stamped stub goldens (see pyxsd's
-own release instructions). Runtime rehearsal on that candidate wheel validates
-the catalog behavior, but metadata validation intentionally rejects its
-`1.5.0` version against the declared range. Publishing requires a core release
-whose installed metadata is inside the declared range; do not weaken the range
-or fake the version to make a dry run pass.
+Candidate verification uses the explicit, digest-verified `1.6.0` core wheel.
+The candidate `uv.lock` records core's version and dependencies without a
+published wheel or sdist. Full `uv sync --locked` cannot install it, and
+publishing core does not change the checked-in lock. After core publication,
+refresh and commit the lock before tagging or publishing the catalog. Check it
+using the release environment prepared below:
 
-The rich `release-index.json` uses schema version 2. The index also records the
-supported manifest grammar versions (`1` and `2`) and the declared provider
-protocol (`1`), along with the exact catalog record and resource identities, the
-wheel and bundle names, digests, sizes, NOTICE digests, and upstream license
-files. Its standalone strict `release.json` projection remains version 1 for
-pyxsd's existing core reader. `release.py` owns and validates this rich metadata
-without requiring any new pyxsd API.
+```console
+$ uv lock --refresh-package pyxsd --upgrade-package pyxsd
+$ uv sync --locked --dry-run
+$ "$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py check-lock
+```
 
-## Build the assets
+## What a release contains
+
+A release has one verified directory and separately built material. The two
+never share a directory, because the verifier checks an exact file list.
+
+The **release asset directory** is what `scripts/build_release_assets.py
+build` writes and `verify` checks. It contains exactly these files and nothing
+else:
+
+```text
+pyxsd_catalog-<version>-py3-none-any.whl
+pyxsd_catalog-<formula>-<revision>-<route>-<version>.tar.zst
+release-manifest.json
+release.json
+SHA256SUMS
+```
+
+- `pyxsd_catalog-<version>-py3-none-any.whl`: Python modules, the family
+  `manifests/**/*.toml` records, and the package-embedded assets declared by
+  `ResourceRecord.path`, plus the owning families' `SOURCES.md` and the
+  package `LICENSE` and `NOTICE`. External component archives travel with the
+  selected bundles that need them.
+- One `pyxsd_catalog-<formula>-<revision>-<route>-<version>.tar.zst` bundle
+  per structurally eligible route whose closure declares content, built with
+  verified cache bytes only: exact record and resource identities, the complete
+  upstream archives of the selected closure, a canonical `bundle.json` index,
+  a deterministic `NOTICE`, and any upstream license members. The SVG PNG and
+  PDF selections carry the dated W3C SVG Tiny 1.2 archive; the XRechnung
+  selections carry the UBL, EN 16931, and KoSIT validation archives; the
+  Pandoc selections carry the validation grammar component with its GPL notice
+  and license text. The SVG bundles' `NOTICE` carries the W3C archive's
+  recorded license evidence (W3C document use rules, the
+  `style/W3C-WD.css` copyright-software notice, and the CC BY-SA 3.0
+  self-declaration in `examples/metadata-license.svg`) alongside the complete
+  archive; publishing or redistributing that bundle requires separate
+  clearance and all recorded notices.
+- `release-manifest.json`, the version-3 rich index. `catalog_records` lists
+  records owned by the catalog distribution and `assets.bundles` holds exactly
+  one bundle per structurally eligible route whose closure declares content.
+  A route core reports as ineligible is never bundled, and neither is an
+  eligible route whose closure declares no content: such a route has no bundle
+  and no index entry, although the selection was made only after core has
+  returned every candidate. Each bundle separates its catalog-owned `records`
+  from `core_providers`, whose only supported entry is
+  `catalog:pyxsd/provider/xslt@1`. Verification checks those lists against the
+  version-1 `bundle.json` record list. The wheel entry pins declared package
+  assets and family notices. `release.json` is the strict version-1 projection
+  consumed by `pyxsd catalog install` that maps each formula to its default
+  route.
+- `SHA256SUMS`, covering exactly the wheel, every bundle, and both indexes.
+
+`verify` requires that exact membership: a source distribution, a lock file,
+or any other file inside the directory is rejected as unexpected.
+`.github/workflows/release.yml` builds the directory twice, compares the two
+with `diff -r`, verifies the result, and imports every bundle offline in a
+fresh environment.
+
+The **separately built material** stays outside the release asset directory and
+is checksummed where it is staged:
+
+- The source distribution, built with `uv build --sdist`. It carries the test
+  suite (except the CI-contract tests), the example families under `examples/`,
+  and the architecture, contribution, and release documentation, and is never
+  placed in the release asset directory.
+- Version-1 locks, the optional operator records of a selection created with
+  `pyxsd catalog lock create` (see the manual selection checks below). The
+  builder never writes them.
+
+Bundles carry content only, never code, installers, or runtime environments.
+Component notices and license files travel with the bundles that carry them;
+the Python wheel carries its Apache `LICENSE`, `NOTICE`, and family source notes.
+
+## Build the release asset directory
 
 Use a clean Python 3.11–3.15 environment outside both checkouts. Install the
 candidate core wheel with its `bundles` extra and the built base catalog wheel;
-do not use an editable catalog checkout or configure an adjacent checkout.
-The base catalog wheel is built from the repository before release metadata is
-generated. The builder requires the installed catalog to match the source
-snapshot byte for byte.
+do not use an editable catalog checkout. The base catalog wheel and the source
+distribution are built from the repository before any release metadata is
+generated.
 
-```sh
-# In a scratch directory outside both checkouts:
-uv build --wheel --out-dir "$SCRATCH/core-dist" /path/to/pyxsd
-uv build --wheel --out-dir "$SCRATCH/catalog-base" /path/to/pyxsd-catalog
-uv venv --python 3.13 "$SCRATCH/release-env"
-uv pip install --python "$SCRATCH/release-env/bin/python" \
-  "$SCRATCH/core-dist"/pyxsd-*.whl[bundles] \
-  "$SCRATCH/catalog-base"/pyxsd_catalog-*.whl
-
-# From the pyxsd-catalog checkout, using the installed environments:
-"$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py build \
-  --out-dir "$SCRATCH/release-assets" \
-  --cache-root "$SCRATCH/catalog-cache" \
-  --allow-network
+```console
+$ uv build --wheel --out-dir "$SCRATCH/catalog-dist"
+$ uv build --sdist --out-dir "$SCRATCH/catalog-dist"
+$ uv venv --python 3.13 "$SCRATCH/release-env"
+$ uv pip install --python "$SCRATCH/release-env/bin/python" \
+    "$SCRATCH/core-dist"/pyxsd-*.whl[bundles] \
+    "$SCRATCH/catalog-dist"/pyxsd_catalog-*.whl
 ```
 
-`--allow-network` fetches missing pinned upstream resources for the selected
-resource closures through the explicit resource policy; omit it to build from
-an already verified cache. The build emits:
+The standalone release asset builder (`scripts/build_release_assets.py` with
+`pyxsd_catalog.release`) works from that installed snapshot. It enumerates
+every formula route discovered through core `FormulaPreflight.describe`, builds
+one deterministic selected-route bundle for each structurally eligible route
+whose closure declares content, rebuilds the wheel from the checkout, and
+writes the rich `release-manifest.json`, the strict version-1 `release.json`,
+and `SHA256SUMS` into an output directory that must be absent or empty. A route
+core reports as structurally ineligible is never bundled; a malformed record,
+an exhausted search budget, or a lock failure aborts the build instead of
+narrowing the selection. It rejects an editable catalog checkout and a source
+snapshot that differs from the installed wheel. Missing verified cache bytes
+are fetched only when `--allow-network` is explicitly passed; without it the
+build stays offline and fails on anything missing. Build twice, compare, and
+verify, exactly as the release workflow does:
 
-- `pyxsd_catalog-<version>-py3-none-any.whl`, a Python and TOML-only package
-  with its package `LICENSE` and `NOTICE` under `.dist-info/licenses/`. The
-  wheel does not embed `release.json`, has no package `licenses/` directory,
-  and carries no component payloads or third-party component terms;
-- one deterministic selected-implementation bundle for every formula
-  implementation with declared content. The deterministic name includes the
-  formula name and revision and the implementation name and revision:
-  `pyxsd_catalog-<formula>-<revision>-<implementation>-<implementation-revision>-<version>.tar.zst`.
-  Initially this emits the XHTML-to-DOCX Pandoc selection and the
-  XRechnung invoice selections `xrechnung-reportlab@1`,
-  `xrechnung-xhtml-weasyprint@1`, and `xrechnung-xhtml-weasyprint@2`. The
-  ReportLab bundle excludes the XSL stylesheet, CSS, and WeasyPrint-only
-  content; each XHTML/WeasyPrint bundle includes them together with its nested
-  implementation resources. Every selected bundle matches its selected
-  `CatalogLock` closure;
-- `release-index.json`, the rich schema-version-2 catalog release metadata
-  whose `assets.bundles` entries are keyed by selected implementation ID and
-  include the `implementation` field. It lists every selected implementation;
-- `release.json`, the standalone strict version-1 projection for release
-  records. It maps each formula to exactly one default selected bundle: the
-  first resolved implementation with declared content. Alternative selected
-  bundles appear only in `release-index.json` for explicit manual installation.
-  Package-based `catalog install` discovery is blocked, and core release
-  discovery is not redesigned; and
-- `SHA256SUMS`, covering the wheel, every selected bundle, and both index
-  files.
+```console
+$ "$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py build \
+    --out-dir "$SCRATCH/release-assets" --cache-root "$SCRATCH/cache" --allow-network
+$ "$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py build \
+    --out-dir "$SCRATCH/release-assets-repeat" --cache-root "$SCRATCH/cache" --allow-network
+$ diff -r "$SCRATCH/release-assets" "$SCRATCH/release-assets-repeat"
+$ "$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py verify \
+    --directory "$SCRATCH/release-assets"
+```
 
-Bundle contents carry only formula content: exact record/resource identities,
-NOTICE text, and any upstream license files extracted from verified archives.
-Component notices and license files travel with the offline bundles that carry
-them; for example, the Pandoc bundle retains the GPL `COPYING` file and
-modification notice, while the Python wheel retains only its Apache `LICENSE`
-and `NOTICE` legal files under `.dist-info/licenses/`.
+Two builds of one snapshot must compare equal. `verify` checks the exact
+directory membership, digests and sizes, wheel contents and legal files, the
+strict projection byte-for-byte, and the declared core compatibility. Changing
+an asset's path, bytes, or embedded/external origin is a resource revision and
+a lock/provenance change, never a path edit that leaves dependent transforms
+unchanged.
 
-Build into a second empty directory to confirm deterministic asset names and
-digests, then compare the directories with `diff -r`.
+## Check a selection by hand
+
+The manual commands below exercise the same core interfaces the builder
+uses—version-1 locks, bundle building, offline import, and lock
+verification—on a staging directory of their own. That directory is not the
+release asset directory: `verify` rejects the locks and formula-named bundles
+it produces, and only the builder writes the publishable directory.
+
+The commands run from a directory that already holds the pinned W3C SVG
+archive in `.cache` (for example after
+`python -I examples/svg/download_sources.py --cache-root .cache`) and show the
+two SVG selections; the XRechnung and Pandoc selections follow the same shape
+with their own transform lists and `--allow-origin` grants for their pinned
+origins:
+
+```sh
+mkdir -p staging import-cache
+pyxsd catalog lock create staging/svg-png.lock.json catalog:pyxsd-catalog/formula/svg-png@1 --transform catalog:pyxsd-catalog/transform/svg-png-resvg@1 --installed-catalogs --offline --cache-root .cache
+pyxsd catalog bundle build catalog:pyxsd-catalog/formula/svg-png@1 --transform catalog:pyxsd-catalog/transform/svg-png-resvg@1 --installed-catalogs --offline --cache-root .cache --output staging/pyxsd_catalog-svg-png-1.tar.zst
+pyxsd catalog lock create staging/svg-pdf.lock.json catalog:pyxsd-catalog/formula/svg-pdf@1 --transform catalog:pyxsd-catalog/transform/svg-xhtml-package@1 --transform catalog:pyxsd-catalog/transform/xhtml-pdf@1 --installed-catalogs --offline --cache-root .cache
+pyxsd catalog bundle build catalog:pyxsd-catalog/formula/svg-pdf@1 --transform catalog:pyxsd-catalog/transform/svg-xhtml-package@1 --transform catalog:pyxsd-catalog/transform/xhtml-pdf@1 --installed-catalogs --offline --cache-root .cache --output staging/pyxsd_catalog-svg-pdf-1.tar.zst
+```
+
+Import every bundle into a fresh verified cache without network access and
+verify each lock against the installed records:
+
+```sh
+pyxsd catalog import staging/pyxsd_catalog-svg-png-1.tar.zst --installed-catalogs --cache-root import-cache --max-source-bytes 268435456 --max-member-bytes 268435456
+pyxsd catalog import staging/pyxsd_catalog-svg-pdf-1.tar.zst --installed-catalogs --cache-root import-cache --max-source-bytes 268435456 --max-member-bytes 268435456
+pyxsd catalog lock verify staging/svg-pdf.lock.json --installed-catalogs --offline --cache-root import-cache --max-source-bytes 268435456 --max-member-bytes 268435456
+```
+
+Checksum the source distribution and any staged locks beside that material;
+the release asset directory already carries its own `SHA256SUMS`:
+
+```console
+$ (cd "$SCRATCH/catalog-dist" && shasum -a 256 ./*.tar.gz > SDIST.SHA256SUMS)
+```
 
 ## Verify offline
 
-`verify` checks the release directory, every checksum and size, the rich
-`release-index.json` and its standalone strict `release.json` projection
-against each other, the wheel's Python/TOML-only package contents and legal
-files, and the declared core range. The wheel does not embed `release.json`.
-It records the installed core version's compatibility; a `1.5.0` candidate
-fails this metadata check as described above until core release preparation
-produces a compatible version.
+`pyxsd catalog lock verify` checks each lock against the installed records,
+and `pyxsd catalog import` verifies a bundle's whole input against the trusted
+catalog records and an optional `CatalogLock` before publishing any object, so
+a bad bundle publishes nothing and a repeat import reports what was already
+present. The import commands above run with no network access.
 
-```sh
-"$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py verify \
-  --directory "$SCRATCH/release-assets" \
-  --core-version 1.6.0
-```
+Both operations are offline: `catalog import` is the supported installation
+path for a released selection, and `pyxsd catalog install` resolves only a
+package-embedded release index, which this Python, TOML, and asset wheel
+intentionally does not embed. Run the installed-wheel suite and patch coverage
+as described in [CONTRIBUTING.md](../CONTRIBUTING.md) before treating a
+candidate as ready; that suite includes the cross-distribution SVG example and
+client workflow gates inside the `suite` harness mode on both supported
+confinement platforms (`ubuntu-latest` bubblewrap and `macos-15` `sandbox-exec`)
+with `PYXSD_REQUIRE_PANDOC=1` and pinned `resvg` `0.51.0`. No release, upload,
+or tag is part of candidate verification.
 
-Verify every bundle imports offline into a fresh verified cache without
-network access. Install the built release wheel and candidate core in a clean
-environment, then import the default and alternative selected bundles with
-explicit byte budgets:
+## External component publication gates
 
-```sh
-"$SCRATCH/release-env/bin/python" -I -m pyxsd catalog import \
-  "$SCRATCH/release-assets"/pyxsd_catalog-xhtml-docx-2-xhtml-docx-pandoc-2-0.1.0.tar.zst \
-  --cache-root "$SCRATCH/import-cache" \
-  --max-source-bytes 268435456 --max-member-bytes 268435456
-"$SCRATCH/release-env/bin/python" -I -m pyxsd catalog import \
-  "$SCRATCH/release-assets"/pyxsd_catalog-xrechnung-invoice-pdf-1-xrechnung-reportlab-1-0.1.0.tar.zst \
-  --cache-root "$SCRATCH/import-cache" \
-  --max-source-bytes 268435456 --max-member-bytes 268435456
-"$SCRATCH/release-env/bin/python" -I -m pyxsd catalog import \
-  "$SCRATCH/release-assets"/pyxsd_catalog-xrechnung-invoice-pdf-1-xrechnung-xhtml-weasyprint-2-0.1.0.tar.zst \
-  --cache-root "$SCRATCH/import-cache" \
-  --max-source-bytes 268435456 --max-member-bytes 268435456
-```
-
-The strict `release.json` asset names only the default bundle for each formula.
-`pyxsd catalog import <selected bundle>` is the supported install path today.
-To install an alternative selected implementation offline, import its
-deterministic bundle named in `release-index.json` manually; the rich index is
-the catalog of every selection. Package-based release discovery remains
-blocked rather than being worked around with an embedded JSON payload.
-
-Run the installed-wheel suite and patch coverage as described in
-[CONTRIBUTING.md](../CONTRIBUTING.md) before treating a candidate as ready.
-
-## External component publication gate
-
-The Pandoc validation grammar archive URL recorded in the manifest is
-deliberately unpublished until maintainer review authorizes creating the
-external repository and release asset. The catalog-owned component URLs under
-`raw.githubusercontent.com` also pin the component publication commit and are
-not live until that commit is published. Tests exercise verified offline
+The Pandoc validation grammar archive URL recorded in `pandoc/manifests/xml.toml`
+is deliberately unpublished until maintainer review authorizes creating the
+external repository and release asset. The catalog-owned OASIS catalog component
+URLs under `raw.githubusercontent.com` pin the component publication commit and
+are not live until that commit is published. Tests exercise verified offline
 acquisition through the local archive hook named by
 `PYXSD_PANDOC_COMPONENT_ARCHIVE`, the checkout component sources, or fake
-transports; they never claim either unpublished location is available. The Python wheel and source distribution remain
-Apache-2.0 only, while the Pandoc offline bundle carries the component's GPL
-notice and license text. Actual HTTPS availability of that component archive
-is a post-review publication gate, like the release-host redirect gate below.
+transports; they never claim an unpublished location is available. The Python
+wheel and source distribution remain Apache-2.0 only, while the Pandoc bundle
+carries the component's GPL notice and license text. Actual HTTPS availability
+of those components is a post-review publication gate.
+
+Before claiming that `pyxsd catalog install --allow-network` works against a
+proposed GitHub release URL, a maintainer-authorized dry run must create the
+draft release and upload and run the installation against the exact
+`<origin>/<tag>/<asset>` URL using a core and package combination that provides
+a supported package-embedded index. GitHub release downloads redirect to
+another host; pyxsd's same-origin final-URL policy must accept the resulting
+origin or the installation must fail closed. If the redirect violates the
+policy, stop, choose compatible hosting, or review a separate core policy
+change rather than weakening the check or claiming one-command installation.
 
 ## Manual release workflow
 
 `.github/workflows/release.yml` is `workflow_dispatch` only, has read-only
 permissions, requires an explicit candidate core wheel URL and SHA-256, and
-defaults `dry_run` to `true`. It builds twice, compares the digests, verifies
-the result, and imports the bundles offline in a fresh environment. It never
-creates a tag, draft release, GitHub release, asset upload, or package upload.
-No publication step exists in the workflow; a dry-run dispatch is only
-validation.
+defaults `dry_run` to `true`. With `dry_run: false`, the workflow first requires
+a refreshed, installable core lock. It builds the release asset directory twice,
+compares the two with `diff -r`, verifies the result, and imports the bundles
+offline in a fresh environment. It never creates a tag, draft release, GitHub
+release, asset upload, or package upload. No publication step exists in the
+workflow; a dry-run dispatch is only validation.
 
 Tagging and publishing are separate manual steps, performed only after
 separate explicit maintainer authorization:
 
-```sh
-# Build and verify the exact assets first; keep the digests in the record.
-git tag -s v<version> -m "pyxsd-catalog <version>"
-# Create a draft GitHub release for the exact tag and upload the verified
-# wheel, selected bundles, release.json, release-index.json, and SHA256SUMS
-# manually. The standalone release.json is a release asset, not embedded in
-# the wheel. Publish distributions to the package index only after reviewing
-# those files.
+```console
+$ git tag -s v<version> -m "pyxsd-catalog <version>"
+$ # Create a draft GitHub release for the exact tag and upload the verified
+$ # release asset directory unchanged, then the separately built and
+$ # checksummed source distribution. Publish distributions to the package
+$ # index only after reviewing those files.
 ```
-
-## Actual release-host redirect gate
-
-Both package-based release discovery and the actual release-host redirect gate
-are blocked for this wheel. Core reads only a package-embedded release index;
-this Python/TOML-only wheel intentionally has none, so `pyxsd catalog install`
-stops with "has no release index to install from" before any download.
-`pyxsd catalog import <selected bundle>` is the supported install path today.
-
-Before claiming that `pyxsd catalog install --allow-network` works against the
-proposed GitHub release URL, a maintainer-authorized dry run must create the
-draft release/upload and run `catalog install --allow-network` against the
-exact `<origin>/<tag>/<asset>` URL from `release-index.json` using a
-core/package combination that provides a supported package-embedded index.
-Record the redirect chain and final origin. GitHub release downloads redirect
-to another host; pyxsd's same-origin final-URL policy must accept the resulting
-origin or the installation must fail closed. If the redirect violates the
-policy, stop, choose compatible hosting, or review a separate core policy
-change rather than weakening the check or claiming one-command installation.
-
-This gate is not authorized by asset dry-run validation. The current rehearsal
-does not create a draft release or upload assets; it remains pending explicit
-maintainer authorization and must be reported as pending until it passes.

@@ -12,7 +12,7 @@ license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Kali Norby", email = "kali.norby@gmail.com" }]
 maintainers = [{ name = "Kali Norby", email = "kali.norby@gmail.com" }]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["pyxsd>=1.6,<2"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -22,11 +22,12 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 
+# Optional extras name installable Python backends only, never vocabularies,
+# output formats, or system executables such as Pandoc and resvg.
 [project.optional-dependencies]
 html5lib = ["html5lib>=1.1"]
 reportlab = ["reportlab>=5,<6"]
 weasyprint = ["weasyprint>=70,<71"]
-xrechnung = ["reportlab>=5,<6", "weasyprint>=70,<71"]
 
 [project.urls]
 Homepage = "https://github.com/knorby/pyxsd-catalog"
@@ -34,34 +35,48 @@ Repository = "https://github.com/knorby/pyxsd-catalog"
 Issues = "https://github.com/knorby/pyxsd-catalog/issues"
 
 [project.entry-points."pyxsd.catalog"]
-official = "pyxsd_catalog.manifests"
+pyxsd-catalog = "pyxsd_catalog.catalog:source"
 
 [project.entry-points."pyxsd.providers"]
-html5lib = "pyxsd_catalog.adapters.html5lib:provider"
-pandoc = "pyxsd_catalog.adapters.pandoc:provider"
-xhtml-resources = "pyxsd_catalog.adapters.xhtml:provider"
-weasyprint = "pyxsd_catalog.adapters.weasyprint:provider"
-xrechnung-reportlab = "pyxsd_catalog.adapters.xrechnung_reportlab:provider"
+html5lib = "pyxsd_catalog.html.adapters.html5lib:provider"
+pandoc = "pyxsd_catalog.pandoc.adapters:provider"
+resvg = "pyxsd_catalog.svg.adapters.resvg:provider"
+svg-xhtml = "pyxsd_catalog.svg.adapters.xhtml:provider"
+xhtml-resources = "pyxsd_catalog.xhtml.adapters.resources:provider"
+weasyprint = "pyxsd_catalog.xhtml.adapters.weasyprint:provider"
+xrechnung-reportlab = "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
+
+[project.entry-points."pyxsd.bindings"]
+pandoc = "pyxsd_catalog.pandoc.extensions:pandoc_extensions"
+svg = "pyxsd_catalog.svg.extensions:svg_extensions"
+ubl = "pyxsd_catalog.ubl.extensions:ubl_extensions"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyxsd_catalog"]
 
 [tool.hatch.build.targets.sdist]
 include = [
+    "/scripts/generate_extension_inventory.py",
+    "/scripts/generate_route_matrix.py",
     "/src",
     "/tests",
+    "/examples",
     "/docs/architecture.md",
+    "/docs/examples.md",
     "/docs/releasing.md",
+    "/docs/routes.md",
     "/CHANGELOG.md",
     "/CONTRIBUTING.md",
     "/uv.lock",
 ]
-exclude = ["/tests/test_ci_contract.py"]
+exclude = ["/tests/ci"]
 
 [dependency-groups]
 dev = [
+    "mcp>=2.3,<3",
     "pre-commit>=4.6",
     "pypdf>=6",
+    "pypdfium2>=5.16,<6",
     "pytest>=8.4",
     "pytest-cov>=7",
     "pyyaml>=6",
@@ -71,6 +86,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["example_resources: requires an explicitly populated family example cache"]
 
 [tool.coverage.run]
 branch = true

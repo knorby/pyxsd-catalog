@@ -1,0 +1,61 @@
+# SVG Tiny schema source and rights evidence
+
+The family uses the pinned upstream SVG Tiny 1.2 Recommendation archive.
+The grammar and upstream sample payloads stay in that archive.
+
+## Selected upstream grammar archive
+
+- Resource ID: `catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22`
+- Schema ID: `catalog:pyxsd-catalog/schema/svg-tiny-1.2@1`
+- URL: <https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/REC-SVGTiny12-20081222.zip>
+- Archive bytes: `6,331,910`
+- Archive SHA-256: `658fc2ba70f56bc342276f229473944f2b0780e8cf0af41564b685261c22ae52`
+- RELAX NG driver member: `REC-SVGTiny12-20081222/relaxng/Tiny-1.2.rng`
+- Driver bytes: `2,051`
+- Driver SHA-256: `e9048dbaa193573d3244a3c652a9a13c2be551990577d28c08d53448115d10e7`
+- Driver includes: `36` direct relative includes (the full archive closure
+  resolves inside verified archive bytes; all compilation after fetch is
+  offline).
+
+`Catalog.schema_source(...).fetch()` fetches the closure declared by
+[`manifests/schema.toml`](manifests/schema.toml). Fetched bytes are
+verified by SHA-256 and byte budget in the verified store before admission. A
+digest mismatch fails closed and is never cached as valid.
+
+## Rights and redistribution stance
+
+The dated W3C SVG Tiny 1.2 Recommendation was published 2008-12-22. Its status
+and rights document is <https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/Overview.html>
+with W3C document use rules <https://www.w3.org/Consortium/Legal/copyright-documents>,
+[liability terms](https://www.w3.org/Consortium/Legal/ipr-notice#Legal_Disclaimer),
+and [trademark rules](https://www.w3.org/Consortium/Legal/ipr-notice#W3C_Trademarks).
+
+Whole-archive review covered all `824` members. The `40` RELAX NG grammar
+modules carry no license headers. The archive's rights evidence includes:
+
+- Dated Overview document: Copyright (c) 2008 W3C (MIT, ERCIM, Keio) under W3C
+  document use rules and liability/trademark policies.
+- `style/W3C-WD.css`: W3C copyright-software notice
+  (<https://www.w3.org/Consortium/Legal/copyright-software>).
+- Test examples `paint-opacity-201-t.svg` and `struct-image-201-t.svg`: inline
+  W3C copyright comments citing <https://www.w3.org/Consortium/Legal/>.
+- `examples/metadata-license.svg`: embedded CC BY-SA 3.0 declaration
+  (<http://creativecommons.org/licenses/by-sa/3.0/>) recorded at face value as
+  a CC BY-SA 3.0 self-declaration for that one example file.
+
+Redistribution stance: the archive is downloaded from its pinned W3C origin
+into the user's local verified store and is **not bundled** in the Python wheel,
+source distribution, or repository. Selected version-1 locks and the SVG
+formulas' schema closure pin its identity and digest for verified fetch, and
+the selected-route offline content bundle (`pyxsd catalog bundle build` from
+verified cache bytes) **does carry the complete archive** so the selection can
+be imported offline. The bundle `NOTICE` carries the resource record's license
+evidence verbatim: the W3C document use rules (Copyright (c) 2008 W3C, MIT,
+ERCIM, Keio) and their URL, the W3C copyright-software notice in
+`style/W3C-WD.css` and its URL, and the CC BY-SA 3.0 self-declaration in
+`examples/metadata-license.svg` and its URL; the archived `Overview.html`,
+`style/W3C-WD.css`, and `examples/metadata-license.svg` keep their notices
+inside the archive. Publishing or redistributing such a bundle requires
+separate clearance and must carry all notices above, including the W3C
+liability and trademark notices and the CC BY-SA 3.0 attribution and
+share-alike terms for `metadata-license.svg`.

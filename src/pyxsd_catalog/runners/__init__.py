@@ -1,4 +1,4 @@
-"""Prepared Python conversion runners for the official catalog.
+"""Prepared Python conversion runners for the pyxsd-catalog providers.
 
 This package is intentionally import-free: importing it must not load a
 renderer or any optional dependency. A runner module is executed explicitly

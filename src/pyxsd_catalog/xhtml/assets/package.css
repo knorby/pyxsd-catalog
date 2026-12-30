@@ -1,0 +1,4 @@
+/* Default stylesheet of the shared XHTML package edge. It declares no
+   rules: a document keeps the renderer's default styling and every
+   stylesheet it links or inlines. A vocabulary whose pages need their own
+   presentation declares its own composition edge naming that stylesheet. */

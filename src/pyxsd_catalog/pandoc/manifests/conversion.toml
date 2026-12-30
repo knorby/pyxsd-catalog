@@ -1,0 +1,166 @@
+catalog_version = 1
+manifest_id = "pandoc/conversion"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-28"
+
+# Atomic reader and writer edges around the XML AST node. Every edge is one
+# Pandoc invocation with its own settings and mode requirements; no full
+# conversion chains are authored here. JSON and XML AST representations are
+# distinct format nodes connected only by explicit conversion edges. An XML
+# AST edge pins its validation grammar once, as the transform's `schema`
+# resource; the adapter reads that resolved resource and no schema setting.
+
+[formats.pandoc-json]
+revision = "1"
+description = "Pandoc JSON AST as an XDM map."
+representation = "xdm-map"
+media_type = "application/vnd.pandoc.ast+json"
+
+[providers.pandoc]
+revision = "1"
+description = "Sandboxed Pandoc CLI reader and writer provider."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "pandoc"
+capabilities = ["transform.pandoc"]
+
+[requirements.pandoc]
+revision = "1"
+description = "Pandoc 3 or later executable for JSON AST conversions."
+layer = "non-python"
+kind = "executable"
+requires = { executable = "pandoc", version = ">=3" }
+setup = { summary = "Install Pandoc 3 or later as a system executable where the executor can find it.", channels = { brew = "brew install pandoc", apt = "apt-get install pandoc", manual = "https://pandoc.org/installing.html" } }
+
+[requirements.pandoc-xml]
+revision = "1"
+description = "Pandoc 3.8 or later executable with the XML reader and writer."
+layer = "non-python"
+kind = "executable"
+requires = { executable = "pandoc", version = ">=3.8" }
+setup = { summary = "Install Pandoc 3.8 or later as a system executable with the xml reader and writer.", channels = { brew = "brew install pandoc", apt = "apt-get install pandoc", manual = "https://pandoc.org/installing.html" } }
+
+[transforms.xhtml-pandoc-ast]
+revision = "1"
+description = "Read an XHTML document into the validated Pandoc XML AST."
+input = "format/xhtml@1"
+output = "format/pandoc-ast@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "html", to = "xml" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
+
+[transforms.docbook-pandoc-ast]
+revision = "1"
+description = "Read a DocBook document into the validated Pandoc XML AST."
+input = "format/docbook@1"
+output = "format/pandoc-ast@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "docbook", to = "xml" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
+
+[transforms.docx-pandoc-ast]
+revision = "1"
+description = "Read a DOCX document into the validated Pandoc XML AST."
+input = "format/docx@1"
+output = "format/pandoc-ast@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "docx", to = "xml" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
+
+[transforms.pandoc-ast-docx]
+revision = "1"
+description = "Write the validated Pandoc XML AST as a DOCX document."
+input = "format/pandoc-ast@1"
+output = "format/docx@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "docx" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
+
+[transforms.pandoc-ast-docbook]
+revision = "1"
+description = "Write the validated Pandoc XML AST as DocBook XML."
+input = "format/pandoc-ast@1"
+output = "format/docbook@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "docbook" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
+
+[transforms.pandoc-ast-xhtml]
+revision = "1"
+description = "Write the validated Pandoc XML AST as a standalone XHTML document."
+input = "format/pandoc-ast@1"
+output = "format/xhtml@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "html", standalone = true }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
+
+[transforms.pandoc-ast-latex]
+revision = "1"
+description = "Write the validated Pandoc XML AST as LaTeX source."
+input = "format/pandoc-ast@1"
+output = "format/latex@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "latex" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
+
+[transforms.pandoc-ast-pandoc-json]
+revision = "1"
+description = "Explicitly convert the validated Pandoc XML AST to the distinct JSON AST format."
+input = "format/pandoc-ast@1"
+output = "format/pandoc-json@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "xml", to = "json" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
+
+[transforms.pandoc-json-pandoc-ast]
+revision = "1"
+description = "Explicitly convert the Pandoc JSON AST into the validated XML AST format."
+input = "format/pandoc-json@1"
+output = "format/pandoc-ast@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-validation-rnc@2" }
+settings = { from = "json", to = "xml" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]
+
+[transforms.markdown-pandoc-json]
+revision = "1"
+description = "Read Markdown text into the Pandoc JSON AST."
+input = "format/markdown@1"
+output = "format/pandoc-json@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+settings = { from = "markdown", to = "json" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc@1"] }]
+
+[transforms.pandoc-json-xhtml]
+revision = "1"
+description = "Write the Pandoc JSON AST as a standalone XHTML document."
+input = "format/pandoc-json@1"
+output = "format/xhtml@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+settings = { from = "json", to = "html", standalone = true }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc@1"] }]
+
+[formulas.xhtml-docx]
+revision = "1"
+description = "Convert an XHTML document to DOCX through every compatible discovered Pandoc route."
+input = "format/xhtml@1"
+output = "format/docx@1"

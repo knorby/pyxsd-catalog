@@ -1,0 +1,89 @@
+catalog_version = 1
+manifest_id = "svg/publication"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-29"
+
+# SVG publication goals and atomic edges. The static drawing profile validates
+# and binds one checked SVG document; each transform is a single reusable edge
+# with its own provider, bindings, guarantees, and per-transport requirements.
+# The SVG-to-PDF goal has no authored chain: it composes with the shared
+# `format/xhtml-package@1` node and the shared `transform/xhtml-pdf@1` edge,
+# and any other compatible installed edge extends the discovered candidates.
+
+[profiles."svg-tiny-1.2"]
+revision = "1"
+description = "Validate a captured SVG drawing against SVG Tiny 1.2, bind the checked SVG document as svg, and gate on svg-rng."
+source_format = "format/svg@1"
+actions = [
+  { id = "svg-rng", kind = "validate", schema = "schema/svg-tiny-1.2@1" },
+  { id = "svg", kind = "bind", from = "svg-rng", name = "svg" },
+  { id = "svg-valid", kind = "gate", require = ["svg-rng"] },
+]
+bindings = ["svg"]
+
+[providers.resvg]
+revision = "1"
+description = "Confined resvg CLI renderer for validated static SVG drawings."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "resvg"
+capabilities = ["render.svg.png"]
+
+[requirements.resvg-cli]
+revision = "1"
+description = "Compatible resvg CLI executable with host confinement."
+layer = "non-python"
+kind = "executable"
+requires = { executable = "resvg", version = ">=0.51.0,<0.52" }
+setup = { summary = "Install resvg >=0.51.0,<0.52 and ensure OS confinement (darwin sandbox-exec or linux bubblewrap) is available; resvg is never installed at runtime.", package = "resvg", channels = { manual = "https://github.com/linebender/resvg/releases" } }
+
+[transforms.svg-png-resvg]
+revision = "1"
+description = "Render a validated static SVG drawing to binary PNG through confined resvg."
+input = "format/svg@1"
+output = "format/png@1"
+provider = "provider/resvg@1"
+capability = "render.svg.png"
+required_bindings = ["svg"]
+guarantees = ["valid-svg"]
+modes = [
+  { transport = "cli", requirements = ["requirement/resvg-cli@1"] },
+]
+
+[formulas.svg-png]
+revision = "1"
+description = "Validate a self-contained static SVG Tiny 1.2 drawing and render it to PNG with resvg."
+input = "format/svg@1"
+output = "format/png@1"
+profile = "profile/svg-tiny-1.2@1"
+required_bindings = ["svg"]
+guarantees = ["valid-svg"]
+
+[providers.svg-xhtml]
+revision = "1"
+description = "In-process composer of validated static SVG drawings into minimal XHTML packages."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "svg-xhtml"
+capabilities = ["compose.svg.xhtml"]
+
+[transforms.svg-xhtml-package]
+revision = "1"
+description = "Compose the runtime checked SVG drawing into a minimal XHTML package with page-local print stylesheet."
+input = "format/svg@1"
+output = "format/xhtml-package@1"
+provider = "provider/svg-xhtml@1"
+capability = "compose.svg.xhtml"
+required_bindings = ["svg"]
+guarantees = ["valid-svg"]
+preserves = ["resources"]
+
+[formulas.svg-pdf]
+revision = "1"
+description = "Validate a self-contained static SVG Tiny 1.2 drawing and publish it to PDF through a discovered XHTML package and renderer chain."
+input = "format/svg@1"
+output = "format/pdf@1"
+profile = "profile/svg-tiny-1.2@1"
+required_bindings = ["svg"]
+guarantees = ["valid-svg"]
+preserves = ["resources"]

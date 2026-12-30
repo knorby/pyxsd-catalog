@@ -1,0 +1,16 @@
+catalog_version = 1
+manifest_id = "xhtml/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "2026-12-26"
+
+# The shared XHTML document node of the format graph. It is an ordinary,
+# unprivileged node: any edge may read or write it, and composition and
+# rendering edges that connect to it are declared by their owning families.
+
+[formats.xhtml]
+revision = "1"
+description = "XHTML document as an XDM node tree."
+representation = "xdm-document"
+media_type = "application/xhtml+xml"
+root_namespaces = ["http://www.w3.org/1999/xhtml"]
+root_local_names = ["html"]
