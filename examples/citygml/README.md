@@ -121,8 +121,9 @@ png = plot_city_3d(document, Path("out/city3d.png"))
 - `lod2Solid` first, then `lod1Solid`: `Solid → exterior → CompositeSurface`
   or `MultiSurface → surfaceMember → Polygon|Triangle → exterior →
   LinearRing → posList` (`srsDimension="3"`, space-separated ordinates).
-- `surfaceMember xlink:href="#id"` references, resolved against a
-  document-wide `gml:id` index (the OGC LOD2 solids are written this way).
+- `surfaceMember xlink:href="#id"` references, resolved through
+  `pyxsd.xlink` against one document-wide `gml:id` index (the OGC LOD2
+  solids are written this way). Only unique local matches supply geometry.
 - `OrientableSurface → baseSurface` wrappers (the garage example).
 - Semantic `boundedBy` `WallSurface`/`RoofSurface`/`GroundSurface` →
   `lod2MultiSurface` when a building has no solid.

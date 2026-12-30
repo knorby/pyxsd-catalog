@@ -287,6 +287,114 @@ def test_collect_buildings_rings_heights_and_references(subset_document):
             assert all(isinstance(value, float) for point in ring for value in point)
 
 
+@pytest.mark.parametrize(
+    ("link", "extra", "resolved"),
+    [
+        ('l:href="#target"', "", True),
+        ("", "", False),
+        ('l:href="#target"', '<g:Polygon g:id="target"/>', False),
+    ],
+)
+def test_citygml_qualified_reference_selection(link, extra, resolved):
+    from pyxsd.schemaless import parse_xml
+
+    doc = parse_xml(
+        f"""
+      <c:CityModel xmlns:c="http://www.opengis.net/citygml/2.0"
+          xmlns:g="http://www.opengis.net/gml" xmlns:l="http://www.w3.org/1999/xlink"
+          xmlns:f="urn:foreign">
+        <c:cityObjectMember><c:Building>
+          <c:lod2Solid>
+            <g:Polygon><g:exterior><g:posList srsDimension="2">0 0 1 0 0 1</g:posList></g:exterior></g:Polygon>
+            <g:surfaceMember f:href="#decoy" href="#decoy" {link}/>
+          </c:lod2Solid>
+        </c:Building></c:cityObjectMember>
+        <g:Polygon f:id="target" id="decoy"><g:exterior>
+          <g:posList srsDimension="2">9 9 8 9 9 8</g:posList>
+        </g:exterior></g:Polygon>
+        <g:Polygon f:id="ignored" g:id="target"><g:exterior>
+          <g:posList srsDimension="2">2 2 3 2 2 3</g:posList>
+        </g:exterior></g:Polygon>
+        {extra}
+      </c:CityModel>
+    """.encode()
+    )
+    inline_ring = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 0)]
+    linked_ring = [(2, 2, 0), (3, 2, 0), (2, 3, 0), (2, 2, 0)]
+    (building,) = plan_svg.collect_surfaces(doc)
+    assert building["rings"] == ([inline_ring, linked_ring] if resolved else [inline_ring])
+
+
+@pytest.mark.parametrize("href", ["#missing", "##a", "file:///not-a-resource", ""])
+def test_citygml_subset_reference_failures(subset_schema, href):
+    doc = subset_schema.parse(StringIO(CITYGML_SUBSET_INSTANCE.replace("#shared-wall", href)))
+    assert [len(b["rings"]) for b in plan_svg.collect_buildings(doc)] == [1, 1]
+
+
+def test_citygml_reference_expansion_preserves_geometry_limits():
+    from pyxsd.schemaless import parse_xml
+
+    chain = "".join(f'<surfaceMember id="n{i}" href="#n{i + 1}"/>' for i in range(65))
+    polygon = '<Polygon id="p"><posList srsDimension="2">0 0 1 0 0 1</posList></Polygon>'
+    doc = parse_xml(
+        (
+            "<CityModel><cityObjectMember><Building><lod2Solid>"
+            '<surfaceMember href="#loop"/><surfaceMember href="#n0"/>'
+            '<surfaceMember href="#p"/><surfaceMember href="#p"/>'
+            "</lod2Solid></Building></cityObjectMember>"
+            f'<surfaceMember id="loop" href="#loop"/>{chain}'
+            f'<Polygon id="n65"><posList srsDimension="2">2 2 3 2 2 3</posList></Polygon>{polygon}'
+            "</CityModel>"
+        ).encode()
+    )
+    (building,) = plan_svg.collect_surfaces(doc)
+    assert building["rings"] == [[(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 0)]]
+
+
+def test_citygml_semantic_geometry_uses_one_offline_index(monkeypatch):
+    from pyxsd.schemaless import parse_xml
+
+    doc = parse_xml(
+        b"""
+        <c:CityModel xmlns:c="http://www.opengis.net/citygml/2.0"
+            xmlns:g="http://www.opengis.net/gml" xmlns:x="http://www.w3.org/1999/xlink">
+          <c:cityObjectMember><c:Building>
+            <c:lod2Solid x:href="https://example.invalid/solid"/>
+            <c:boundedBy>
+              <c:Distractor/>
+              <c:WallSurface>
+                <c:Distractor/>
+                <c:lod2MultiSurface><g:surfaceMember x:href="#wall"/></c:lod2MultiSurface>
+              </c:WallSurface>
+            </c:boundedBy>
+          </c:Building></c:cityObjectMember>
+          <g:Polygon g:id="wall"><g:posList srsDimension="2">2 2 3 2 2 3</g:posList></g:Polygon>
+        </c:CityModel>
+        """
+    )
+    index_type = plan_svg.xlink.LocalIndex
+    calls = []
+
+    def index(root, *, ids):
+        calls.append((root, ids))
+        return index_type(root, ids=ids)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("geometry lookup attempted network access")
+
+    monkeypatch.setattr(plan_svg.xlink, "LocalIndex", index)
+    monkeypatch.setattr("socket.create_connection", forbidden)
+    (building,) = plan_svg.collect_surfaces(doc)
+    assert building["rings"] == [[(2, 2, 0), (3, 2, 0), (2, 3, 0), (2, 2, 0)]]
+    assert calls == [(doc.root, ("{http://www.opengis.net/gml}id",))]
+
+
+def test_citygml_rootless_document_has_no_surfaces():
+    from types import SimpleNamespace
+
+    assert plan_svg.collect_surfaces(SimpleNamespace(root=None, xpath=lambda _: [])) == []
+
+
 def test_collect_buildings_includes_building_parts(subset_schema):
     instance = """<?xml version="1.0" encoding="UTF-8"?>
 <CityModel xmlns="urn:example:citygml-subset">

@@ -1,10 +1,11 @@
 """Render a CityGML 2.0 city model as a top-down SVG plan.
 
-The walk is deliberately namespace-agnostic: it selects ``cityObjectMember``
+The geometry walk selects ``cityObjectMember``
 children whose element is a ``Building`` and then descends the GML geometry
 containers by local name. That keeps the renderer working against the stock
 OGC schema closure (whose generated classes expose no child accessors for
 these elements) and against the small synthetic subset used by the tests.
+Reference lookup uses the document vocabulary's exact attribute names.
 
 Geometry comes from the lowest solid the building carries (``lod2Solid``,
 then ``lod1Solid``); semantic ``boundedBy`` surfaces are the fallback for
@@ -32,6 +33,9 @@ if __package__ in (None, ""):
 from examples.citygml.common import render
 from examples.citygml.common.sources import SECTION_ENTRIES, SETUP_HINT, resolve_sample
 
+from pyxsd import xlink
+from pyxsd.nodes import expanded_name
+
 FAMILY_ROOT = Path(__file__).resolve().parent
 OUT_DIR = FAMILY_ROOT / "out"
 SAMPLE_SECTION = "citygml-samples"
@@ -43,6 +47,9 @@ _RAMP_END = (30, 58, 138)
 
 Ring3D = list[tuple[float, float, float]]
 Ring2D = list[tuple[float, float]]
+
+_CITY_MODEL = "{http://www.opengis.net/citygml/2.0}CityModel"
+_GML_ID = "{http://www.opengis.net/gml}id"
 
 
 def _children(node: Any) -> list[Any]:
@@ -143,23 +150,12 @@ def _ring_of(node: Any) -> Ring3D | None:
     return _closed(_positions(pos_list))
 
 
-def _id_index(root: Any) -> dict[str, Any]:
-    """Every ``gml:id`` in the document, for ``xlink:href`` surface members."""
-    index: dict[str, Any] = {}
-
-    def visit(node: Any) -> None:
-        identifier = _attribute(node, "id")
-        if identifier and identifier not in index:
-            index[identifier] = node
-        for child in _children(node):
-            visit(child)
-
-    visit(root)
-    return index
-
-
 def _rings_under(
-    node: Any | None, index: dict[str, Any], seen: set[int], depth: int = 0
+    node: Any | None,
+    index: xlink.LocalIndex[Any],
+    href_name: str,
+    seen: set[int],
+    depth: int = 0,
 ) -> list[Ring3D]:
     """Rings of every polygon under a geometry container, following references."""
     if node is None or depth > 64:
@@ -172,27 +168,27 @@ def _rings_under(
     if children:
         rings: list[Ring3D] = []
         for child in children:
-            rings.extend(_rings_under(child, index, seen, depth + 1))
+            rings.extend(_rings_under(child, index, href_name, seen, depth + 1))
         return rings
-    href = _attribute(node, "href")
-    if href and href.startswith("#"):
-        target = index.get(href[1:])
+    selected = xlink.select_href(node, href_attributes=(href_name,))
+    if selected is not None:
+        target = index.resolve(selected[1]).target
         if target is not None and id(target) not in seen:
             seen.add(id(target))
-            return _rings_under(target, index, seen, depth + 1)
+            return _rings_under(target, index, href_name, seen, depth + 1)
     return []
 
 
-def _solid_rings(building: Any, index: dict[str, Any]) -> list[Ring3D]:
+def _solid_rings(building: Any, index: xlink.LocalIndex[Any], href_name: str) -> list[Ring3D]:
     for local in ("lod2Solid", "lod1Solid"):
         for solid in _find_children(building, local):
-            rings = _rings_under(solid, index, set())
+            rings = _rings_under(solid, index, href_name, set())
             if rings:
                 return rings
     return []
 
 
-def _semantic_rings(building: Any, index: dict[str, Any]) -> list[Ring3D]:
+def _semantic_rings(building: Any, index: xlink.LocalIndex[Any], href_name: str) -> list[Ring3D]:
     """Fallback: polygons hanging off ``boundedBy`` wall/roof/ground surfaces."""
     rings: list[Ring3D] = []
     for prop in _find_children(building, "boundedBy"):
@@ -201,7 +197,7 @@ def _semantic_rings(building: Any, index: dict[str, Any]) -> list[Ring3D]:
                 continue
             for child in _children(surface):
                 if (_local_name(child) or "").endswith("MultiSurface"):
-                    rings.extend(_rings_under(child, index, set()))
+                    rings.extend(_rings_under(child, index, href_name, set()))
     return rings
 
 
@@ -211,7 +207,13 @@ def collect_surfaces(document: Any) -> list[dict]:
     Each entry is ``{"id", "rings", "measured_height"}`` where ``rings`` is a
     list of closed ``[(x, y, z), ...]`` lists (outer ring of every surface).
     """
-    index = _id_index(document.root)
+    root = document.root
+    id_name, href_name = (
+        (_GML_ID, xlink.XLINK_HREF)
+        if root is not None and expanded_name(root) == _CITY_MODEL
+        else ("id", "href")
+    )
+    index = xlink.LocalIndex(root, ids=(id_name,))
     buildings = document.xpath("//*[local-name()='cityObjectMember']/*[local-name()='Building']")
     # A BuildingPart is modelled as its own footprint with its own solid and
     # height (the OGC garage example nests one inside a Building); listing
@@ -221,7 +223,9 @@ def collect_surfaces(document: Any) -> list[dict]:
     for position, building in enumerate(buildings):
         identifier = _attribute(building, "id") or f"building-{position + 1}"
         measured_height = _numbers(_find_descendant(building, "measuredHeight") or building)
-        rings = _solid_rings(building, index) or _semantic_rings(building, index)
+        rings = _solid_rings(building, index, href_name) or _semantic_rings(
+            building, index, href_name
+        )
         collected.append(
             {
                 "id": identifier,
