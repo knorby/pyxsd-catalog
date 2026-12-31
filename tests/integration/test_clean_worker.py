@@ -28,6 +28,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from candidate_wheels import candidate_wheels
+from host_channels import PANDOC_CHANNELS, WEASYPRINT_CLI_CHANNELS, host_command, host_instruction
 
 NS = "catalog:pyxsd-catalog"
 XHTML_PACKAGE = f"{NS}/format/xhtml-package@1"
@@ -42,7 +43,8 @@ WEASYPRINT_PYTHON = f"{NS}/requirement/weasyprint-python@1"
 WEASYPRINT_CLI = f"{NS}/requirement/weasyprint-cli@1"
 WEASYPRINT_RUNNER = f"{NS}/requirement/weasyprint-runner@1"
 PANDOC_XML = f"{NS}/requirement/pandoc-xml@1"
-# Display-only guidance copied from the requirement records.
+# Display-only guidance copied from the requirement records; core renders the
+# install channel of the host platform only.
 WEASYPRINT_EXTRA_GUIDE = (
     "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[weasyprint]' pyxsd-mcp",
     'pip install "pyxsd-catalog[weasyprint]"',
@@ -51,7 +53,7 @@ WEASYPRINT_CLI_GUIDE = (
     "Install the WeasyPrint CLI where the executor can find it; "
     "a confinement profile is required before it can be used.",
     'pip install "weasyprint"',
-    "brew install weasyprint",
+    host_command(WEASYPRINT_CLI_CHANNELS),
     "Download from https://doc.courtbouillon.org/weasyprint/stable/first_steps.html",
 )
 WEASYPRINT_CLI_MISSING = "weasyprint was not found"
@@ -60,7 +62,7 @@ WEASYPRINT_ADAPTER_SUMMARY = (
 )
 PANDOC_GUIDE = (
     "Install Pandoc 3.8 or later as a system executable with the xml reader and writer.",
-    "brew install pandoc",
+    host_command(PANDOC_CHANNELS),
     "Download from https://pandoc.org/installing.html",
 )
 PANDOC_MISSING = "pandoc was not found"
@@ -387,5 +389,5 @@ def test_clean_worker_trusted_local_refuses_external_routes_without_retry(
     assert "catalog:pyxsd-catalog/provider/weasyprint@1 incompatible" in check.stdout
     assert "catalog:pyxsd-catalog/transform/xhtml-pdf@1 (in-process) blocked" in check.stdout
     assert WEASYPRINT_ADAPTER_SUMMARY in check.stdout
-    assert "homebrew: brew install weasyprint" in check.stdout
+    assert host_instruction(WEASYPRINT_CLI_CHANNELS) in check.stdout
     assert _snapshot(cwd) == {}, "the CLI reports wrote into the workspace"

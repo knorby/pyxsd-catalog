@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from candidate_wheels import candidate_wheels
+from host_channels import WEASYPRINT_CLI_CHANNELS, host_instruction
 from source_inventory import (
     declared_entry_points,
     entry_points,
@@ -337,7 +338,7 @@ def test_installed_base_wheel_reports_missing_backends_without_installing(instal
     ), route
     assert "weasyprint was not found" in report
     assert "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[weasyprint]' pyxsd-mcp" in report
-    assert "homebrew: brew install weasyprint" in report
+    assert host_instruction(WEASYPRINT_CLI_CHANNELS) in report
     assert (
         "manual: Download from https://doc.courtbouillon.org/weasyprint/stable/first_steps.html"
         in report

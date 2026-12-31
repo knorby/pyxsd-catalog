@@ -34,6 +34,7 @@ from pathlib import Path
 import pytest
 
 import pyxsd_catalog
+from host_channels import PANDOC_CHANNELS, host_command
 from pandoc.fixtures import PANDOC_COMPONENT_ID, PANDOC_COMPONENT_URL, seed_pandoc_component
 from pyxsd.catalog import (
     Catalog,
@@ -702,7 +703,7 @@ def test_readme_blocks_execute_in_document_order(readme_run):
     }
     assert all(candidate["instructions"] for candidate in report["candidates"])
     assert any(
-        "brew install pandoc" in item["command"]
+        host_command(PANDOC_CHANNELS) in item["command"]
         for candidate in report["candidates"]
         for item in candidate["instructions"]
     )

@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from host_channels import PANDOC_CHANNELS, host_command
 from pandoc.fixtures import AST_BYTES, seed_pandoc_component
 from pandoc.fixtures import fake_pandoc as fake_pandoc
 from pyxsd import HttpClientTransport
@@ -597,7 +598,7 @@ def test_missing_pandoc_setup_notes_are_display_only_and_block_only_dependent_ro
         for instruction in candidate.instructions
     ]
     assert any("Install Pandoc 3.8" in command for command in commands_text), commands_text
-    assert any("brew install pandoc" in command for command in commands_text), commands_text
+    assert any(host_command(PANDOC_CHANNELS) in command for command in commands_text), commands_text
     assert all(route.state == "blocked" for route in report.routes)
 
     pipeline = _pipeline(catalog, registry, store)
@@ -606,7 +607,7 @@ def test_missing_pandoc_setup_notes_are_display_only_and_block_only_dependent_ro
     (blocked,) = routes.blocked
     remediation = [item.summary for item in blocked.remediation]
     assert any("pandoc" in text.lower() for text in remediation), remediation
-    assert any("brew install pandoc" in text for text in remediation), remediation
+    assert any(host_command(PANDOC_CHANNELS) in text for text in remediation), remediation
     # Display-only guidance: planning and preflight spawn no installer or process at all.
     assert commands.argv == []
 
@@ -629,7 +630,11 @@ def test_missing_pdf_engine_setup_is_display_only_and_blocks_only_synthetic_edge
         store=store,
         fetch_mode=FetchMode.OFFLINE,
     )
-    preflight = FormulaPreflight(synthetic_catalog, store, providers=registry, policy=policy)
+    # The synthetic record declares only the Homebrew channel, so its guidance
+    # is rendered for the platform that declares it.
+    preflight = FormulaPreflight(
+        synthetic_catalog, store, providers=registry, policy=policy, platform="darwin"
+    )
     report = preflight.check(SYNTHETIC_PDF_FORMULA)
     assert report.routes
     # Only the synthetic Pandoc PDF edge needs the engine, so only routes
