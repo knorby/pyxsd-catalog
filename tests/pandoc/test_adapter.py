@@ -21,6 +21,7 @@ from pandoc.fixtures import (
     PANDOC_UPSTREAM_ID,
     PANDOC_UPSTREAM_SHA256,
     PANDOC_UPSTREAM_SIZE,
+    local_upstream_grammar,
     seed_pandoc_grammar,
 )
 from pandoc.fixtures import fake_pandoc as fake_pandoc
@@ -1022,61 +1023,12 @@ def test_xml_to_json_reports_serialization_failure(
     assert fake_pandoc.calls() == []
 
 
-def _local_schema_resource(tmp_path, *, record_name, content):
-    """A verified local resource with a chosen record identity and bytes."""
-    record = Catalog.discover().get(XML_SCHEMA_ID)
-    altered = replace(
-        record,
-        name=record_name,
-        url=None,
-        path=str(tmp_path / "grammar.rnc"),
-        provenance=None,
-        archive_entry=None,
-        entry_sha256=None,
-        sha256=sha256(content).hexdigest(),
-        byte_size=len(content),
-    )
-    store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    return store.read_local(altered, content=content)
-
-
-def _wrong_schema_resources(xml_resources, tmp_path):
-    """Every ``resources`` mapping that must fail closed, by cause."""
-    grammar = xml_resources["schema"].read_bytes()
-    return {
-        "missing": {},
-        "other-key": {"grammar": xml_resources["schema"]},
-        "wrong-record-id": {
-            "schema": _local_schema_resource(
-                tmp_path / "foreign", record_name="foreign", content=grammar
-            )
-        },
-        # The canonical identity names one digest while the resolved bytes carry
-        # another: identity and digest conflict.
-        "conflicting-digest": {
-            "schema": _local_schema_resource(
-                tmp_path / "conflicting",
-                record_name="pandoc-xml-rnc",
-                content=grammar + b"\n",
-            )
-        },
-    }
-
-
 @pytest.mark.parametrize("exporting", [False, True])
-@pytest.mark.parametrize(
-    "cause",
-    [
-        "missing",
-        "other-key",
-        "wrong-record-id",
-        "conflicting-digest",
-    ],
-)
-def test_xml_transforms_fail_closed_on_missing_wrong_or_conflicting_schema_resources(
-    pandoc_module, fake_pandoc, xml_resources, tmp_path, exporting, cause
+@pytest.mark.parametrize("cause", ["missing", "other-key"])
+def test_xml_transforms_fail_closed_without_the_schema_resource(
+    pandoc_module, fake_pandoc, xml_resources, exporting, cause
 ):
-    resources = _wrong_schema_resources(xml_resources, tmp_path)
+    resources = {"missing": {}, "other-key": {"grammar": xml_resources["schema"]}}
     with pytest.raises(AdapterExecutionError, match=r"verified upstream grammar") as caught:
         build(
             pandoc_module,
@@ -1085,7 +1037,6 @@ def test_xml_transforms_fail_closed_on_missing_wrong_or_conflicting_schema_resou
             exporting=exporting,
             resources=resources[cause],
         )
-    assert XML_SCHEMA_ID in str(caught.value)
     assert caught.value.reason == "conversion"
     assert fake_pandoc.calls() == []
 
@@ -1138,7 +1089,14 @@ def test_xml_transform_reads_only_the_resolved_schema_resource(
     seen = []
     real_from_upstream = adapter_module.PandocXmlValidator.from_upstream
 
-    def spy(cls, upstream, *, schema_id=None, extensions=None, extension_policy=None):
+    def spy(
+        cls,
+        upstream,
+        *,
+        schema_id=None,
+        extensions=None,
+        extension_policy=None,
+    ):
         seen.append((upstream, schema_id))
         return real_from_upstream.__func__(
             cls,
@@ -1159,6 +1117,93 @@ def test_xml_transform_reads_only_the_resolved_schema_resource(
     adapter = build(pandoc_module, XML_IMPORT, XML_AST_FORMAT, resources=resources)
     assert isinstance(adapter, pandoc_module.PandocImportAdapter)
     assert seen == [(xml_resources["schema"].read_bytes(), XML_SCHEMA_ID)]
+    assert fake_pandoc.calls() == []
+
+
+@pytest.mark.parametrize("record_name", ["local-pandoc-xml", "pandoc-xml-rnc"])
+def test_xml_provenance_follows_the_resolved_grammar_resource(
+    pandoc_module, fake_pandoc, tmp_path, record_name
+):
+    """A locally replaced grammar keeps its own identity and digest in provenance."""
+    catalog = Catalog.discover()
+    record = catalog.get(XML_SCHEMA_ID)
+    path = tmp_path / "pandoc-xml.rnc"
+    grammar = local_upstream_grammar() + b"\n# private grammar\n"
+    path.write_bytes(grammar)
+    source = VerifiedResourceStore(ResourceCache(tmp_path / "cache")).read_local(
+        replace(
+            record,
+            name=record_name,
+            revision="3.8" if record_name == "pandoc-xml-rnc" else "1",
+            url=None,
+            path=str(path),
+            provenance=None,
+            archive_entry=None,
+            entry_sha256=None,
+            sha256=sha256(grammar).hexdigest(),
+            byte_size=len(grammar),
+        )
+    )
+    respond_xml(fake_pandoc, XML_AST)
+    ast = convert(
+        build(
+            pandoc_module,
+            XML_IMPORT,
+            XML_AST_FORMAT,
+            resources={"schema": source},
+        ),
+        document((XdmDocument.parse(b"<p>Hello</p>"),), XHTML),
+    )
+    respond_xml(fake_pandoc, b"PK\x00\xff")
+    exported = convert(
+        build(pandoc_module, XML_EXPORT, DOCX, exporting=True, resources={"schema": source}), ast
+    )
+    respond_xml(fake_pandoc, XML_AST)
+    bridged_xml = convert(
+        build(
+            pandoc_module,
+            {"from": "json", "to": "xml"},
+            XML_AST_FORMAT,
+            resources={"schema": source},
+        ),
+        ast_document(),
+    )
+    respond_xml(fake_pandoc, AST_BYTES)
+    bridged_json = convert(
+        build(
+            pandoc_module,
+            {"from": "xml", "to": "json"},
+            AST_FORMAT,
+            exporting=True,
+            resources={"schema": source},
+        ),
+        bridged_xml,
+    )
+    for result in (ast, exported, bridged_xml, bridged_json):
+        assert result.provenance.details["schema"] == str(source.record_id)
+        assert result.provenance.details["schema-sha256"] == source.digest
+    assert source.digest != PANDOC_UPSTREAM_SHA256
+
+
+def test_incompatible_selected_grammar_fails_before_invocation(
+    pandoc_module, fake_pandoc, tmp_path
+):
+    grammar = b"not a compatible grammar\n"
+    path = tmp_path / "incompatible.rnc"
+    path.write_bytes(grammar)
+    record = replace(
+        Catalog.discover().get(XML_SCHEMA_ID),
+        url=None,
+        path=str(path),
+        provenance=None,
+        archive_entry=None,
+        entry_sha256=None,
+        sha256=sha256(grammar).hexdigest(),
+        byte_size=len(grammar),
+    )
+    source = VerifiedResourceStore(ResourceCache(tmp_path / "cache")).read_local(record)
+    with pytest.raises(AdapterExecutionError, match=r"pandoc-xml-rnc@3\.8.*grammar"):
+        build(pandoc_module, XML_IMPORT, XML_AST_FORMAT, resources={"schema": source})
     assert fake_pandoc.calls() == []
 
 
@@ -1203,7 +1248,12 @@ def test_xml_transform_maps_grammar_compile_failure(
     ast_module = importlib.import_module("pyxsd_catalog.pandoc.ast")
 
     def fail_from_upstream(
-        cls, upstream, *, schema_id=None, extensions=None, extension_policy=None
+        cls,
+        upstream,
+        *,
+        schema_id=None,
+        extensions=None,
+        extension_policy=None,
     ):
         assert cls is pandoc_module.PandocXmlValidator
         assert schema_id == XML_SCHEMA_ID

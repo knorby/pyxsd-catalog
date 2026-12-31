@@ -248,7 +248,11 @@ KoSIT validation archives, the upstream Pandoc XML grammar, and the catalog-owne
 OASIS catalog mappings under `components/`) remain verified external artifacts
 with their own revision, digest, rights, and notices; private local components
 remain supported. The choice is documented per asset and does not change the
-resource ID that dependent records reference. External components are never in
+resource ID that dependent records reference. External schemas and grammars are
+pinned to the exact upstream bytes; if one needs a correction before
+compilation, the catalog verifies and retains the upstream resource and derives
+the working grammar in memory, rejecting a changed upstream shape with a clear
+diagnostic. Attribution stays beside the component content. External components are never in
 the wheel, source distribution, or repository, while an explicitly built
 selected-route content bundle assembled from verified cache bytes carries the
 complete upstream archives of its closure together with a deterministic

@@ -40,13 +40,7 @@ from pyxsd_catalog.pandoc.adapters.conversion import (
     _error,
     _unavailable,
 )
-from pyxsd_catalog.pandoc.ast import (
-    _XML_GRAMMAR_ID,
-    _XML_GRAMMAR_SHA256,
-    PandocAstError,
-    PandocXmlValidator,
-    validate_ast_version,
-)
+from pyxsd_catalog.pandoc.ast import PandocAstError, PandocXmlValidator, validate_ast_version
 from pyxsd_catalog.pandoc.conversion import (
     PandocLimits,
     PandocUnavailableError,
@@ -146,6 +140,12 @@ def _parse_json_output(stdout: bytes, limits: PandocLimits, expected: str | None
     return ast, version
 
 
+@dataclass(frozen=True, slots=True)
+class _XmlGrammar:
+    validator: PandocXmlValidator
+    digest: str
+
+
 def _xml_result(
     document: PipelineDocument,
     xdm: XdmSequence,
@@ -153,6 +153,8 @@ def _xml_result(
     target: FormatRef,
     api_version: str,
     executable_version: str,
+    schema_id: str | None,
+    schema_sha256: str | None,
 ) -> PipelineDocument:
     return PipelineDocument(
         xdm,
@@ -165,8 +167,8 @@ def _xml_result(
             details={
                 "pandoc-version": executable_version,
                 "pandoc-api-version": api_version,
-                "schema": _XML_GRAMMAR_ID,
-                "schema-sha256": _XML_GRAMMAR_SHA256,
+                "schema": schema_id,
+                "schema-sha256": schema_sha256,
             },
         ),
     )
@@ -179,7 +181,7 @@ class PandocImportAdapter:
     _executable: str
     _conversion: _Conversion
     _target: FormatRef
-    _xml: PandocXmlValidator | None = None
+    _xml: _XmlGrammar | None = None
     adapter_id: ClassVar[str] = _ADAPTER_ID
     config_digest: ClassVar[None] = None
 
@@ -199,7 +201,9 @@ class PandocImportAdapter:
         if self._xml is not None:
             source = f"{input.document.provenance.source.source_id}: "
             stdout, observed = self._conversion.run(self._executable, stdin, source=source)
-            tree, api_version, version = _parse_xml_output(stdout, self._xml, self._target.version)
+            tree, api_version, version = _parse_xml_output(
+                stdout, self._xml.validator, self._target.version
+            )
             return _xml_result(
                 input.document,
                 (tree,),
@@ -207,6 +211,8 @@ class PandocImportAdapter:
                 replace(self._target, version=version),
                 api_version,
                 observed,
+                self._xml.validator.schema_id,
+                self._xml.digest,
             )
         stdout, _ = self._conversion.run(self._executable, stdin)
         ast, version = _parse_json_output(stdout, self._conversion.limits, self._target.version)
@@ -222,7 +228,7 @@ class PandocExportAdapter:
     _executable: str
     _conversion: _Conversion
     _target: FormatRef
-    _xml: PandocXmlValidator | None = None
+    _xml: _XmlGrammar | None = None
     adapter_id: ClassVar[str] = _ADAPTER_ID
     config_digest: ClassVar[None] = None
 
@@ -260,7 +266,7 @@ class PandocExportAdapter:
         self,
         document: PipelineDocument,
         context: AdapterContext,
-        xml: PandocXmlValidator,
+        xml: _XmlGrammar,
     ) -> PipelineDocument:
         source = f"{document.provenance.source.source_id}: "
         if document.format.media_type != PANDOC_XML_AST_FORMAT.media_type:
@@ -269,7 +275,7 @@ class PandocExportAdapter:
             raise _error(source + "Pandoc XML AST requires one XDM document.")
         tree = document.xdm[0]
         try:
-            api_version, _ = xml.validate(tree, document.format.version)
+            api_version, _ = xml.validator.validate(tree, document.format.version)
         except PandocAstError as error:
             raise _error(str(error)) from (error.__cause__ or error)
         try:
@@ -278,7 +284,14 @@ class PandocExportAdapter:
             raise _error(source + "Pandoc could not encode the XML AST.") from error
         stdout, observed = self._conversion.run(self._executable, stdin, source=source)
         return _xml_result(
-            document, self._output_xdm(stdout), context, self._target, api_version, observed
+            document,
+            self._output_xdm(stdout),
+            context,
+            self._target,
+            api_version,
+            observed,
+            xml.validator.schema_id,
+            xml.digest,
         )
 
     def _output_xdm(self, stdout: bytes) -> XdmSequence:
@@ -309,7 +322,7 @@ class PandocJsonToXmlAdapter:
     _executable: str
     _conversion: _Conversion
     _target: FormatRef
-    _xml: PandocXmlValidator
+    _xml: _XmlGrammar
     adapter_id: ClassVar[str] = _ADAPTER_ID
     config_digest: ClassVar[None] = None
 
@@ -332,7 +345,9 @@ class PandocJsonToXmlAdapter:
         except (ValueError, JsonParseError) as error:
             raise _error(f"{source}Pandoc AST input is not encodable as JSON: {error}") from error
         stdout, observed = self._conversion.run(self._executable, stdin, source=source)
-        tree, api_version, version = _parse_xml_output(stdout, self._xml, self._target.version)
+        tree, api_version, version = _parse_xml_output(
+            stdout, self._xml.validator, self._target.version
+        )
         return _xml_result(
             document,
             (tree,),
@@ -340,6 +355,8 @@ class PandocJsonToXmlAdapter:
             replace(self._target, version=version),
             api_version,
             observed,
+            self._xml.validator.schema_id,
+            self._xml.digest,
         )
 
 
@@ -350,7 +367,7 @@ class PandocXmlToJsonAdapter:
     _executable: str
     _conversion: _Conversion
     _target: FormatRef
-    _xml: PandocXmlValidator
+    _xml: _XmlGrammar
     adapter_id: ClassVar[str] = _ADAPTER_ID
     config_digest: ClassVar[None] = None
 
@@ -368,7 +385,7 @@ class PandocXmlToJsonAdapter:
             raise _error(source + "Pandoc XML AST requires one XDM document.")
         tree = document.xdm[0]
         try:
-            api_version, _ = self._xml.validate(tree, document.format.version)
+            api_version, _ = self._xml.validator.validate(tree, document.format.version)
         except PandocAstError as error:
             raise _error(str(error)) from (error.__cause__ or error)
         try:
@@ -384,6 +401,8 @@ class PandocXmlToJsonAdapter:
             replace(self._target, version=version),
             api_version,
             observed,
+            self._xml.validator.schema_id,
+            self._xml.digest,
         )
 
 
@@ -512,28 +531,25 @@ class PandocProvider:
             or target.representation not in {None, "binary", "xdm-sequence", "xdm-document"}
         ):
             raise _error("Pandoc XML export requires an explicit binary, text, or document target.")
-        # The grammar comes only from the resolved ``schema`` resource, and its
-        # canonical identity and digest must both match the upstream pin. The
-        # validation grammar is then derived from those bytes in memory.
+        # The grammar comes only from the resolved ``schema`` resource. The
+        # derivation validates the upstream revision structurally, and the
+        # resource's own identity and digest stay in document provenance.
         resource = resources.get("schema")
-        if (
-            resource is None
-            or str(resource.record_id) != _XML_GRAMMAR_ID
-            or resource.digest != _XML_GRAMMAR_SHA256
-        ):
-            raise _error(
-                f"Pandoc XML AST requires the verified upstream grammar {_XML_GRAMMAR_ID}."
-            )
+        if resource is None:
+            raise _error("Pandoc XML AST requires a verified upstream grammar resource.")
+        schema_id = str(resource.record_id) if resource.record_id is not None else None
         try:
             upstream = resource.read_bytes()
         except (PyXSDError, OSError) as error:
-            raise _error(
-                f"{_XML_GRAMMAR_ID}: could not load Pandoc XML AST schema: {error}"
-            ) from error
+            label = schema_id or "resolved Pandoc XML AST grammar"
+            raise _error(f"{label}: could not load Pandoc XML AST schema: {error}") from error
         try:
-            xml = PandocXmlValidator.from_upstream(upstream, schema_id=_XML_GRAMMAR_ID)
+            xml = _XmlGrammar(
+                PandocXmlValidator.from_upstream(upstream, schema_id=schema_id), resource.digest
+            )
         except PandocAstError as error:
-            raise _error(str(error)) from (error.__cause__ or error)
+            prefix = f"{schema_id}: " if schema_id and schema_id not in str(error) else ""
+            raise _error(prefix + str(error)) from (error.__cause__ or error)
         executable = _executable(context.paths, context.environment)
         if json_to_xml:
             return PandocJsonToXmlAdapter(executable, conversion, target, xml)

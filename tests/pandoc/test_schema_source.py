@@ -199,6 +199,36 @@ def test_derivation_rejects_unrecognized_upstream_grammar():
         pandoc_ast.derive_validation_grammar(upstream.decode("utf-8"))  # type: ignore[arg-type]
 
 
+def test_derivation_rejects_missing_attlist_terminator():
+    upstream = local_upstream_grammar()
+    text = upstream.decode("utf-8")
+    header = text.index("attlist_Header &=")
+    attr = text.index("  attr\n", header)
+    end = text.index("\n", attr + len("  attr")) + 1
+    broken = (text[:attr] + text[end:]).encode("utf-8")
+    assert broken != upstream
+    with pytest.raises(pandoc.PandocAstError, match=r"line \d+: attlist_Header does not end"):
+        pandoc_ast.derive_validation_grammar(broken)
+    truncated = (
+        b'attlist_Header &=\n  [ a:defaultValue = "1" ] attribute level { xsd:positiveInteger }?'
+    )
+    with pytest.raises(pandoc.PandocAstError, match=r"line 1: attlist_Header does not end"):
+        pandoc_ast.derive_validation_grammar(truncated)
+
+
+def test_derivation_rejects_namespace_without_separating_blank_line():
+    upstream = local_upstream_grammar()
+    marker = b'namespace a = "http://relaxng.org/ns/compatibility/annotations/1.0"'
+    assert marker in upstream
+    moved = upstream.replace(marker, b"", 1)
+    anchor = b"\n\n\n\nPandoc = element"
+    assert anchor in moved
+    broken = moved.replace(anchor, b"\n" + marker + b"\nPandoc = element", 1)
+    assert broken != upstream
+    with pytest.raises(pandoc.PandocAstError, match="empty line before the namespace"):
+        pandoc_ast.derive_validation_grammar(broken)
+
+
 def test_installed_catalog_discovers_pandoc_xml_manifest_and_grammar():
     catalog = Catalog.discover()
     for manifest_id in ("pandoc/xml", "pandoc/conversion", "pandoc/operations"):
@@ -255,7 +285,6 @@ def test_installed_catalog_discovers_pandoc_xml_manifest_and_grammar():
         assert raw["catalog_version"] == 1
         assert raw["manifest_id"] == identity
         assert raw["namespace"] == NAMESPACE
-        assert raw["manifest_revision"] == "2026-12-31"
         assert set(raw) == {
             "catalog_version",
             "manifest_id",
@@ -270,6 +299,7 @@ def test_installed_catalog_discovers_pandoc_xml_manifest_and_grammar():
         )
         assert manifest.manifest_id == identity
         assert manifest.namespace == NAMESPACE
+        assert manifest.manifest_revision == raw["manifest_revision"]
         assert manifest.required_extensions == ()
         assert manifest.aliases == {}
         if tables == {"extensions"}:

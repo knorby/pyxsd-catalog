@@ -1,16 +1,12 @@
 catalog_version = 1
 manifest_id = "pandoc/xml"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-31"
+manifest_revision = "2026-12-31.1"
 
-# The schema-backed Pandoc XML AST node. pyxsd_catalog.pandoc derives its
-# compact RELAX NG validation grammar in memory from the byte-exact upstream
-# grammar pinned below; no derived grammar is distributed. Compilation and
-# operation calls never require a Pandoc executable.
+# The validation grammar is derived in memory from the pinned upstream grammar.
 
 [resources.pandoc-xml-rnc]
 revision = "3.8"
-description = "Byte-exact upstream Pandoc 3.8 XML grammar from https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc, the source of the in-memory validation grammar."
 url = "https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc"
 sha256 = "294e5160e2f2eed05f5bbab53b872ccb8509137522df1fc43b6c4c333af697ae"
 byte_size = 8586

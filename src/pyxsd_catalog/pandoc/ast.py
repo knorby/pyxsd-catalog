@@ -35,8 +35,6 @@ __all__ = [
     "validate_ast_version",
 ]
 
-_XML_GRAMMAR_ID = "catalog:pyxsd-catalog/resource/pandoc-xml-rnc@3.8"
-_XML_GRAMMAR_SHA256 = "294e5160e2f2eed05f5bbab53b872ccb8509137522df1fc43b6c4c333af697ae"
 _XML_API_VERSION = r"(?:0|[1-9][0-9]*)(?:,(?:0|[1-9][0-9]*))*"
 _NAMESPACE_LINE = 'namespace a = "http://relaxng.org/ns/compatibility/annotations/1.0"'
 _DERIVATION_NOTE = (
@@ -304,9 +302,9 @@ class PandocXmlValidator:
         """Compile compact-syntax RELAX NG grammar bytes into a validator.
 
         :param grammar: Compact-syntax RELAX NG grammar bytes.
-        :param schema_id: Optional catalog resource identity for diagnostics of
-            a catalog-provisioned grammar. Caller-supplied grammars leave
-            this unset and never claim a catalog identity.
+        :param schema_id: Optional resource identity for diagnostics of a
+            catalog-provisioned grammar. Caller-supplied grammars leave this
+            unset and never claim a catalog identity.
         :param extensions: Optional extension builder whose collections bind
             operations onto the compiled grammar's elements.
         :param extension_policy: Optional policy applied to *extensions*.
@@ -344,7 +342,7 @@ class PandocXmlValidator:
 
         :param upstream: Byte-exact ``pandoc-xml.rnc`` of the pinned revision;
             see :func:`derive_validation_grammar`.
-        :param schema_id: Optional catalog resource identity of *upstream* for
+        :param schema_id: Optional resource identity of *upstream* for
             diagnostics of a catalog-provisioned grammar.
         :param extensions: Optional extension builder, as for :meth:`from_bytes`.
         :param extension_policy: Optional policy applied to *extensions*.
