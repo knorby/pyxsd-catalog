@@ -324,28 +324,42 @@ def test_require_weasyprint_falls_back_to_interpreter_sibling(tmp_path, monkeypa
 
 def test_require_confinement_branches(tmp_path, monkeypatch):
     mod = _fresh_harness("t25_confine_harness")
+    real_isfile = os.path.isfile
+    real_access = os.access
+    sandbox_present = True
+    sandbox_executable = True
+
+    def fake_isfile(path):
+        if str(path) == "/usr/bin/sandbox-exec":
+            return sandbox_present
+        return real_isfile(path)
+
+    def fake_access(path, mode):
+        if str(path) == "/usr/bin/sandbox-exec":
+            return sandbox_executable
+        return real_access(path, mode)
+
+    executable = tmp_path / "local-tool"
+    executable.write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
+    executable.chmod(0o755)
+    plain = tmp_path / "plain-file"
+    plain.write_text("data\n", encoding="ascii")
+    plain.chmod(0o644)
+
     monkeypatch.setattr(mod.sys, "platform", "darwin")
+    monkeypatch.setattr(mod.os.path, "isfile", fake_isfile)
+    monkeypatch.setattr(mod.os, "access", fake_access)
+    assert mod.os.path.isfile(executable)
+    assert mod.os.access(executable, os.X_OK)
+    assert mod.os.path.isfile(plain)
+    assert not mod.os.access(plain, os.X_OK)
     assert mod.require_confinement({}) == "/usr/bin/sandbox-exec"
 
-    real_isfile = os.path.isfile
-    monkeypatch.setattr(
-        mod.os.path,
-        "isfile",
-        lambda p: False if str(p) == "/usr/bin/sandbox-exec" else real_isfile(p),
-    )
+    sandbox_present = False
     with pytest.raises(ValueError, match="darwin sandbox-exec is required"):
         mod.require_confinement({})
-
-    # Non-executable sandbox path also fails.
-    monkeypatch.setattr(
-        mod.os.path, "isfile", lambda p: str(p) == "/usr/bin/sandbox-exec" or real_isfile(p)
-    )
-    real_access = os.access
-    monkeypatch.setattr(
-        mod.os,
-        "access",
-        lambda p, m: False if str(p) == "/usr/bin/sandbox-exec" else real_access(p, m),
-    )
+    sandbox_present = True
+    sandbox_executable = False
     with pytest.raises(ValueError, match="darwin sandbox-exec is required"):
         mod.require_confinement({})
     monkeypatch.undo()

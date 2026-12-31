@@ -1932,7 +1932,7 @@ def test_resvg_confinement_profiles_supports_and_probe(tmp_path, monkeypatch):
 
     # Probe paths: missing executable, absent confinement, wrong/absent version, success.
     monkeypatch.setattr(mod, "_platform_name", lambda: "darwin")
-    monkeypatch.setattr(mod, "_SANDBOX_EXEC", "/usr/bin/sandbox-exec")
+    monkeypatch.setattr(mod, "_SANDBOX_EXEC", str(_script(tmp_path, "sandbox-exec", "exit 0")))
     missing = str(tmp_path / "missing-resvg")
     p_missing = provider.probe(
         _provider_ctx(paths={"resvg-cli": missing}, environment={"PATH": ""})

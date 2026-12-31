@@ -234,28 +234,36 @@ def test_convert_delayed_probe_uses_total_time_budget(fake_pandoc):
 def test_convert_delayed_conversion_shares_the_observation_deadline(
     conversion_module, fake_pandoc, monkeypatch
 ):
-    fake_pandoc.respond(
-        **{
-            "--version": {"delay": 0.4, "stdout": b"pandoc 3.14\n".hex()},
-            "conversion": {"delay": 5},
-        }
-    )
     # Probe observations consume most of the 1.2s budget, leaving 0.4s for
     # conversion. The process startup cost on a loaded runner must not decide
     # whether the conversion is reached.
     moments = iter((0.0, 0.1, 0.4, 0.5, 0.8))
+    calls = []
+
+    def fake_run(executable, argv, stdin, limits):
+        calls.append((argv, limits.timeout_seconds))
+        if argv == ("--version",):
+            return b"pandoc 3.14\n"
+        if argv == ("--list-input-formats",):
+            return b"markdown\njson\n"
+        if argv == ("--list-output-formats",):
+            return b"json\n"
+        assert argv[0] == "--sandbox"
+        return AST_BYTES
+
     monkeypatch.setattr(conversion_module, "monotonic", lambda: next(moments))
-    started = time.monotonic()
-    with pytest.raises(PandocConversionError, match="timeout"):
-        convert(
-            b"input",
-            reader="markdown",
-            writer="json",
-            executable=str(fake_pandoc.executable),
-            limits=PandocLimits(max_time_seconds=1.2),
-        )
-    assert time.monotonic() - started < 2.5
-    assert len([call for call in fake_pandoc.calls() if call[0][0] == "--sandbox"]) == 1
+    monkeypatch.setattr(conversion_module, "_run", fake_run)
+    result = convert(
+        b"input",
+        reader="markdown",
+        writer="json",
+        executable=str(fake_pandoc.executable),
+        limits=PandocLimits(max_time_seconds=1.2),
+    )
+    assert result == PandocResult(content=AST_BYTES, pandoc_version="3.14")
+    timeouts = [limit for argv, limit in calls]
+    assert timeouts == pytest.approx([1.1, 0.8, 0.7, 0.4])
+    assert len([argv for argv, _ in calls if argv[0] == "--sandbox"]) == 1
 
 
 def test_convert_rejects_conversion_when_probe_consumes_the_budget(
