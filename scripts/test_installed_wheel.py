@@ -49,7 +49,7 @@ DARWIN_SANDBOX_NODES = (
     "tests/xhtml/test_real_renderers.py::test_real_confined_cli_broken_image_fails_without_output",
 )
 # Artifact contents and installed-catalog proofs that need no backend extra,
-# renderer executable, or published external component archive.
+# renderer executable, or published external component.
 LAZY_TESTS = (
     "tests/packaging/test_wheel_contents.py",
     "tests/integration/test_installed_wheel.py",

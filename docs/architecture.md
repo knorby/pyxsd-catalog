@@ -244,7 +244,7 @@ SHA-256, byte size, media type, license, and role, are read lazily through
 `importlib.resources`, and are verified on every read. They ship deliberately in
 the wheel and source distribution and never require network access.
 **Externally managed components** (the dated W3C SVG archive, the OASIS and
-KoSIT validation archives, the Pandoc grammar component, and the catalog-owned
+KoSIT validation archives, the upstream Pandoc XML grammar, and the catalog-owned
 OASIS catalog mappings under `components/`) remain verified external artifacts
 with their own revision, digest, rights, and notices; private local components
 remain supported. The choice is documented per asset and does not change the

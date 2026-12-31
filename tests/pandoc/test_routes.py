@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from host_channels import PANDOC_CHANNELS, host_command
-from pandoc.fixtures import AST_BYTES, seed_pandoc_component
+from pandoc.fixtures import AST_BYTES, seed_pandoc_grammar
 from pandoc.fixtures import fake_pandoc as fake_pandoc
 from pyxsd import HttpClientTransport
 from pyxsd.catalog import (
@@ -62,8 +62,8 @@ FOO_ID = "catalog:foo-catalog/format/foo@1"
 FOO_PROVIDER_ID = "catalog:foo-catalog/provider/foo@1"
 PANDOC_PROVIDER_ID = f"{NS}/provider/pandoc@1"
 FORMULA = f"{NS}/formula/xhtml-docx@1"
-SCHEMA_RESOURCE = f"{NS}/resource/pandoc-xml-validation-rnc@2"
-SCHEMA_REF = "resource/pandoc-xml-validation-rnc@2"
+SCHEMA_RESOURCE = f"{NS}/resource/pandoc-xml-rnc@3.8"
+SCHEMA_REF = "resource/pandoc-xml-rnc@3.8"
 XHTML_PDF_TRANSFORM = f"{NS}/transform/xhtml-pdf@1"
 # Number of installed Pandoc edges that touch the XML AST node: three readers
 # into it, five writers out of it, and the two explicit XML/JSON AST edges.
@@ -229,7 +229,7 @@ def foo_catalog(tmp_path):
 def seeded_store(tmp_path):
     catalog = Catalog.discover()
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    seed_pandoc_component(catalog, store)
+    seed_pandoc_grammar(catalog, store)
     return catalog, store
 
 
@@ -517,7 +517,8 @@ def test_json_and_xml_ast_formats_remain_distinct_with_explicit_conversion_edges
 
     assert XML_AST_FORMAT.catalog_id != JSON_AST_FORMAT.catalog_id
     assert XML_AST_FORMAT.media_type != JSON_AST_FORMAT.media_type
-    assert catalog.get(XML_AST_ID).suggested_schemas[0].name == "pandoc-xml"
+    # No schema record is declared: the validation grammar is derived in memory.
+    assert catalog.get(XML_AST_ID).suggested_schemas == ()
     assert catalog.get(JSON_AST_ID).suggested_schemas == ()
 
     to_json = pipeline.routes(xml_ast, JSON_AST_FORMAT, source=XML_AST_FORMAT)
@@ -651,7 +652,7 @@ def test_missing_pdf_engine_setup_is_display_only_and_blocks_only_synthetic_edge
     assert shared
     expected = "available" if find_spec("weasyprint") is not None else "blocked"
     assert all(route.state == expected for route in shared), [
-        (route.state, [item.summary for item in route.instructions]) for route in shared
+        (route.state, [item.command for item in route.instructions]) for route in shared
     ]
     assert all(route.steps[-1].transform_id == XHTML_PDF_TRANSFORM for route in shared)
     shared_text = [instruction.command for route in shared for instruction in route.instructions]

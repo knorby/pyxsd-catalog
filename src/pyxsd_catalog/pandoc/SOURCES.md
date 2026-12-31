@@ -2,11 +2,10 @@
 
 [`manifests/xml.toml`](manifests/xml.toml) pins the byte-exact
 [Pandoc 3.8 XML grammar](https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc)
-and the separately distributed `pandoc-xml-validation-rnc-2.zip`, including
-its `pandoc-xml-validation.rnc` member.
+under `GPL-2.0-or-later` terms.
 
-Both resources carry `GPL-2.0-or-later` terms. The validation derivative
-excludes declared attribute names from each attribute wildcard. Its archive
-carries the upstream attribution, the modification notice, and the license text
-in `NOTICE` and `COPYING`. The Python distribution ships the resource records
-with their URLs, digests, and licensing evidence; it does not ship either grammar.
+`pyxsd_catalog.pandoc.ast.derive_validation_grammar` derives the validation
+grammar from those bytes in memory: each attribute wildcard excludes the
+element's declared attribute names. No derived grammar is distributed. The
+Python distribution ships the resource record with its URL, digest, and
+licensing evidence; it does not ship the grammar.

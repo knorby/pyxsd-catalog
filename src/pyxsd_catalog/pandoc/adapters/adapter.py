@@ -41,8 +41,8 @@ from pyxsd_catalog.pandoc.adapters.conversion import (
     _unavailable,
 )
 from pyxsd_catalog.pandoc.ast import (
-    _XML_SCHEMA_DIGEST,
-    _XML_SCHEMA_ID,
+    _XML_GRAMMAR_ID,
+    _XML_GRAMMAR_SHA256,
     PandocAstError,
     PandocXmlValidator,
     validate_ast_version,
@@ -165,8 +165,8 @@ def _xml_result(
             details={
                 "pandoc-version": executable_version,
                 "pandoc-api-version": api_version,
-                "schema": _XML_SCHEMA_ID,
-                "schema-sha256": _XML_SCHEMA_DIGEST,
+                "schema": _XML_GRAMMAR_ID,
+                "schema-sha256": _XML_GRAMMAR_SHA256,
             },
         ),
     )
@@ -513,22 +513,25 @@ class PandocProvider:
         ):
             raise _error("Pandoc XML export requires an explicit binary, text, or document target.")
         # The grammar comes only from the resolved ``schema`` resource, and its
-        # canonical identity and digest must both match the pin.
+        # canonical identity and digest must both match the upstream pin. The
+        # validation grammar is then derived from those bytes in memory.
         resource = resources.get("schema")
         if (
             resource is None
-            or str(resource.record_id) != _XML_SCHEMA_ID
-            or resource.digest != _XML_SCHEMA_DIGEST
+            or str(resource.record_id) != _XML_GRAMMAR_ID
+            or resource.digest != _XML_GRAMMAR_SHA256
         ):
-            raise _error(f"Pandoc XML AST requires the verified schema {_XML_SCHEMA_ID}.")
+            raise _error(
+                f"Pandoc XML AST requires the verified upstream grammar {_XML_GRAMMAR_ID}."
+            )
         try:
-            grammar = resource.read_bytes()
+            upstream = resource.read_bytes()
         except (PyXSDError, OSError) as error:
             raise _error(
-                f"{_XML_SCHEMA_ID}: could not load Pandoc XML AST schema: {error}"
+                f"{_XML_GRAMMAR_ID}: could not load Pandoc XML AST schema: {error}"
             ) from error
         try:
-            xml = PandocXmlValidator.from_bytes(grammar, schema_id=_XML_SCHEMA_ID)
+            xml = PandocXmlValidator.from_upstream(upstream, schema_id=_XML_GRAMMAR_ID)
         except PandocAstError as error:
             raise _error(str(error)) from (error.__cause__ or error)
         executable = _executable(context.paths, context.environment)

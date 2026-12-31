@@ -56,9 +56,9 @@ SHA256SUMS
   a deterministic `NOTICE`, and any upstream license members. The SVG PNG and
   PDF selections carry the dated W3C SVG Tiny 1.2 archive; the XRechnung
   selections carry the UBL, EN 16931, and KoSIT validation archives; the
-  Pandoc selections carry the validation grammar component with its GPL notice
-  and license text. The SVG bundles' `NOTICE` carries the W3C archive's
-  recorded license evidence (W3C document use rules, the
+  Pandoc selections carry the byte-exact upstream Pandoc XML grammar. The SVG
+  bundles' `NOTICE` carries the W3C archive's recorded license evidence (W3C
+  document use rules, the
   `style/W3C-WD.css` copyright-software notice, and the CC BY-SA 3.0
   self-declaration in `examples/metadata-license.svg`) alongside the complete
   archive; publishing or redistributing that bundle requires separate
@@ -208,17 +208,13 @@ or tag is part of candidate verification.
 
 ## External component publication gates
 
-The Pandoc validation grammar archive URL recorded in `pandoc/manifests/xml.toml`
-is deliberately unpublished until maintainer review authorizes creating the
-external repository and release asset. The catalog-owned OASIS catalog component
+The catalog-owned OASIS catalog component
 URLs under `raw.githubusercontent.com` pin the component publication commit and
 are not live until that commit is published. Tests exercise verified offline
-acquisition through the local archive hook named by
-`PYXSD_PANDOC_COMPONENT_ARCHIVE`, the checkout component sources, or fake
-transports; they never claim an unpublished location is available. The Python
-wheel and source distribution remain Apache-2.0 only, while the Pandoc bundle
-carries the component's GPL notice and license text. Actual HTTPS availability
-of those components is a post-review publication gate.
+acquisition through the checkout component sources or fake transports; they
+never claim an unpublished location is available. The Python wheel and source
+distribution remain Apache-2.0 only. Actual HTTPS availability of those
+components is a post-review publication gate.
 
 Before claiming that `pyxsd catalog install --allow-network` works against a
 proposed GitHub release URL, a maintainer-authorized dry run must create the

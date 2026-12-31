@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Derive the Pandoc XML validation grammar in memory from the byte-exact
+  upstream Pandoc 3.8 grammar (`resource/pandoc-xml-rnc@3.8`) and remove the
+  never-published `pandoc-xml-validation-rnc` archive and `schema/pandoc-xml@1`.
+  The `pandoc` extension collection now targets `format/pandoc-ast@1`.
+
 ## 0.1.0
 
 - Package the pyxsd-catalog records, resources, embedded assets, and providers

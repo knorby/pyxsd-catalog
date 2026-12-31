@@ -126,14 +126,12 @@ JUnit XML).
 
 Run the full suite with Pandoc 3.14 (XML reader and writer), native
 WeasyPrint libraries, `resvg` 0.51.0, and network access to the pinned
-W3C SVG archive and invoice archives. While the external Pandoc validation
-component archive URL is deliberately unpublished, set
-`PYXSD_PANDOC_COMPONENT_ARCHIVE` to the absolute path of the locally received,
-digest-verified `pandoc-xml-validation-rnc-2.zip` (10,590 bytes, SHA-256
-`10b95866d62c5844eec903221460ca5d9ff1cca67901812029bb6e12587154f9`); the
-override is passed through to the installed suite environment. Do not unset
-that override and claim the unpublished URL works, and never substitute fake
-bytes or skip the Pandoc proofs.
+W3C SVG archive and invoice archives. Set `PYXSD_PANDOC_UPSTREAM_RNC` to the
+absolute path of a local copy of the pinned upstream Pandoc XML grammar
+(`pandoc-xml.rnc`, 8,586 bytes, SHA-256
+`294e5160e2f2eed05f5bbab53b872ccb8509137522df1fc43b6c4c333af697ae`), which `pyxsd_catalog.pandoc` derives its validation
+grammar from in memory; the override is passed through to the installed suite
+environment. Never substitute other bytes or skip the Pandoc proofs.
 macOS exercises confined CLI cases through `sandbox-exec`; Linux runs the
 same suite through bubblewrap. On Linux, install
 `libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b bubblewrap` and pass
@@ -180,9 +178,9 @@ $ python -m pytest -q -rs tests/docs tests/svg/test_examples.py
 
 These focused modules never skip when selected through the harness: provide
 `PYXSD_WHEEL`, `PYXSD_WHEEL_SHA256`, `PYXSD_CATALOG_WHEEL`, `PYXSD_RESVG_CLI`
-(0.51.0 on `PATH` too), WeasyPrint native libraries and `PYXSD_PANDOC_COMPONENT_ARCHIVE`
-(if pre-publication). Point `TMPDIR` at an existing directory outside both
-checkouts (the harness refuses a `TMPDIR` inside a checkout).
+(0.51.0 on `PATH` too), WeasyPrint native libraries, and `PYXSD_PANDOC_UPSTREAM_RNC`.
+Point `TMPDIR` at an existing directory outside both checkouts (the harness
+refuses a `TMPDIR` inside a checkout).
 
 **Family applications** live in this checkout; see the
 [application guide](docs/examples.md) for each command and source notice.

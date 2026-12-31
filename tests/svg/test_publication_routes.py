@@ -182,7 +182,7 @@ input = "{SVG_FORMAT_ID}"
 output = "{NS}/format/pandoc-ast@1"
 provider = "{NS}/provider/pandoc@1"
 capability = "transform.pandoc"
-resources = {{ schema = "{NS}/resource/pandoc-xml-validation-rnc@2" }}
+resources = {{ schema = "{NS}/resource/pandoc-xml-rnc@3.8" }}
 settings = {{ from = "html", to = "xml" }}
 guarantees = ["valid-svg"]
 modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1"] }}]
@@ -194,7 +194,7 @@ input = "{NS}/format/pandoc-ast@1"
 output = "{PDF_FORMAT_ID}"
 provider = "{NS}/provider/pandoc@1"
 capability = "transform.pandoc"
-resources = {{ schema = "{NS}/resource/pandoc-xml-validation-rnc@2" }}
+resources = {{ schema = "{NS}/resource/pandoc-xml-rnc@3.8" }}
 settings = {{ from = "xml", to = "pdf" }}
 guarantees = ["valid-svg"]
 modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1", "requirement/foo-pdf-engine@1"] }}]

@@ -15,8 +15,9 @@ from zipfile import ZipFile
 import pytest
 
 from pandoc.fixtures import (
-    PANDOC_COMPONENT_ID,
-    PANDOC_GRAMMAR_SHA256,
+    PANDOC_UPSTREAM_ID,
+    PANDOC_UPSTREAM_SHA256,
+    PANDOC_UPSTREAM_SIZE,
     cached_pandoc_grammar,
     stored_pandoc_grammar,
 )
@@ -111,7 +112,7 @@ def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property, monkeyp
     catalog = Catalog.discover()
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
     stored = stored_pandoc_grammar(catalog, store)
-    assert len(stored) == 9617
+    assert len(stored) == PANDOC_UPSTREAM_SIZE
     registry = ProviderRegistry(catalog=catalog)
     probe = registry.probe(PROVIDER)
     if not probe.available or any(
@@ -149,8 +150,8 @@ def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property, monkeyp
     assert final.format == DOCX_FORMAT
     assert final.provenance.parents[0].parents == (document.provenance,)
     assert final.provenance.details["pandoc-version"] == release
-    assert final.provenance.details["schema"] == PANDOC_COMPONENT_ID
-    assert final.provenance.details["schema-sha256"] == PANDOC_GRAMMAR_SHA256
+    assert final.provenance.details["schema"] == PANDOC_UPSTREAM_ID
+    assert final.provenance.details["schema-sha256"] == PANDOC_UPSTREAM_SHA256
     assert re.fullmatch(r"\d+(?:,\d+)+", final.provenance.details["pandoc-api-version"])
     _assert_docx(b64decode(final.xdm[0].lexical))
     record_property("pandoc-version", release)
@@ -165,7 +166,7 @@ def test_real_pandoc_direct_conversion_and_xml_validation(real_pandoc, tmp_path)
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
     grammar = stored_pandoc_grammar(catalog, store)
     assert catalog.get(f"{NS}/resource/pandoc-xml-rnc@3.8").url is not None
-    validator = PandocXmlValidator.from_bytes(stored_pandoc_grammar(catalog, store))
+    validator = PandocXmlValidator.from_upstream(stored_pandoc_grammar(catalog, store))
     assert cached_pandoc_grammar(catalog, store) == grammar
 
     result = convert(

@@ -1,10 +1,11 @@
-"""Installed Pandoc XML AST schema, operations, and extension inventory.
+"""Installed Pandoc XML AST grammar, operations, and extension inventory.
 
-The Pandoc family declares its compact RELAX NG schema, pinned resources,
-default extension selection, and embedded operations in version-1 manifests.
-These tests exercise those records through public catalog interfaces only.
-Acquisition is explicit and verified; compilation and operation calls run
-offline without a Pandoc executable on PATH.
+The Pandoc family pins the byte-exact upstream XML grammar, derives its
+validation grammar in memory, and declares default extension selection and
+embedded operations in version-1 manifests. These tests exercise those records
+through public catalog interfaces only. Acquisition is explicit and verified;
+derivation, compilation, and operation calls run offline without a Pandoc
+executable on PATH.
 """
 
 from __future__ import annotations
@@ -20,7 +21,6 @@ import sys
 import tempfile
 import tomllib
 import urllib.request
-import zipfile
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,32 +29,25 @@ import pytest
 
 import pyxsd_catalog
 from pandoc.fixtures import (
-    PANDOC_COMPONENT_ENV,
-    PANDOC_COMPONENT_SHA256,
-    PANDOC_COMPONENT_SIZE,
-    PANDOC_COMPONENT_URL,
-    PANDOC_GRAMMAR_ENTRY,
     PANDOC_GRAMMAR_SHA256,
     PANDOC_GRAMMAR_SIZE,
+    PANDOC_UPSTREAM_ENV,
+    PANDOC_UPSTREAM_SHA256,
+    PANDOC_UPSTREAM_SIZE,
     cached_pandoc_grammar,
-    local_component_archive,
-    seed_pandoc_component,
+    local_upstream_grammar,
+    seed_pandoc_grammar,
 )
 from pyxsd import ExtensionPolicy, Extensions, HttpClientTransport, operation
 from pyxsd.catalog import (
     Catalog,
-    CatalogResourcePolicy,
     ExtensionGrant,
-    FetchMode,
     FormatRecord,
     ManifestReader,
     ProviderRecord,
     RequirementRecord,
     ResourceCache,
     ResourceRecord,
-    ResourceUnavailable,
-    SchemaRecord,
-    SchemaSource,
     TransformRecord,
     VerifiedResourceStore,
 )
@@ -62,7 +55,6 @@ from pyxsd.locations import IssueLocation, PathStep
 from pyxsd.operation_service import call_operation, describe_operations
 from pyxsd.relaxng import RelaxNGSchema
 from pyxsd.relaxng import compile as compile_relaxng
-from pyxsd.remote import RemoteLimits, RemoteResourcePolicy, RemoteResponse
 from pyxsd.xdm import XdmDocument
 from pyxsd_catalog import pandoc
 from pyxsd_catalog.pandoc import ast as pandoc_ast
@@ -73,8 +65,7 @@ SCRIPT_PATH = ROOT / "scripts" / "generate_extension_inventory.py"
 
 NAMESPACE = "pyxsd-catalog"
 NS = f"catalog:{NAMESPACE}"
-SCHEMA_ID = f"{NS}/schema/pandoc-xml@1"
-RESOURCE_ID = f"{NS}/resource/pandoc-xml-validation-rnc@2"
+RETIRED_RECORDS = (f"{NS}/schema/pandoc-xml@1", f"{NS}/resource/pandoc-xml-validation-rnc@2")
 UPSTREAM_ID = f"{NS}/resource/pandoc-xml-rnc@3.8"
 XML_FORMAT_ID = f"{NS}/format/pandoc-ast@1"
 JSON_FORMAT_ID = f"{NS}/format/pandoc-json@1"
@@ -93,24 +84,30 @@ SYNTH_OPTIONAL_GRAMMAR = (
 SYNTH_WRONG_ROOT_GRAMMAR = b"start = element Wrong { attribute api-version { text }? }"
 
 
-class _Transport:
-    def __init__(self, responses):
-        self.responses = dict(responses)
-        self.requests = []
-
-    def fetch(self, url, *, limits):
-        self.requests.append(url)
-        return RemoteResponse(url, 200, {}, self.responses[url])
+def _seeded_store(cache_root: Path) -> tuple[Catalog, VerifiedResourceStore]:
+    """A default catalog and a verified store holding the pinned upstream grammar."""
+    catalog = Catalog.discover()
+    store = VerifiedResourceStore(ResourceCache(cache_root))
+    seed_pandoc_grammar(catalog, store)
+    return catalog, store
 
 
-def _resolver(_host, _port):
-    return ["93.184.216.34"]
-
-
-@pytest.fixture(scope="module")
-def archive_bytes() -> bytes:
-    """Read the pinned local component archive once, before network denial."""
-    return local_component_archive()
+def _compile(
+    catalog: Catalog,
+    store: VerifiedResourceStore,
+    *,
+    extensions="declared",
+    extension_policy=None,
+) -> RelaxNGSchema:
+    """Derive and compile the validation grammar with the selected extensions."""
+    if extensions == "declared":
+        extensions = catalog.extensions_for(XML_FORMAT_ID, extension_policy=extension_policy)
+    validator = pandoc.PandocXmlValidator.from_upstream(
+        cached_pandoc_grammar(catalog, store),
+        extensions=extensions,
+        extension_policy=extension_policy,
+    )
+    return validator.grammar
 
 
 @pytest.fixture(autouse=True)
@@ -123,10 +120,6 @@ def no_network(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(HttpClientTransport, "fetch", deny_fetch)
     monkeypatch.setattr(socket, "getaddrinfo", deny_dns)
-
-
-def _source(catalog: Catalog, cache_root: Path) -> SchemaSource:
-    return catalog.schema_source(SCHEMA_ID, cache_root=cache_root)
 
 
 def _trusted_catalog(factory: object = None) -> Catalog:
@@ -151,43 +144,69 @@ def test_tests_run_against_the_installed_catalog_distribution():
     assert package.is_relative_to(Path(sys.prefix).resolve())
 
 
-def test_component_archive_requires_the_local_hook(monkeypatch):
-    monkeypatch.delenv(PANDOC_COMPONENT_ENV, raising=False)
+def test_upstream_grammar_requires_the_local_hook(monkeypatch):
+    monkeypatch.delenv(PANDOC_UPSTREAM_ENV, raising=False)
 
     def fail_network(*args: object, **kwargs: object) -> object:
-        raise AssertionError("unpublished component URL must not be fetched")
+        raise AssertionError("the pinned upstream URL must not be fetched")
 
     monkeypatch.setattr(urllib.request, "urlopen", fail_network)
-    with pytest.raises(AssertionError, match=PANDOC_COMPONENT_ENV):
-        local_component_archive()
+    with pytest.raises(AssertionError, match=PANDOC_UPSTREAM_ENV):
+        local_upstream_grammar()
 
 
-def test_installed_catalog_discovers_pandoc_xml_manifest_and_schema(archive_bytes):
+def test_derived_validation_grammar_is_byte_exact():
+    upstream = local_upstream_grammar()
+    assert (hashlib.sha256(upstream).hexdigest(), len(upstream)) == (
+        PANDOC_UPSTREAM_SHA256,
+        PANDOC_UPSTREAM_SIZE,
+    )
+    derived = pandoc_ast.derive_validation_grammar(upstream)
+    # The digest and size of the validation grammar this package used to pin as
+    # an external component: the derivation must reproduce it exactly.
+    assert (hashlib.sha256(derived).hexdigest(), len(derived)) == (
+        PANDOC_GRAMMAR_SHA256,
+        PANDOC_GRAMMAR_SIZE,
+    )
+    assert upstream.count(b"attribute * { text }*") == 1
+    assert b"attribute * { text }*" not in derived
+    assert derived.count(b"attribute * - ") == 6
+    assert [
+        line for line in derived.splitlines() if line.startswith(b"attr_") and line.endswith(b"=")
+    ] == [
+        b"attr_Header =",
+        b"attr_TableBody =",
+        b"attr_Cell =",
+        b"attr_Image =",
+        b"attr_Link =",
+    ]
+
+
+def test_derivation_rejects_unrecognized_upstream_grammar():
+    upstream = local_upstream_grammar()
+    for broken, message in (
+        (b"", "no line: expected the attlist_Header header"),
+        (
+            upstream.replace(b"  attribute * { text }*", b"  attribute * { string }*"),
+            "shared attribute wildcard",
+        ),
+        (b"\xff\xfe\xfd", "not UTF-8 text"),
+    ):
+        with pytest.raises(pandoc.PandocAstError, match=message) as caught:
+            pandoc_ast.derive_validation_grammar(broken)
+        assert isinstance(caught.value, ValueError)
+    with pytest.raises(TypeError, match="bytes"):
+        pandoc_ast.derive_validation_grammar(upstream.decode("utf-8"))  # type: ignore[arg-type]
+
+
+def test_installed_catalog_discovers_pandoc_xml_manifest_and_grammar():
     catalog = Catalog.discover()
     for manifest_id in ("pandoc/xml", "pandoc/conversion", "pandoc/operations"):
         assert f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}" in catalog.sources
 
-    schema = catalog.get(SCHEMA_ID)
-    assert isinstance(schema, SchemaRecord)
-    assert schema.namespace == NAMESPACE
-    assert schema.language == "rnc"
-    assert str(schema.resource.to_id()) == RESOURCE_ID
-    assert schema.namespaces == ()
-    assert [str(item.to_id()) for item in schema.suggested_for] == [XML_FORMAT_ID]
-    assert [str(item.to_id()) for item in schema.closure] == [RESOURCE_ID]
-    assert schema.binding is None and schema.resolver is None
-    assert schema.extensions == "declared"
-    assert schema.acquisition is not None
-    assert schema.acquisition.origins == (
-        "https://github.com",
-        "https://release-assets.githubusercontent.com",
-    )
-    assert schema.acquisition.max_response_bytes == 16 * 1024 * 1024
-    assert schema.provenance is not None
-    assert schema.provenance.manifest_id == "pandoc/xml"
-    assert schema.provenance.manifest_path == "pandoc/manifests/xml.toml"
-    assert schema.provenance.manifest_revision == "2026-12-26"
-    assert schema.provenance.source_id == "installed:pyxsd-catalog:pyxsd-catalog:pandoc/xml"
+    for retired in RETIRED_RECORDS:
+        with pytest.raises(KeyError):
+            catalog.get(retired)
 
     upstream = catalog.get(UPSTREAM_ID)
     assert isinstance(upstream, ResourceRecord)
@@ -200,46 +219,13 @@ def test_installed_catalog_discovers_pandoc_xml_manifest_and_schema(archive_byte
     assert upstream.license == "GPL-2.0-or-later"
     assert upstream.archive_entry is None and upstream.entry_sha256 is None
 
-    validation = catalog.get(RESOURCE_ID)
-    assert isinstance(validation, ResourceRecord)
-    assert validation.revision == "2"
-    assert validation.url == PANDOC_COMPONENT_URL
-    assert validation.path is None
-    assert (
-        validation.sha256,
-        validation.byte_size,
-        validation.archive_entry,
-        validation.entry_sha256,
-    ) == (
-        PANDOC_COMPONENT_SHA256,
-        PANDOC_COMPONENT_SIZE,
-        PANDOC_GRAMMAR_ENTRY,
-        PANDOC_GRAMMAR_SHA256,
-    )
-    assert validation.media_type == "application/zip"
-    assert validation.license == "GPL-2.0-or-later"
-
-    archive = archive_bytes
-    with zipfile.ZipFile(BytesIO(archive)) as zip_file:
-        assert zip_file.namelist() == ["COPYING", "NOTICE", "pandoc-xml-validation.rnc"]
-        assert hashlib.sha256(zip_file.read(PANDOC_GRAMMAR_ENTRY)).hexdigest() == (
-            PANDOC_GRAMMAR_SHA256
-        )
-        assert b"GNU GENERAL PUBLIC LICENSE" in zip_file.read("COPYING")
-        notice = zip_file.read("NOTICE")
-        assert b"Massimiliano Farinella" in notice
-        assert b"Modifications" in notice
-        assert PANDOC_GRAMMAR_SHA256.encode() in notice
-    assert len(archive) == PANDOC_COMPONENT_SIZE
-    assert hashlib.sha256(archive).hexdigest() == PANDOC_COMPONENT_SHA256
-
     xml_format = catalog.get(XML_FORMAT_ID)
     assert isinstance(xml_format, FormatRecord)
     assert xml_format.representation == "xdm-document"
     assert xml_format.media_type == "application/vnd.pandoc.ast+xml"
     assert xml_format.root_local_names == ("Pandoc",)
     assert xml_format.root_namespaces == ()
-    assert [str(item.to_id()) for item in xml_format.suggested_schemas] == [SCHEMA_ID]
+    assert xml_format.suggested_schemas == ()
 
     json_format = catalog.get(JSON_FORMAT_ID)
     assert isinstance(json_format, FormatRecord)
@@ -252,7 +238,7 @@ def test_installed_catalog_discovers_pandoc_xml_manifest_and_schema(archive_byte
         (
             "pandoc/manifests/xml.toml",
             "pandoc/xml",
-            {"formats", "resources", "schemas"},
+            {"formats", "resources"},
         ),
         (
             "pandoc/manifests/conversion.toml",
@@ -269,8 +255,7 @@ def test_installed_catalog_discovers_pandoc_xml_manifest_and_schema(archive_byte
         assert raw["catalog_version"] == 1
         assert raw["manifest_id"] == identity
         assert raw["namespace"] == NAMESPACE
-        expected_revision = "2026-12-28" if identity == "pandoc/conversion" else "2026-12-26"
-        assert raw["manifest_revision"] == expected_revision
+        assert raw["manifest_revision"] == "2026-12-31"
         assert set(raw) == {
             "catalog_version",
             "manifest_id",
@@ -421,7 +406,7 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
                 f"{NS}/requirement/pandoc-xml@1"
             ]
             assert list(transform.resources) == ["schema"]
-            assert [str(ref.to_id()) for ref in transform.resources.values()] == [RESOURCE_ID]
+            assert [str(ref.to_id()) for ref in transform.resources.values()] == [UPSTREAM_ID]
 
     for name, source, target in (
         ("docx", "format/docx@1", "binary"),
@@ -455,91 +440,27 @@ def test_pandoc_schema_wrappers_and_old_flat_manifests_are_absent():
     assert importlib.util.find_spec("pyxsd_catalog.pandoc.adapters") is not None
 
 
-def test_schema_source_declares_closure_acquisition_and_fetch(archive_bytes, tmp_path):
-    catalog = Catalog.discover()
-    cache = tmp_path / "cache"
-    source = _source(catalog, cache)
-    assert isinstance(source, SchemaSource)
-    assert str(source.record.id) == SCHEMA_ID
-    assert source.schema is source.record
-    assert [str(item.id) for item in source.closure] == [RESOURCE_ID]
-    assert source.extensions == "declared"
-    assert source.binding.preset == "namespaced"
-    assert source.resolver is None
-    assert source.acquisition is not None
-    assert source.acquisition.origins == (
-        "https://github.com",
-        "https://release-assets.githubusercontent.com",
-    )
-    assert source.acquisition.max_response_bytes == 16 * 1024 * 1024
-    assert not cache.exists()
+def test_offline_derivation_operations_and_default_extensions(tmp_path, monkeypatch):
+    catalog, store = _seeded_store(tmp_path / "cache")
 
-    # Explicit fetch through an authorized transport populates the verified store.
-    record = catalog.get(RESOURCE_ID)
-    transport = _Transport({PANDOC_COMPONENT_URL: archive_bytes})
-    remote = RemoteResourcePolicy(
-        transport=transport,
-        resolver=_resolver,
-        allowed_origins=(
-            "https://github.com",
-            "https://release-assets.githubusercontent.com",
-        ),
-        limits=RemoteLimits(response_bytes=16 * 1024 * 1024, closure_bytes=32 * 1024 * 1024),
-    )
-    store = VerifiedResourceStore(ResourceCache(tmp_path / "fetch-cache"))
-    policy = CatalogResourcePolicy(catalog, remote, store=store, fetch_mode=FetchMode.ON_DEMAND)
-    fetched = catalog.schema_source(SCHEMA_ID, resource_policy=policy).fetch()
-    assert transport.requests == [PANDOC_COMPONENT_URL]
-    assert [str(item.record_id) for item in fetched] == [RESOURCE_ID]
-    assert fetched[0].digest == PANDOC_GRAMMAR_SHA256
-    assert fetched[0].source_digest == PANDOC_COMPONENT_SHA256
-    assert fetched[0].archive_entry == PANDOC_GRAMMAR_ENTRY
-    assert (hashlib.sha256(fetched[0].read_bytes()).hexdigest(), len(fetched[0].read_bytes())) == (
-        PANDOC_GRAMMAR_SHA256,
-        PANDOC_GRAMMAR_SIZE,
-    )
-    assert catalog.get(RESOURCE_ID).id == record.id
-
-
-def test_offline_compile_operations_and_default_extensions(archive_bytes, tmp_path, monkeypatch):
-    catalog = Catalog.discover()
-    cache = tmp_path / "cache"
-    store = VerifiedResourceStore(ResourceCache(cache))
-    seed_pandoc_component(catalog, store)
-
-    source = _source(catalog, cache)
-    schema = source.compile()
+    schema = _compile(Catalog.discover(), store)
     assert isinstance(schema, RelaxNGSchema)
     schema.require_valid()
     grammar_doc = schema.parse(BytesIO(XML_AST))
     assert grammar_doc.is_valid and grammar_doc.report.error_count == 0
-    assert grammar_doc.validation.status == "disabled"
     assert not hasattr(grammar_doc.root, "api_version")
-    assert source.compile() is schema
-    fresh = source.compile(fresh=True)
-    assert fresh is not schema and fresh.parse(BytesIO(XML_AST)).is_valid
+    assert describe_operations(grammar_doc).operations == ()
 
-    # No sandbox/network operation occurs while compiling or calling operations.
-    def deny_materialize(*args, **kwargs):
-        raise AssertionError("archive materialization attempted")
-
-    monkeypatch.setattr(tempfile, "TemporaryDirectory", deny_materialize)
     operations_off = ExtensionPolicy(operations="off", extension_validation="off")
-    off = source.compile(extension_policy=operations_off)
+    off = _compile(catalog, store, extension_policy=operations_off)
     off_doc = off.parse(BytesIO(XML_AST))
     assert off_doc.validation.status == "disabled"
     assert describe_operations(off_doc).operations == ()
     with pytest.raises(ValueError):
         call_operation(off_doc, OPERATION_ID, {}, selection=ROOT_PATH)
 
-    ungranted = _source(Catalog.discover(), cache)
-    blocked = ungranted.compile(extensions="declared")
-    assert blocked is not source.compile()
-    blocked_doc = blocked.parse(BytesIO(XML_AST))
-    assert not hasattr(blocked_doc.root, "api_version")
-
     granted = _trusted_catalog()
-    declared = _source(granted, cache).compile(extensions="declared")
+    declared = _compile(granted, store)
     declared_doc = declared.parse(BytesIO(XML_AST))
     assert declared_doc.root.api_version() == "1.23"
     assert [spec.operation_id for spec in describe_operations(declared_doc).operations] == [
@@ -556,41 +477,24 @@ def test_offline_compile_operations_and_default_extensions(archive_bytes, tmp_pa
     ).items[0]
     assert failed.value is None and failed.error is not None
 
-    declared_off = _source(granted, cache).compile(extensions="declared", extension_policy="off")
+    declared_off = _compile(granted, store, extension_policy="off")
     off_doc = declared_off.parse(BytesIO(XML_AST))
     assert off_doc.validation.status == "disabled"
     assert not hasattr(off_doc.root, "api_version")
-    assert _source(granted, cache).compile(extensions="declared") is declared
 
-    with pytest.raises(TypeError, match="extensions"):
-        source.compile(extensions="bogus")  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="extension_policy"):
-        source.compile(extension_policy="bogus")  # type: ignore[arg-type]
+    # Derivation, compilation, and operation calls never materialize a sandbox.
+    def deny_materialize(*args, **kwargs):
+        raise AssertionError("archive materialization attempted")
 
-    fetched = _source(catalog, cache).fetch()
-    assert [str(item.record_id) for item in fetched] == [RESOURCE_ID]
-    grammar = cached_pandoc_grammar(catalog, store)
-    assert hashlib.sha256(grammar).hexdigest() == PANDOC_GRAMMAR_SHA256
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", deny_materialize)
+    again = _compile(granted, store)
+    assert again.parse(BytesIO(XML_AST)).root.api_version() == "1.23"
 
 
-def test_compile_without_network_never_fetches_missing_resources(tmp_path):
-    catalog = Catalog.discover()
-    cache = tmp_path / "empty"
-    source = _source(catalog, cache)
-    with pytest.raises(ResourceUnavailable) as caught:
-        source.compile()
-    assert caught.value.remediation is not None
-    assert not cache.exists()
-
-
-def test_api_version_operations_preserve_lexical_rules_and_private_overrides(
-    archive_bytes, tmp_path
-):
-    catalog = Catalog.discover()
-    cache = tmp_path / "cache"
-    seed_pandoc_component(catalog, VerifiedResourceStore(ResourceCache(cache)))
-    source = _source(_trusted_catalog(), cache)
-    schema = source.compile(extensions="declared")
+def test_api_version_operations_preserve_lexical_rules_and_private_overrides(tmp_path):
+    catalog, store = _seeded_store(tmp_path / "cache")
+    granted = _trusted_catalog()
+    schema = _compile(granted, store)
     schema.require_valid()
     doc = schema.parse(BytesIO(XML_AST))
     assert doc.is_valid and doc.report.error_count == 0
@@ -602,9 +506,8 @@ def test_api_version_operations_preserve_lexical_rules_and_private_overrides(
     with pytest.raises(pandoc.PandocAstError, match=r"1\.23.*2\.0"):
         root.api_version("2.0")
 
-    validator = pandoc.PandocXmlValidator.from_bytes(
-        cached_pandoc_grammar(catalog, VerifiedResourceStore(ResourceCache(cache))),
-        schema_id=RESOURCE_ID,
+    validator = pandoc.PandocXmlValidator.from_upstream(
+        cached_pandoc_grammar(catalog, store), schema_id=UPSTREAM_ID
     )
     assert validator.validate(_xml_tree()) == ("1,23", "1.23")
     assert validator.validate(_xml_tree(), "1.23") == ("1,23", "1.23")
@@ -668,7 +571,7 @@ def test_api_version_operations_preserve_lexical_rules_and_private_overrides(
 
     private = pandoc.pandoc_extensions()
     private.for_element("Pandoc", mixin=_PrivateRoot)
-    private_schema = source.compile(extensions=private)
+    private_schema = _compile(granted, store, extensions=private)
     assert private_schema.parse(BytesIO(XML_AST)).root.api_version() == "private-1.23"
     assert schema.parse(BytesIO(XML_AST)).root.api_version() == "1.23"
 
@@ -680,7 +583,7 @@ def test_api_version_operations_preserve_lexical_rules_and_private_overrides(
 
     hiding = pandoc.pandoc_extensions()
     hiding.for_element("Pandoc", mixin=_PlainOverride)
-    hiding_schema = source.compile(extensions=hiding)
+    hiding_schema = _compile(granted, store, extensions=hiding)
     hidden_doc = hiding_schema.parse(BytesIO(XML_AST))
     assert hidden_doc.root.api_version() == "plain"
     assert describe_operations(hidden_doc).operations == ()
@@ -742,7 +645,7 @@ def test_api_version_location_fallback_and_root_branches():
     assert pandoc_ast._lexical_xml_location(sourced) == "named.xml/Pandoc[1]"
 
 
-def test_extension_builder_inventory_script_and_entry_point_trust(archive_bytes, tmp_path):
+def test_extension_builder_inventory_script_and_entry_point_trust(tmp_path):
     first = pandoc.pandoc_extensions()
     second = pandoc.pandoc_extensions()
     assert type(first) is Extensions and first is not second
@@ -762,15 +665,15 @@ def test_extension_builder_inventory_script_and_entry_point_trust(archive_bytes,
     (collection,) = bindings["collections"]
     assert collection["name"] == "pandoc"
     assert collection["revision"] == "1"
-    assert collection["target"] == "schema/pandoc-xml@1"
-    assert collection["binding"] == "rng"
+    assert collection["target"] == "format/pandoc-ast@1"
+    assert collection["binding"] == "xml"
     assert collection["supplier"] == "pyxsd-catalog"
     assert collection["entry_point"] == ENTRY_NAME
     assert collection["implementation_revision"] == "1"
-    assert bindings["defaults"] == [{"target": "schema/pandoc-xml@1", "keys": [COLLECTION_KEY]}]
+    assert bindings["defaults"] == [{"target": "format/pandoc-ast@1", "keys": [COLLECTION_KEY]}]
 
     catalog = Catalog.discover()
-    assert catalog.extension_index.defaults_for(catalog.get(SCHEMA_ID).id) == (COLLECTION_KEY,)
+    assert catalog.extension_index.defaults_for(catalog.get(XML_FORMAT_ID).id) == (COLLECTION_KEY,)
 
     manifest = PACKAGE / "pandoc" / "manifests" / "operations.toml"
     text = manifest.read_text(encoding="utf-8")
@@ -836,21 +739,20 @@ def test_extension_builder_inventory_script_and_entry_point_trust(archive_bytes,
     assert provider_points["pandoc"].load() is pandoc_provider()
 
     ungranted = Catalog.discover()
-    methods = ungranted.methods_for(SCHEMA_ID)
+    methods = ungranted.methods_for(XML_FORMAT_ID)
     assert [spec.name for spec in methods.operations] == ["api_version"]
-    assert ungranted.methods_for(SCHEMA_ID, extension_policy="off").operations == ()
-    claims = ungranted.extension_selection(SCHEMA_ID)
+    assert ungranted.methods_for(XML_FORMAT_ID, extension_policy="off").operations == ()
+    claims = ungranted.extension_selection(XML_FORMAT_ID)
     assert claims.claims and all(
         claim.advertised and not claim.authorized for claim in claims.claims
     )
     granted = _trusted_catalog(pandoc.pandoc_extensions)
-    builder = granted.extensions_for(SCHEMA_ID)
+    builder = granted.extensions_for(XML_FORMAT_ID)
     assert builder.describe().to_manifest() == pandoc.pandoc_extensions().describe().to_manifest()
-    assert granted.extension_index.defaults_for(SCHEMA_ID) == (COLLECTION_KEY,)
+    assert granted.extension_index.defaults_for(XML_FORMAT_ID) == (COLLECTION_KEY,)
 
-    cache = tmp_path / "cache"
-    seed_pandoc_component(catalog, VerifiedResourceStore(ResourceCache(cache)))
-    schema = _source(granted, cache).compile(extensions="declared")
+    catalog, store = _seeded_store(tmp_path / "cache")
+    schema = _compile(granted, store)
     assert schema.parse(BytesIO(XML_AST)).root.api_version() == "1.23"
 
 
@@ -886,7 +788,7 @@ import socket
 socket.getaddrinfo = lambda *a, **k: (_ for _ in ()).throw(AssertionError("dns"))
 socket.socket.connect = lambda *a, **k: (_ for _ in ()).throw(AssertionError("connect"))
 
-ref = "catalog:pyxsd-catalog/schema/pandoc-xml@1"
+ref = "catalog:pyxsd-catalog/format/pandoc-ast@1"
 catalog = Catalog.discover()
 methods = catalog.methods_for(ref)
 off = catalog.methods_for(ref, extension_policy="off")
@@ -921,10 +823,8 @@ print(json.dumps({"ok": True}))
     assert json.loads(result.stdout.strip().splitlines()[-1]) == {"ok": True}
 
 
-def test_helper_and_method_run_with_pandoc_executable_absent(archive_bytes, tmp_path, monkeypatch):
-    catalog = Catalog.discover()
-    cache = tmp_path / "cache"
-    seed_pandoc_component(catalog, VerifiedResourceStore(ResourceCache(cache)))
+def test_helper_and_method_run_with_pandoc_executable_absent(tmp_path, monkeypatch):
+    _catalog, store = _seeded_store(tmp_path / "cache")
     empty_bin = tmp_path / "empty-bin"
     empty_bin.mkdir()
     monkeypatch.setenv("PATH", str(empty_bin))
@@ -934,7 +834,7 @@ def test_helper_and_method_run_with_pandoc_executable_absent(archive_bytes, tmp_
         raise AssertionError("subprocess spawned while calling api_version")
 
     monkeypatch.setattr(subprocess, "Popen", deny_process)
-    schema = _source(_trusted_catalog(), cache).compile(extensions="declared", fresh=True)
+    schema = _compile(_trusted_catalog(), store)
     doc = schema.parse(BytesIO(XML_AST))
     assert doc.root.api_version() == "1.23"
     assert doc.root.attribute_lexical("api-version") == "1,23"
