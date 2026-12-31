@@ -63,15 +63,16 @@ def _origin(parts: SplitResult) -> tuple[str, str | None, int | None]:
 def _local_path(uri: str) -> str:
     parts = urlsplit(uri)
     decoded = unquote(parts.path)
-    path = url2pathname(parts.path)
     if (
         parts.netloc
         or parts.query
         or decoded.startswith("//")
         or "\\" in decoded
         or "\0" in decoded
-        or not Path(path).is_absolute()
     ):
+        raise ResourcePolicyError(f"WeasyPrint denied nonlocal or ambiguous file URI {uri!r}")
+    path = url2pathname(parts.path)
+    if not Path(path).is_absolute():
         raise ResourcePolicyError(f"WeasyPrint denied nonlocal or ambiguous file URI {uri!r}")
     return path
 
