@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from time import monotonic
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
 
@@ -149,19 +150,24 @@ def core_wheel(work, env):
 def pytest_gate(run, work, name, paths, options=()):
     print(f"=== {name} ===", flush=True)
     report = Path(name + ".xml")
-    run(
-        "-m",
-        "pytest",
-        "-q",
-        "-rs",
-        "-p",
-        "no:cacheprovider",
-        "-o",
-        "junit_family=xunit1",
-        f"--junitxml={report}",
-        *options,
-        *(str(ROOT / path) for path in paths),
-    )
+    started = monotonic()
+    try:
+        run(
+            "-m",
+            "pytest",
+            "-q",
+            "-rs",
+            "-p",
+            "no:cacheprovider",
+            "-o",
+            "junit_family=xunit1",
+            "--durations=30",
+            f"--junitxml={report}",
+            *options,
+            *(str(ROOT / path) for path in paths),
+        )
+    finally:
+        print(f"=== {name}: elapsed {monotonic() - started:.2f}s ===", flush=True)
     skips = [
         f"{case.attrib['name']}: {skip.attrib.get('message', '')}"
         for case in ElementTree.parse(work / report).iter("testcase")

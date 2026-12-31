@@ -799,22 +799,33 @@ def test_released_core_acquisition_pins_the_downloader(tmp_path):
     assert "pyxsd>=1.6,<2" in result.stdout
 
 
-@pytest.mark.parametrize("skipped", [False, True])
-def test_required_pytest_gate_reports_properties_and_rejects_skips(tmp_path, skipped):
+@pytest.mark.parametrize(("skipped", "failed"), [(False, False), (True, False), (False, True)])
+def test_required_pytest_gate_reports_properties_and_rejects_skips(
+    tmp_path, skipped, failed, capsys, monkeypatch
+):
     pytest_gate = runpy.run_path(str(HARNESS))["pytest_gate"]
+    moments = iter((10.0, 12.5))
+    monkeypatch.setitem(pytest_gate.__globals__, "monotonic", lambda: next(moments))
 
     def run(*args):
         assert "junit_family=xunit1" in args
+        assert "--durations=30" in args
         skip = '<skipped message="missing native tool"/>' if skipped else ""
         (tmp_path / "proof.xml").write_text(
             f'<testsuite><testcase name="provider">{skip}</testcase></testsuite>'
         )
+        if failed:
+            raise RuntimeError("gate failed")
 
-    if skipped:
+    if failed:
+        with pytest.raises(RuntimeError, match="gate failed"):
+            pytest_gate(run, tmp_path, "proof", ())
+    elif skipped:
         with pytest.raises(ValueError, match="provider: missing native tool"):
             pytest_gate(run, tmp_path, "proof", ())
     else:
         pytest_gate(run, tmp_path, "proof", ())
+    assert "=== proof: elapsed 2.50s ===" in capsys.readouterr().out
 
 
 def test_catalog_input_cannot_be_a_checkout(tmp_path):
