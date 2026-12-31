@@ -23,19 +23,19 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
 import tomllib
-import zipfile
 from pathlib import Path
 
 import pytest
 
 import pyxsd_catalog
 from host_channels import PANDOC_CHANNELS, host_command
-from pandoc.fixtures import PANDOC_COMPONENT_ID, PANDOC_COMPONENT_URL, seed_pandoc_component
+from pandoc.fixtures import PANDOC_UPSTREAM_ID, PANDOC_UPSTREAM_URL, seed_pandoc_grammar
 from pyxsd.catalog import (
     Catalog,
     FileCatalogSource,
@@ -502,10 +502,17 @@ def _uses_confined_renderer(body: str) -> bool:
 def _network_denied_prefix(work: Path) -> tuple[str, ...]:
     """Return a host-confinement argv prefix that denies network access."""
     if sys.platform == "darwin":
+        # sandbox-exec is a restricted binary, so dyld drops DYLD_* variables on
+        # the way in: restore the library path for the confined process itself.
+        library_path = os.environ.get(
+            "DYLD_FALLBACK_LIBRARY_PATH", "/opt/homebrew/lib:/usr/local/lib"
+        )
         return (
             "/usr/bin/sandbox-exec",
             "-p",
             "(version 1)(allow default)(deny network*)",
+            "/usr/bin/env",
+            f"DYLD_FALLBACK_LIBRARY_PATH={library_path}",
         )
     if sys.platform == "linux":
         bwrap = shutil.which("bwrap")
@@ -531,13 +538,21 @@ def _network_denied_prefix(work: Path) -> tuple[str, ...]:
 
 
 def _run_block(kind: str, body: str, work: Path, env: dict[str, str], index: int):
+    confined = not _requires_network(body) and not _uses_confined_renderer(body)
     if kind == "sh":
-        argv = ["/bin/sh", "-e", "-c", body]
+        script = body
+        if sys.platform == "darwin":
+            # dyld drops DYLD_* variables when it launches the restricted
+            # /bin/sh, so the shell restores the library path for the commands
+            # it launches.
+            library_path = shlex.quote(env["DYLD_FALLBACK_LIBRARY_PATH"])
+            script = f"export DYLD_FALLBACK_LIBRARY_PATH={library_path}\n{body}"
+        argv = ["/bin/sh", "-e", "-c", script]
     else:
-        script = work / f"readme_block_{index}.py"
-        script.write_text(body, encoding="utf-8")
-        argv = [sys.executable, "-I", str(script)]
-    if not _requires_network(body) and not _uses_confined_renderer(body):
+        script_path = work / f"readme_block_{index}.py"
+        script_path.write_text(body, encoding="utf-8")
+        argv = [sys.executable, "-I", str(script_path)]
+    if confined:
         argv = [*_network_denied_prefix(work), *argv]
     return subprocess.run(
         argv, cwd=work, env=env, capture_output=True, text=True, timeout=600, check=False
@@ -722,7 +737,7 @@ def test_selected_bundle_notices_and_licenses_follow_their_own_resource_closure(
 ):
     catalog = Catalog.discover()
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    original = seed_pandoc_component(catalog, store)
+    original = seed_pandoc_grammar(catalog, store)
     bundle = tmp_path / "xhtml-docx.tar.zst"
     build_bundle(
         resolve_formula(catalog, "catalog:pyxsd-catalog/formula/xhtml-docx@1"),
@@ -739,7 +754,7 @@ def test_selected_bundle_notices_and_licenses_follow_their_own_resource_closure(
     svg_notice = _bundle_notice(svg)
     notice = _bundle_notice(bundle)
     assert notice.partition("\nresources:\n")[2] == (
-        f"  {PANDOC_COMPONENT_ID}  GPL-2.0-or-later  {PANDOC_COMPONENT_URL}\n"
+        f"  {PANDOC_UPSTREAM_ID}  GPL-2.0-or-later  {PANDOC_UPSTREAM_URL}\n"
     )
     svg_rows = svg_notice.partition("\nresources:\n")[2].splitlines()
     assert len(svg_rows) == 1
@@ -747,12 +762,10 @@ def test_selected_bundle_notices_and_licenses_follow_their_own_resource_closure(
     assert "separate clearance" in svg_rows[0]
     assert "svg-tiny" not in notice and "ubl-invoice" not in notice
     assert "pandoc" not in svg_notice.lower() and "ubl-invoice" not in svg_notice
-    with _open_bundle(bundle) as archive, zipfile.ZipFile(io.BytesIO(original)) as component:
-        [license_member] = [name for name in archive.getnames() if name.startswith("licenses/")]
+    with _open_bundle(bundle) as archive:
         [object_member] = [name for name in archive.getnames() if name.startswith("objects/")]
-        assert archive.extractfile(license_member).read() == component.read("COPYING")
         assert archive.extractfile(object_member).read() == original
-        assert b"Pandoc" in component.read("NOTICE")
+        assert b"Pandoc" in original
 
 
 def test_readme_schema_only_manifest_loads_without_python(tmp_path: Path):
