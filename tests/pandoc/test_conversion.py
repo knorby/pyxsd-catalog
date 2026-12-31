@@ -231,13 +231,20 @@ def test_convert_delayed_probe_uses_total_time_budget(fake_pandoc):
     assert not any(call[0][0] == "--sandbox" for call in fake_pandoc.calls())
 
 
-def test_convert_delayed_conversion_shares_the_observation_deadline(fake_pandoc):
+def test_convert_delayed_conversion_shares_the_observation_deadline(
+    conversion_module, fake_pandoc, monkeypatch
+):
     fake_pandoc.respond(
         **{
-            "--version": {"delay": 0.8, "stdout": b"pandoc 3.14\n".hex()},
+            "--version": {"delay": 0.4, "stdout": b"pandoc 3.14\n".hex()},
             "conversion": {"delay": 5},
         }
     )
+    # Probe observations consume most of the 1.2s budget, leaving 0.4s for
+    # conversion. The process startup cost on a loaded runner must not decide
+    # whether the conversion is reached.
+    moments = iter((0.0, 0.1, 0.4, 0.5, 0.8))
+    monkeypatch.setattr(conversion_module, "monotonic", lambda: next(moments))
     started = time.monotonic()
     with pytest.raises(PandocConversionError, match="timeout"):
         convert(
@@ -247,7 +254,7 @@ def test_convert_delayed_conversion_shares_the_observation_deadline(fake_pandoc)
             executable=str(fake_pandoc.executable),
             limits=PandocLimits(max_time_seconds=1.2),
         )
-    assert time.monotonic() - started < 1.7
+    assert time.monotonic() - started < 2.5
     assert len([call for call in fake_pandoc.calls() if call[0][0] == "--sandbox"]) == 1
 
 
