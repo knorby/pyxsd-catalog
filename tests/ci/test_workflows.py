@@ -112,6 +112,27 @@ def test_real_tools_job_runs_the_suite_on_both_systems_and_the_patch_gate_on_mac
     assert [mode for _, _, mode in harness_steps(job)] == ["suite", "suite", "patch"]
 
 
+@pytest.mark.parametrize(("workflow", "name"), [("ci", "base"), ("integration", "real-tools")])
+def test_matrix_jobs_run_the_harness_under_the_matrix_interpreter(workflow, name):
+    job = read_workflow(workflow)["jobs"][name]
+    steps = job["steps"]
+    (setup,) = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    assert setup["with"]["python-version"] == "${{ matrix.python }}"
+    (select,) = [step for step in steps if "uv python install" in command(step)]
+    run = command(select)
+    # setup-uv only pins UV_PYTHON. The harness mirrors the interpreter that
+    # invokes it, so `python` on PATH must be the matrix interpreter itself
+    # before any harness mode runs. `uv python find` prefers a `.venv` in the
+    # working directory even for --managed-python, so the lookup must run
+    # outside the workspace.
+    assert 'uv python install "${{ matrix.python }}"' in run
+    assert (
+        'cd "$RUNNER_TEMP" && dirname "$(uv python find --managed-python "${{ matrix.python }}")"'
+    ) in run
+    assert run.rstrip().endswith('echo "$bin" >> "$GITHUB_PATH"')
+    assert steps.index(setup) < steps.index(select) < steps.index(harness_steps(job)[0][0])
+
+
 def test_workflows_never_install_a_vocabulary_extra_or_name_a_retired_layout():
     text = workflow_text("ci", "integration", "release")
     assert "xrechnung" not in text

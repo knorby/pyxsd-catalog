@@ -68,6 +68,14 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
+      # setup-uv only pins UV_PYTHON. The harness mirrors the interpreter that
+      # invokes it, so `python` itself must be the matrix interpreter. The
+      # lookup runs outside the workspace so no project .venv can shadow it.
+      - name: Put the matrix interpreter on PATH
+        run: |
+          uv python install "${{ matrix.python }}"
+          bin="$(cd "$RUNNER_TEMP" && dirname "$(uv python find --managed-python "${{ matrix.python }}")")"
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Core-only (no catalog wheel or renderer extras)
         run: python -I scripts/test_installed_wheel.py core-only
       - name: Build catalog wheel and sdist
