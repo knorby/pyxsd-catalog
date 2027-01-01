@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import monotonic
 from urllib.parse import unquote, urlsplit
@@ -62,6 +64,12 @@ CLEAN_WORKER_TESTS = (
     "tests/integration/test_clean_worker.py",
     "tests/integration/svg/test_installed_workflow.py::test_clean_worker_svg_metadata_and_offline_blockers",
     "tests/integration/svg/test_installed_workflow.py::test_clean_worker_svg_mcp_disabled_blocks_without_trusted_retry",
+)
+# Three disjoint selections cover the serial catalog-only test set once.
+CATALOG_GROUPS = (
+    ("default", "not example_resources and not ci_group_b and not ci_group_c"),
+    ("ci_group_b", "not example_resources and ci_group_b"),
+    ("ci_group_c", "not example_resources and ci_group_c"),
 )
 
 
@@ -168,9 +176,12 @@ def pytest_gate(run, work, name, paths, options=()):
         )
     finally:
         print(f"=== {name}: elapsed {monotonic() - started:.2f}s ===", flush=True)
+    report_path = work / report
+    if not report_path.is_file():
+        raise ValueError(f"{name} did not write its JUnit report")
     skips = [
         f"{case.attrib['name']}: {skip.attrib.get('message', '')}"
-        for case in ElementTree.parse(work / report).iter("testcase")
+        for case in ElementTree.parse(report_path).iter("testcase")
         for skip in case.findall("skipped")
     ]
     if skips:
@@ -308,6 +319,148 @@ def export_constraints(work, env):
 def suite_deselections(exclude_darwin_sandbox):
     nodes = CROSS_NODES + DARWIN_SANDBOX_NODES if exclude_darwin_sandbox else CROSS_NODES
     return tuple(f"--deselect={path}" for path in nodes)
+
+
+def collect_catalog_nodes(python, work, env, excluded, marker):
+    completed = subprocess.run(
+        [
+            str(python),
+            "-I",
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            *excluded,
+            "-m",
+            marker,
+            str(ROOT / "tests"),
+        ],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [line.strip() for line in completed.stdout.splitlines() if "::" in line]
+
+
+def validate_catalog_selection(serial_ids, grouped_ids):
+    serial = Counter(serial_ids)
+    combined = Counter(node for nodes in grouped_ids.values() for node in nodes)
+    duplicates = sorted(node for node, count in combined.items() if count > 1)
+    if duplicates:
+        raise ValueError("catalog groups select tests more than once: " + ", ".join(duplicates))
+    missing = sorted(serial - combined)
+    extra = sorted(combined - serial)
+    if missing or extra or any(count != 1 for count in serial.values()):
+        raise ValueError(
+            f"catalog groups differ from serial collection: missing={missing}, extra={extra}"
+        )
+    if not serial_ids:
+        raise ValueError("catalog collection selected no tests")
+
+
+def _junit_identities(report_path):
+    if not report_path.is_file():
+        raise ValueError(f"{report_path.name}: missing JUnit report")
+    cases = []
+    for case in ElementTree.parse(report_path).iter("testcase"):
+        name = case.attrib.get("name", "")
+        for tag in ("skipped", "failure", "error"):
+            if case.find(tag) is not None:
+                raise ValueError(f"{report_path.name}: {tag} in testcase {name}")
+        cases.append(
+            (
+                case.attrib.get("file", ""),
+                case.attrib.get("classname", ""),
+                name,
+            )
+        )
+    return cases
+
+
+def validate_catalog_group_reports(work, group_counts, baseline_count):
+    seen = set()
+    total = 0
+    for group, expected_count in group_counts.items():
+        report_name = f"catalog-only-{group}.xml"
+        cases = _junit_identities(work / report_name)
+        if len(cases) != expected_count:
+            raise ValueError(
+                f"{report_name}: expected {expected_count} testcases, found {len(cases)}"
+            )
+        for identity in cases:
+            if identity in seen:
+                raise ValueError(f"duplicate JUnit testcase across groups: {identity}")
+            seen.add(identity)
+        total += len(cases)
+    if total != baseline_count:
+        raise ValueError(
+            f"catalog groups reported {total} tests; serial collection selected {baseline_count}"
+        )
+
+
+def run_catalog_groups(python, work, env, excluded, cov, workers):
+    serial_ids = collect_catalog_nodes(python, work, env, excluded, "not example_resources")
+    grouped_ids = {
+        group: collect_catalog_nodes(python, work, env, excluded, marker)
+        for group, marker in CATALOG_GROUPS
+    }
+    validate_catalog_selection(serial_ids, grouped_ids)
+
+    def run_group(group, marker):
+        tmp = work / f"tmp-{group}"
+        tmp.mkdir(parents=True, exist_ok=True)
+        group_env = dict(env)
+        group_env["TMPDIR"] = str(tmp)
+        group_env["TEMP"] = str(tmp)
+        group_env["TMP"] = str(tmp)
+        group_env["COVERAGE_FILE"] = str(work / f".coverage.{group}")
+
+        def group_run(*command):
+            return subprocess.run(
+                [str(python), "-I", *command],
+                cwd=work,
+                env=group_env,
+                check=True,
+            )
+
+        pytest_gate(
+            group_run,
+            work,
+            f"catalog-only-{group}",
+            ("tests",),
+            (*cov, *excluded, "-m", marker),
+        )
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [
+            (group, executor.submit(run_group, group, marker)) for group, marker in CATALOG_GROUPS
+        ]
+        first_error = None
+        for _group, future in futures:
+            try:
+                future.result()
+            except Exception as error:
+                if first_error is None:
+                    first_error = error
+        if first_error is not None:
+            raise first_error
+    validate_catalog_group_reports(
+        work, {group: len(ids) for group, ids in grouped_ids.items()}, len(serial_ids)
+    )
+
+
+def catalog_only_stage(python, work, env, excluded, cov, workers, run):
+    if workers == 1:
+        pytest_gate(
+            run, work, "catalog-only", ("tests",), (*cov, *excluded, "-m", "not example_resources")
+        )
+        return
+    run_catalog_groups(python, work, env, excluded, cov, workers)
+    run("-m", "coverage", "combine")
 
 
 def run_gates(args, work):
@@ -548,8 +701,14 @@ print("lazy-base SVG metadata discovery OK (no extras, no processes, no cache wr
             *(f"--ignore={ROOT / path}" for path in CROSS_FILES),
             *suite_deselections(args.exclude_darwin_sandbox),
         )
-        pytest_gate(
-            run, work, "catalog-only", ("tests",), (*cov, *excluded, "-m", "not example_resources")
+        catalog_only_stage(
+            python,
+            work,
+            env,
+            excluded,
+            cov,
+            getattr(args, "catalog_workers", 1),
+            run,
         )
         if env.get("PYXSD_RUN_EXAMPLE_RESOURCES") == "1":
             pytest_gate(
@@ -644,6 +803,13 @@ def main():
         "--exclude-darwin-sandbox",
         action="store_true",
         help="deselect sandbox-exec-only tests in the Linux suite",
+    )
+    parser.add_argument(
+        "--catalog-workers",
+        type=int,
+        choices=(1, 2, 3),
+        default=1,
+        help="catalog-only pytest processes: 1 serial, 2 or 3 bounded parallel groups",
     )
     parser.add_argument("--base", default="HEAD^", help="base Git revision for the patch gate")
     args = parser.parse_args()

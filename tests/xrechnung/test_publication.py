@@ -362,6 +362,7 @@ def test_validation_members_are_reported_as_direct_resources(catalog, store, tmp
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.ci_group_b
 def test_formula_reportlab_route_is_gated_without_an_implementation(direct_run):
     pipeline, document, candidate, _result = (
         direct_run.pipeline,
@@ -398,6 +399,7 @@ def test_formula_reportlab_route_is_gated_without_an_implementation(direct_run):
         assert not hasattr(other, "implementation_id")
 
 
+@pytest.mark.ci_group_b
 def test_the_formula_profile_supplies_the_binding_the_edge_requires(direct_run):
     pipeline, document, candidate, _result = (
         direct_run.pipeline,
@@ -429,6 +431,7 @@ def test_the_formula_profile_supplies_the_binding_the_edge_requires(direct_run):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.ci_group_b
 def test_native_validation_runs_all_three_schemas_and_preserves_original(
     direct_run, catalog, sample_xml
 ):
@@ -486,6 +489,7 @@ def _assert_clean_pdf(pdf: bytes) -> str:
     return text
 
 
+@pytest.mark.ci_group_b
 def test_direct_reportlab_route_renders_exact_lexical_values(direct_run):
     result = direct_run.result
     # The in-process render carries only the invoice's own information.
@@ -514,6 +518,7 @@ def test_direct_reportlab_route_renders_exact_lexical_values(direct_run):
     assert invoice_facts(binding.bound_document)["totals"]["payable"] == "336.9"
 
 
+@pytest.mark.ci_group_b
 def test_resource_evidence_scopes_to_the_selected_route(direct_run):
     result = direct_run.result
     # The ReportLab edge names no resources of its own: the validation content
@@ -523,6 +528,7 @@ def test_resource_evidence_scopes_to_the_selected_route(direct_run):
     assert result.provenance.resource_hashes == ()
 
 
+@pytest.mark.ci_group_c
 def test_invalid_invoice_blocks_the_render_without_a_partial_result(invalid_run, catalog):
     document, result = invalid_run.document, invalid_run.result
     assert result.validity is Validity.INVALID
@@ -546,6 +552,7 @@ def test_invalid_invoice_blocks_the_render_without_a_partial_result(invalid_run,
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.ci_group_c
 def test_declared_ubl_methods_reach_the_reportlab_edge(selected_run):
     candidate, result = selected_run.candidate, selected_run.result
     assert candidate.step_transports == ("in-process",)
@@ -669,6 +676,7 @@ def test_private_override_changes_one_fact_only_through_selected_methods(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.ci_group_b
 def test_prepared_runner_route(direct_run, runner_run):
     inprocess, result = direct_run.candidate, runner_run.result
     candidate = runner_run.candidate

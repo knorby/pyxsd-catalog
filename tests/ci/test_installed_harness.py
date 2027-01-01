@@ -18,6 +18,7 @@ import runpy
 import subprocess
 import sys
 import tomllib
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -958,3 +959,129 @@ def test_patch_gate_checks_changed_statements_and_branches(
     else:
         assert result.returncode != 0
         assert expected in result.stderr
+
+
+def test_catalog_groups_cover_selection_once(tmp_path):
+    mod = _fresh_harness("catalog_groups_cover")
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    for exclude_darwin_sandbox in (False, True):
+        excluded = (
+            *(f"--ignore={ROOT / path}" for path in mod.CROSS_FILES),
+            *mod.suite_deselections(exclude_darwin_sandbox),
+        )
+        serial_ids = mod.collect_catalog_nodes(
+            sys.executable, tmp_path, env, excluded, "not example_resources"
+        )
+        grouped_ids = {
+            name: mod.collect_catalog_nodes(sys.executable, tmp_path, env, excluded, marker)
+            for name, marker in mod.CATALOG_GROUPS
+        }
+        mod.validate_catalog_selection(serial_ids, grouped_ids)
+        combined = Counter(node for nodes in grouped_ids.values() for node in nodes)
+        assert combined == Counter(serial_ids)
+        assert all(count == 1 for count in combined.values())
+        for name, expected in (
+            ("test_catalog_groups_cover_selection_once", 1),
+            ("test_catalog_group_failure_blocks_coverage", 6),
+        ):
+            matches = [
+                node
+                for node in grouped_ids["default"]
+                if node.partition("::")[2].split("[", 1)[0] == name
+            ]
+            assert len(matches) == expected, name
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "duplicate-collection",
+        "duplicate-report",
+        "skipped",
+        "missing-report",
+        "failed-subprocess",
+        None,
+    ],
+)
+def test_catalog_group_failure_blocks_coverage(tmp_path, monkeypatch, failure):
+    mod = _fresh_harness(f"catalog_groups_{failure or 'success'}")
+    serial = [f"tests/sample.py::test_{index}" for index in range(6)]
+    grouped = {
+        "default": serial[:2],
+        "ci_group_b": serial[2:4],
+        "ci_group_c": serial[4:],
+    }
+    if failure == "duplicate-collection":
+        grouped["ci_group_c"] = [grouped["ci_group_b"][0], grouped["ci_group_c"][1]]
+    group_by_marker = {marker: name for name, marker in mod.CATALOG_GROUPS}
+
+    def fake_collect(python, work, env, excluded, marker):
+        if marker == "not example_resources":
+            return serial
+        return grouped[group_by_marker[marker]]
+
+    monkeypatch.setattr(mod, "collect_catalog_nodes", fake_collect)
+    snapshots = []
+
+    def write_report(argv, kwargs, group):
+        token = next(arg for arg in argv if arg.startswith("--junitxml="))
+        report = token.partition("=")[2]
+        env = kwargs["env"]
+        snapshots.append((group, env["TMPDIR"], env["COVERAGE_FILE"]))
+        if failure == "failed-subprocess" and group == "ci_group_b":
+            raise subprocess.CalledProcessError(2, argv)
+        if failure == "missing-report" and group == "ci_group_b":
+            return subprocess.CompletedProcess(argv, 0)
+        cases = []
+        for index in range(len(grouped[group])):
+            name = f"test_{index}"
+            if group == "ci_group_c" and failure == "duplicate-report":
+                name = "test_duplicate"
+            marker = (
+                '<skipped message="missing prerequisite"/>'
+                if failure == "skipped" and group == "ci_group_b" and index == 0
+                else ""
+            )
+            cases.append(
+                f'<testcase file="tests/sample.py" classname="tests.sample.{group}" '
+                f'name="{name}">{marker}</testcase>'
+            )
+        (Path(kwargs["cwd"]) / report).write_text(
+            f'<testsuite tests="{len(cases)}">{"".join(cases)}</testsuite>', encoding="utf-8"
+        )
+        return subprocess.CompletedProcess(argv, 0)
+
+    fault = SimpleNamespace(
+        run=lambda argv, **kwargs: write_report(
+            argv,
+            kwargs,
+            Path(
+                next(arg for arg in argv if arg.startswith("--junitxml=")).partition("=")[2]
+            ).stem.removeprefix("catalog-only-"),
+        ),
+        CompletedProcess=subprocess.CompletedProcess,
+        CalledProcessError=subprocess.CalledProcessError,
+        DEVNULL=subprocess.DEVNULL,
+    )
+    monkeypatch.setattr(mod, "subprocess", fault)
+    combined = []
+
+    def run_combine(*command):
+        combined.append(command)
+
+    arguments = (sys.executable, tmp_path, {}, (), ("--cov",), 2, run_combine)
+    if failure is None:
+        mod.catalog_only_stage(*arguments)
+        assert combined == [("-m", "coverage", "combine")]
+        assert len(snapshots) == 3
+        assert len({tmp for _, tmp, _ in snapshots}) == 3
+        assert {group for group, _, _ in snapshots} == set(grouped)
+        for group, _, coverage_file in snapshots:
+            assert coverage_file == str(tmp_path / f".coverage.{group}")
+        return
+    with pytest.raises((ValueError, subprocess.CalledProcessError)):
+        mod.catalog_only_stage(*arguments)
+    assert combined == []
+    if failure != "duplicate-collection":
+        assert len(snapshots) == 3

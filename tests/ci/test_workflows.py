@@ -100,6 +100,7 @@ def test_real_tools_job_runs_the_suite_on_both_systems_and_the_patch_gate_on_mac
     }
     for step, text in suite:
         assert 'PYXSD_CATALOG_WHEEL="${wheel[0]}"' in text
+        assert "--catalog-workers 3" in text
         if step["if"] == "runner.os == 'Linux'":
             assert "--exclude-darwin-sandbox" in text
             assert "DYLD_FALLBACK_LIBRARY_PATH" not in text

@@ -159,14 +159,15 @@ jobs:
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite \
-            --exclude-darwin-sandbox
+            --catalog-workers 3 --exclude-darwin-sandbox
       - name: Catalog and cross-distribution suites (SVG PNG/PDF, Pandoc, sandbox-exec confined workflows)
         if: runner.os == 'macOS'
         shell: bash
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib" \
-            PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite
+            PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite \
+            --catalog-workers 3
       - name: Require changed production statements and branch destinations
         # Linux deselects the Darwin sandbox CLI paths measured by this full run.
         if: runner.os == 'macOS'

@@ -92,6 +92,8 @@ from pyxsd.xdm import XdmDocument
 from pyxsd_catalog import svg
 from pyxsd_catalog.svg import geometry
 
+pytestmark = pytest.mark.ci_group_c
+
 SOURCE_BYTES = 80 * 1024 * 1024
 
 
