@@ -19,7 +19,7 @@ or `blocked` verdict; local readiness never changes eligibility.
 
 | Kind | Count |
 | --- | --- |
-| Formats | 18 |
+| Formats | 19 |
 | Transform edges | 18 |
 | Providers | 8 |
 | Runtime requirements | 9 |
@@ -36,6 +36,7 @@ In and Out count the transform edges that name the format.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `catalog:pyxsd-catalog/format/bpmn@1` | — | `xdm-document` | application/xml | `bpmn` | `namespace http://www.omg.org/spec/BPMN/20100524/MODEL`, `root definitions` | `schema/bpmn-2.0@1` | 0 | 0 |
 | `catalog:pyxsd-catalog/format/citygml@1` | — | `xdm-document` | application/xml | `gml` | `namespace http://www.opengis.net/citygml/2.0`, `root CityModel` | `schema/citygml-2.0@1` | 0 | 0 |
+| `catalog:pyxsd-catalog/format/commonmark@1` | Schema-backed XML syntax tree for the markdown-it gfm-like preset. | `xdm-document` | application/vnd.pyxsd.commonmark+xml | — | `namespace urn:pyxsd-catalog:commonmark:1`, `root document` | `schema/commonmark-gfm@1` | 0 | 0 |
 | `catalog:pyxsd-catalog/format/docbook@1` | DocBook XML document. | `xdm-document` | application/docbook+xml | `dbk`, `docbook` | — | — | 1 | 1 |
 | `catalog:pyxsd-catalog/format/docx@1` | Office Open XML WordprocessingML document. | `binary` | application/vnd.openxmlformats-officedocument.wordprocessingml.document | `docx` | — | — | 1 | 1 |
 | `catalog:pyxsd-catalog/format/html@1` | HTML document recovered into an XHTML-namespaced XDM node tree. | `xdm-document` | text/html | `html`, `htm` | — | — | 0 | 0 |

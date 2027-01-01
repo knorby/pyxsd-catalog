@@ -1,0 +1,30 @@
+catalog_version = 1
+manifest_id = "commonmark/schema"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[resources.commonmark-gfm-rnc]
+revision = "1"
+path = "commonmark/assets/commonmark-gfm.rnc"
+sha256 = "3d449d8cda48f5fa63da3301ce1e52211da6953f314041de00e1d927fc0ea45c"
+byte_size = 1912
+media_type = "application/relax-ng-compact-syntax"
+license = "Apache-2.0"
+role = "Catalog-authored CommonMark/GFM AST grammar"
+
+[schemas.commonmark-gfm]
+revision = "1"
+language = "rnc"
+resource = "resource/commonmark-gfm-rnc@1"
+closure = ["resource/commonmark-gfm-rnc@1"]
+namespaces = ["urn:pyxsd-catalog:commonmark:1"]
+suggested_for = ["format/commonmark@1"]
+
+[formats.commonmark]
+revision = "1"
+description = "Schema-backed XML syntax tree for the markdown-it gfm-like preset."
+representation = "xdm-document"
+media_type = "application/vnd.pyxsd.commonmark+xml"
+root_namespaces = ["urn:pyxsd-catalog:commonmark:1"]
+root_local_names = ["document"]
+suggested_schemas = ["schema/commonmark-gfm@1"]

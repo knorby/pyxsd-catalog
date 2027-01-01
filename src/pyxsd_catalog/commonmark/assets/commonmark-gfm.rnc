@@ -1,0 +1,46 @@
+default namespace = "urn:pyxsd-catalog:commonmark:1"
+
+start = element document { attribute preset { "gfm-like" }, block* }
+
+source-map = (attribute map-start { xsd:nonNegativeInteger },
+              attribute map-end { xsd:nonNegativeInteger })?
+non-empty = xsd:string { minLength = "1" }
+alignment = attribute align { "left" | "center" | "right" }?
+
+block =
+    element heading { source-map,
+                      attribute level { xsd:integer { minInclusive = "1" maxInclusive = "6" } },
+                      inline* }
+  | element paragraph { source-map, attribute hidden { "true" }?, inline* }
+  | element blockquote { source-map, block* }
+  | element bullet-list { source-map, list-item+ }
+  | element ordered-list { source-map, attribute start { xsd:nonNegativeInteger }?, list-item+ }
+  | element thematic-break { source-map }
+  | element code-block { source-map, text }
+  | element fence { source-map, attribute markup { non-empty }, attribute info { non-empty }?, text }
+  | element html-block { source-map, text }
+  | table
+
+list-item = element list-item { source-map, block* }
+table = element table {
+  source-map,
+  element table-head {
+    source-map, element table-row { source-map, element table-heading { source-map, alignment, inline* }+ }
+  },
+  element table-body {
+    source-map, element table-row { source-map, element table-data { source-map, alignment, inline* }+ }*
+  }?
+}
+
+inline =
+    element text { text }
+  | element emphasis { inline* }
+  | element strong { inline* }
+  | element strikethrough { inline* }
+  | element code-inline { text }
+  | element link { attribute href { text }, attribute title { text }?,
+                   attribute markup { non-empty }?, attribute info { non-empty }?, inline* }
+  | element image { attribute src { text }, attribute title { text }?, inline* }
+  | element softbreak { empty }
+  | element hardbreak { empty }
+  | element html-inline { text }
