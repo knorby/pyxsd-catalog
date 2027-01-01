@@ -2,6 +2,10 @@
 
 ## Geometry operations
 
+- [SVG 2 §§9.3–9.5](https://www.w3.org/TR/2026/CR-SVG2-20261006/paths.html):
+  path grammar, relative coordinates, reflected controls and degenerate arcs.
+- [SVG Tiny 1.2 §8.3.8](https://www.w3.org/TR/SVGTiny12/paths.html):
+  Tiny path grammar, which omits elliptical arcs.
 - [SVG 2 §8.9, Units](https://www.w3.org/TR/2026/CR-SVG2-20261006/coords.html#Units):
   viewport-relative percentages and the normalized diagonal.
 - [CSS Values and Units §6, Distance Units](https://www.w3.org/TR/css-values-4/#lengths):
