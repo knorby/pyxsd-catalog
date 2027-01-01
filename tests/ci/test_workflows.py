@@ -100,6 +100,7 @@ def test_real_tools_job_runs_the_suite_on_both_systems_and_the_patch_gate_on_mac
     }
     for step, text in suite:
         assert 'PYXSD_CATALOG_WHEEL="${wheel[0]}"' in text
+        assert "--catalog-workers 3" in text
         if step["if"] == "runner.os == 'Linux'":
             assert "--exclude-darwin-sandbox" in text
             assert "DYLD_FALLBACK_LIBRARY_PATH" not in text
@@ -110,6 +111,27 @@ def test_real_tools_job_runs_the_suite_on_both_systems_and_the_patch_gate_on_mac
     assert len(patch) == 1 and patch[0][0]["if"] == "runner.os == 'macOS'"
     assert "PATCH_BASE" in patch[0][1]
     assert [mode for _, _, mode in harness_steps(job)] == ["suite", "suite", "patch"]
+
+
+@pytest.mark.parametrize(("workflow", "name"), [("ci", "base"), ("integration", "real-tools")])
+def test_matrix_jobs_run_the_harness_under_the_matrix_interpreter(workflow, name):
+    job = read_workflow(workflow)["jobs"][name]
+    steps = job["steps"]
+    (setup,) = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    assert setup["with"]["python-version"] == "${{ matrix.python }}"
+    (select,) = [step for step in steps if "uv python install" in command(step)]
+    run = command(select)
+    # setup-uv only pins UV_PYTHON. The harness mirrors the interpreter that
+    # invokes it, so `python` on PATH must be the matrix interpreter itself
+    # before any harness mode runs. `uv python find` prefers a `.venv` in the
+    # working directory even for --managed-python, so the lookup must run
+    # outside the workspace.
+    assert 'uv python install "${{ matrix.python }}"' in run
+    assert (
+        'cd "$RUNNER_TEMP" && dirname "$(uv python find --managed-python "${{ matrix.python }}")"'
+    ) in run
+    assert run.rstrip().endswith('echo "$bin" >> "$GITHUB_PATH"')
+    assert steps.index(setup) < steps.index(select) < steps.index(harness_steps(job)[0][0])
 
 
 def test_workflows_never_install_a_vocabulary_extra_or_name_a_retired_layout():
@@ -184,15 +206,14 @@ def test_real_tools_job_installs_pinned_pandoc_and_resvg_and_native_libraries():
         "resvg-linux-x86_64.tar.gz",
         "resvg-macos-aarch64.zip",
         "resvg-macos-x86_64.zip",
-        "PYXSD_PANDOC_COMPONENT_ARCHIVE_URL",
-        "PYXSD_PANDOC_COMPONENT_ARCHIVE=$archive",
-        "Pandoc validation component archive is publication-gated or unavailable",
+        "PYXSD_PANDOC_UPSTREAM_RNC=$grammar",
+        "Pandoc XML grammar is unavailable at the pinned upstream URL",
     ):
         assert token in run, token
     manifest = tomllib.loads(
         (ROOT / "src/pyxsd_catalog/pandoc/manifests/xml.toml").read_text(encoding="utf-8")
     )
-    resource = manifest["resources"]["pandoc-xml-validation-rnc"]
+    resource = manifest["resources"]["pandoc-xml-rnc"]
     assert resource["sha256"] in run
     assert resource["url"] in run
     patch_steps = [

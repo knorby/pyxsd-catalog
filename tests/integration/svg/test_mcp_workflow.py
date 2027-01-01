@@ -49,6 +49,8 @@ from workflow_support import (
 
 from pyxsd.catalog import Catalog, ResourceCache, ResourceLimits, VerifiedResourceStore
 
+pytestmark = pytest.mark.ci_group_b
+
 SOURCE_BYTES = 80 * 1024 * 1024
 DRIVER_PATH = "REC-SVGTiny12-20081222/relaxng/Tiny-1.2.rng"
 SERVER_TIMEOUT = 300

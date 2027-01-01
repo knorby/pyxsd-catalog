@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import io
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -176,7 +177,12 @@ def test_installed_workflow_renders_through_the_confined_cli(
     cli = shutil.which("weasyprint") or str(Path(sys.executable).with_name("weasyprint"))
     assert Path(cli).is_file()
     tools = Path(cli).resolve().parent
-    monkeypatch.setenv("PATH", str(tools))
+    path = str(tools)
+    if sys.platform == "linux":
+        bwrap = shutil.which("bwrap")
+        assert bwrap, "the confined CLI test requires bwrap on Linux"
+        path = f"{path}{os.pathsep}{Path(bwrap).parent}"
+    monkeypatch.setenv("PATH", path)
     monkeypatch.delenv("PYXSD_WEASYPRINT_CLI", raising=False)
     monkeypatch.delenv("PYXSD_RUNNER_PYTHON", raising=False)
     monkeypatch.setattr(weasy_module, "find_spec", lambda name: None)
@@ -185,7 +191,11 @@ def test_installed_workflow_renders_through_the_confined_cli(
         "supports_transport",
         lambda self, transport, policy=None, context=None: transport == "cli",
     )
-    registry.configure(WEASY_PROVIDER_ID, paths={"weasyprint-cli": str(cli)})
+    registry.configure(
+        WEASY_PROVIDER_ID,
+        paths={"weasyprint-cli": str(cli)},
+        environment={"PATH": path},
+    )
     package = _compose_document(pipeline)
     routes = pipeline.routes(package, PDF_FORMAT, source=PACKAGE_FORMAT)
     (candidate,) = routes.available

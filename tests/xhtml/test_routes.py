@@ -19,6 +19,7 @@ import sys
 import pytest
 from pypdf import PdfReader
 
+from host_channels import WEASYPRINT_CLI_CHANNELS, host_command
 from pyxsd.catalog import (
     Catalog,
     CatalogId,
@@ -485,7 +486,7 @@ def test_missing_weasyprint_blocks_only_the_pdf_edge_with_setup_notes(
         for candidate in report.candidates
         for instruction in candidate.instructions
     ]
-    assert any("brew install weasyprint" in command for command in commands)
+    assert any(host_command(WEASYPRINT_CLI_CHANNELS) in command for command in commands)
     assert any(
         "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[weasyprint]' pyxsd-mcp" in command
         for command in commands

@@ -42,6 +42,14 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
+      # setup-uv only pins UV_PYTHON. The harness mirrors the interpreter that
+      # invokes it, so `python` itself must be the matrix interpreter. The
+      # lookup runs outside the workspace so no project .venv can shadow it.
+      - name: Put the matrix interpreter on PATH
+        run: |
+          uv python install "${{ matrix.python }}"
+          bin="$(cd "$RUNNER_TEMP" && dirname "$(uv python find --managed-python "${{ matrix.python }}")")"
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Install native Linux libraries and bubblewrap
         if: runner.os == 'Linux'
         run: |
@@ -125,26 +133,24 @@ jobs:
           chmod +x "$bin/resvg"
           echo "$binary_digest  $bin/resvg" | "${check[@]}" -
           echo "$bin" >> "$GITHUB_PATH"
-      - name: Provision digest-pinned Pandoc validation component archive
+      - name: Provision digest-pinned Pandoc XML grammar
         shell: bash
-        env:
-          COMPONENT_URL: ${{ vars.PYXSD_PANDOC_COMPONENT_ARCHIVE_URL }}
         run: |
-          url="${COMPONENT_URL:-https://github.com/knorby/pyxsd-pandoc-components/releases/download/pandoc-xml-validation-rnc-2/pandoc-xml-validation-rnc-2.zip}"
-          archive="$RUNNER_TEMP/pandoc-xml-validation-rnc-2.zip"
+          url="https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc"
+          grammar="$RUNNER_TEMP/pandoc-xml.rnc"
           if ! curl --fail --silent --show-error --location \
               --proto '=https' --proto-redir '=https' --max-time 120 \
-              --output "$archive" -- "$url"; then
-            echo "Pandoc validation component archive is publication-gated or unavailable; publish the pinned component asset or set PYXSD_PANDOC_COMPONENT_ARCHIVE_URL." >&2
+              --output "$grammar" -- "$url"; then
+            echo "Pandoc XML grammar is unavailable at the pinned upstream URL." >&2
             exit 1
           fi
-          digest=10b95866d62c5844eec903221460ca5d9ff1cca67901812029bb6e12587154f9
+          digest=294e5160e2f2eed05f5bbab53b872ccb8509137522df1fc43b6c4c333af697ae
           case "$RUNNER_OS" in
-            Linux) echo "$digest  $archive" | sha256sum --check - ;;
-            macOS) echo "$digest  $archive" | shasum -a 256 -c - ;;
+            Linux) echo "$digest  $grammar" | sha256sum --check - ;;
+            macOS) echo "$digest  $grammar" | shasum -a 256 -c - ;;
             *) echo "No checksum tool for $RUNNER_OS" >&2; exit 1 ;;
           esac
-          echo "PYXSD_PANDOC_COMPONENT_ARCHIVE=$archive" >> "$GITHUB_ENV"
+          echo "PYXSD_PANDOC_UPSTREAM_RNC=$grammar" >> "$GITHUB_ENV"
       - name: Build catalog wheel and sdist
         run: uv build
       - name: Catalog and cross-distribution suites (SVG PNG/PDF, Pandoc, bubblewrap confined workflows)
@@ -153,14 +159,15 @@ jobs:
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite \
-            --exclude-darwin-sandbox
+            --catalog-workers 3 --exclude-darwin-sandbox
       - name: Catalog and cross-distribution suites (SVG PNG/PDF, Pandoc, sandbox-exec confined workflows)
         if: runner.os == 'macOS'
         shell: bash
         run: |
           wheel=(dist/pyxsd_catalog-*.whl)
           DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib" \
-            PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite
+            PYXSD_CATALOG_WHEEL="${wheel[0]}" python -I scripts/test_installed_wheel.py suite \
+            --catalog-workers 3
       - name: Require changed production statements and branch destinations
         # Linux deselects the Darwin sandbox CLI paths measured by this full run.
         if: runner.os == 'macOS'

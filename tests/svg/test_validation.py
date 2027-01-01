@@ -18,6 +18,8 @@ from pyxsd_catalog import svg
 from pyxsd_catalog.svg import geometry
 from svg.conftest import PROFILE_ID, make_pipeline, svg_document
 
+pytestmark = pytest.mark.ci_group_b
+
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 USE_LINK = "https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/struct.html#UseElement"

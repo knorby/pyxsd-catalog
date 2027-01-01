@@ -86,7 +86,11 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
-markers = ["example_resources: requires an explicitly populated family example cache"]
+markers = [
+    "example_resources: requires an explicitly populated family example cache",
+    "ci_group_b: installed catalog regression group B",
+    "ci_group_c: installed catalog regression group C",
+]
 
 [tool.coverage.run]
 branch = true

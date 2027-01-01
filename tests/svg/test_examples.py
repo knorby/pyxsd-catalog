@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -218,7 +219,14 @@ def _network_denied_prefix(work: Path) -> tuple[str, ...]:
 
 def _run_block(kind: str, body: str, work: Path, env: dict[str, str], index: int):
     if kind == "sh":
-        argv = ["/bin/sh", "-e", "-c", body]
+        script = body
+        if sys.platform == "darwin":
+            # dyld drops DYLD_* variables when it launches the restricted
+            # /bin/sh, so the shell restores the library path for the commands
+            # it launches.
+            library_path = shlex.quote(env["DYLD_FALLBACK_LIBRARY_PATH"])
+            script = f"export DYLD_FALLBACK_LIBRARY_PATH={library_path}\n{body}"
+        argv = ["/bin/sh", "-e", "-c", script]
     else:
         script = work / f"readme_block_{index}.py"
         script.write_text(body, encoding="utf-8")

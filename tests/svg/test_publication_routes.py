@@ -35,6 +35,7 @@ from types import SimpleNamespace
 import pytest
 
 import pyxsd_catalog
+from host_channels import WEASYPRINT_CLI_CHANNELS, host_command
 from pyxsd import Base64Binary, HttpClientTransport
 from pyxsd.catalog import (
     Catalog,
@@ -181,7 +182,7 @@ input = "{SVG_FORMAT_ID}"
 output = "{NS}/format/pandoc-ast@1"
 provider = "{NS}/provider/pandoc@1"
 capability = "transform.pandoc"
-resources = {{ schema = "{NS}/resource/pandoc-xml-validation-rnc@2" }}
+resources = {{ schema = "{NS}/resource/pandoc-xml-rnc@3.8" }}
 settings = {{ from = "html", to = "xml" }}
 guarantees = ["valid-svg"]
 modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1"] }}]
@@ -193,7 +194,7 @@ input = "{NS}/format/pandoc-ast@1"
 output = "{PDF_FORMAT_ID}"
 provider = "{NS}/provider/pandoc@1"
 capability = "transform.pandoc"
-resources = {{ schema = "{NS}/resource/pandoc-xml-validation-rnc@2" }}
+resources = {{ schema = "{NS}/resource/pandoc-xml-rnc@3.8" }}
 settings = {{ from = "xml", to = "pdf" }}
 guarantees = ["valid-svg"]
 modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1", "requirement/foo-pdf-engine@1"] }}]
@@ -1305,7 +1306,7 @@ def test_missing_weasyprint_blocks_only_pdf_edge_with_setup_guidance(
         for candidate in report.candidates
         for instruction in candidate.instructions
     ]
-    assert any("brew install weasyprint" in command for command in commands)
+    assert any(host_command(WEASYPRINT_CLI_CHANNELS) in command for command in commands)
     assert any(
         "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[weasyprint]' pyxsd-mcp" in command
         for command in commands
@@ -1931,7 +1932,7 @@ def test_resvg_confinement_profiles_supports_and_probe(tmp_path, monkeypatch):
 
     # Probe paths: missing executable, absent confinement, wrong/absent version, success.
     monkeypatch.setattr(mod, "_platform_name", lambda: "darwin")
-    monkeypatch.setattr(mod, "_SANDBOX_EXEC", "/usr/bin/sandbox-exec")
+    monkeypatch.setattr(mod, "_SANDBOX_EXEC", str(_script(tmp_path, "sandbox-exec", "exit 0")))
     missing = str(tmp_path / "missing-resvg")
     p_missing = provider.probe(
         _provider_ctx(paths={"resvg-cli": missing}, environment={"PATH": ""})

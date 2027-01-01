@@ -45,6 +45,8 @@ from workflow_support import (
 from pyxsd import ExtensionPolicy
 from pyxsd.catalog import Catalog, ExtensionGrant
 
+pytestmark = pytest.mark.ci_group_c
+
 
 @pytest.fixture(scope="module")
 def svg_cache() -> Path:

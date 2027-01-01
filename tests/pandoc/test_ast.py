@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from pandoc.fixtures import PANDOC_COMPONENT_ID, stored_pandoc_grammar
+from pandoc.fixtures import PANDOC_UPSTREAM_ID, stored_pandoc_grammar
 from pyxsd.catalog import Catalog, ResourceCache, VerifiedResourceStore
 from pyxsd.xdm import XdmDocument, as_xdm
 from pyxsd.xslt.runtime.builder import build_result_tree
@@ -64,13 +64,13 @@ def test_validate_ast_version_rejects_expected_mismatch():
 
 
 def test_xml_validator_accepts_matching_document_and_versions(grammar_bytes):
-    validator = PandocXmlValidator.from_bytes(grammar_bytes)
+    validator = PandocXmlValidator.from_upstream(grammar_bytes)
     assert validator.validate(xml_tree()) == ("1,23", "1.23")
     assert validator.validate(xml_tree(), "1.23") == ("1,23", "1.23")
 
 
 def test_xml_validator_rejects_declared_version_mismatch(grammar_bytes):
-    validator = PandocXmlValidator.from_bytes(grammar_bytes)
+    validator = PandocXmlValidator.from_upstream(grammar_bytes)
     with pytest.raises(PandocAstError, match=r"source\.xml/Pandoc\[1\]/@api-version \(byte 0\)"):
         validator.validate(xml_tree(), "2.0")
 
@@ -89,7 +89,7 @@ def test_xml_validator_rejects_declared_version_mismatch(grammar_bytes):
     ],
 )
 def test_xml_validator_rejects_wrong_root(grammar_bytes, payload, message):
-    validator = PandocXmlValidator.from_bytes(grammar_bytes)
+    validator = PandocXmlValidator.from_upstream(grammar_bytes)
     with pytest.raises(PandocAstError, match=message) as caught:
         validator.validate(xml_tree(payload))
     assert isinstance(caught.value, ValueError)
@@ -103,42 +103,40 @@ def test_xml_validator_requires_one_root_and_no_outside_text(grammar_bytes, cont
         "multiple-roots": (root, root),
         "outside-text": (*as_xdm("content outside the root"), root),
     }
-    validator = PandocXmlValidator.from_bytes(grammar_bytes)
+    validator = PandocXmlValidator.from_upstream(grammar_bytes)
     with pytest.raises(PandocAstError, match=r"<result>.*one XML root and no outside text"):
         validator.validate(build_result_tree(nodes[content]))
 
 
 def test_xml_validator_reports_catalog_schema_issue_location(grammar_bytes):
-    validator = PandocXmlValidator.from_bytes(grammar_bytes, schema_id=PANDOC_COMPONENT_ID)
+    validator = PandocXmlValidator.from_upstream(grammar_bytes, schema_id=PANDOC_UPSTREAM_ID)
     payload = b'<Pandoc api-version="1,23">\n<meta/><blocks><Invalid/></blocks></Pandoc>'
     with pytest.raises(PandocAstError) as caught:
         validator.validate(xml_tree(payload))
     message = str(caught.value)
     assert "source.xml/Pandoc[1]/blocks[1]/Invalid[1]" in message
     assert "(byte " in message
-    assert PANDOC_COMPONENT_ID in message
+    assert PANDOC_UPSTREAM_ID in message
     assert "violates schema" in message
 
 
 def test_xml_validator_caller_supplied_grammar_does_not_claim_catalog_identity(grammar_bytes):
-    validator = PandocXmlValidator.from_bytes(grammar_bytes)
+    validator = PandocXmlValidator.from_upstream(grammar_bytes)
     payload = b'<Pandoc api-version="1,23">\n<meta/><blocks><Invalid/></blocks></Pandoc>'
     with pytest.raises(PandocAstError) as caught:
         validator.validate(xml_tree(payload))
     message = str(caught.value)
     assert "source.xml/Pandoc[1]/blocks[1]/Invalid[1]" in message
     assert "violates schema" in message
-    assert PANDOC_COMPONENT_ID not in message
+    assert PANDOC_UPSTREAM_ID not in message
     assert "caller-supplied" in message
 
     with pytest.raises(PandocAstError) as load_error:
         PandocXmlValidator.from_bytes(b"not a valid RELAX NG grammar")
-    assert PANDOC_COMPONENT_ID not in str(load_error.value)
+    assert PANDOC_UPSTREAM_ID not in str(load_error.value)
     with pytest.raises(PandocAstError) as explicit_error:
-        PandocXmlValidator.from_bytes(
-            b"not a valid RELAX NG grammar", schema_id=PANDOC_COMPONENT_ID
-        )
-    assert PANDOC_COMPONENT_ID in str(explicit_error.value)
+        PandocXmlValidator.from_bytes(b"not a valid RELAX NG grammar", schema_id=PANDOC_UPSTREAM_ID)
+    assert PANDOC_UPSTREAM_ID in str(explicit_error.value)
 
 
 def test_xml_validator_missing_api_version_is_location_aware_not_key_error():
@@ -152,7 +150,7 @@ def test_xml_validator_missing_api_version_is_location_aware_not_key_error():
 
 
 def test_xml_validator_rejects_invalid_api_version_format(grammar_bytes):
-    validator = PandocXmlValidator.from_bytes(grammar_bytes)
+    validator = PandocXmlValidator.from_upstream(grammar_bytes)
     payload = XML_AST.replace(b"1,23", b"invalid")
     with pytest.raises(PandocAstError, match=r"source\.xml/Pandoc\[1\]/@api-version") as caught:
         validator.validate(xml_tree(payload))
@@ -171,7 +169,7 @@ def test_xml_validator_requires_grammar_bytes():
 
 
 def test_xml_validator_serializes_concurrent_validation(grammar_bytes):
-    validator = PandocXmlValidator.from_bytes(grammar_bytes)
+    validator = PandocXmlValidator.from_upstream(grammar_bytes)
     trees = [xml_tree() for _ in range(8)]
     with ThreadPoolExecutor(max_workers=4) as executor:
         results = list(executor.map(validator.validate, trees))

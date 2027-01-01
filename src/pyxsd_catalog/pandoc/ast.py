@@ -1,17 +1,17 @@
 """Validate Pandoc JSON AST versions and schema-backed XML AST documents.
 
 This module owns representation and version validation for both Pandoc AST
-routes. XML AST validation compiles the caller-supplied RELAX NG grammar,
-serializes grammar parsing with a lock, and reports source-indexed locations.
-Vendor resource acquisition and provenance stay in
-:mod:`pyxsd_catalog.pandoc.adapters`.
+routes. XML AST validation derives its RELAX NG grammar from the byte-exact
+upstream Pandoc XML grammar, compiles it in memory, serializes grammar parsing
+with a lock, and reports source-indexed locations. Vendor resource acquisition
+and provenance stay in :mod:`pyxsd_catalog.pandoc.adapters`.
 """
 
 from __future__ import annotations
 
 import re
 from _thread import LockType
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from io import BytesIO
 from threading import Lock
@@ -22,6 +22,7 @@ from pyxsd.relaxng import compile as compile_relaxng
 from pyxsd.xdm import NodeKind, XdmDocument, element_from_xdm
 
 if TYPE_CHECKING:
+    from pyxsd import ExtensionPolicy, Extensions
     from pyxsd.locations import IssueLocation, PathStep
     from pyxsd.relaxng import RelaxNGSchema
     from pyxsd.schemaless import NativeJsonValue
@@ -30,12 +31,113 @@ __all__ = [
     "PandocAstError",
     "PandocMixin",
     "PandocXmlValidator",
+    "derive_validation_grammar",
     "validate_ast_version",
 ]
 
-_XML_SCHEMA_ID = "catalog:pyxsd-catalog/resource/pandoc-xml-validation-rnc@2"
-_XML_SCHEMA_DIGEST = "c235e604439803494bcac5c0a5c236ab87496fe28d49fe21d8670174369cc08b"
 _XML_API_VERSION = r"(?:0|[1-9][0-9]*)(?:,(?:0|[1-9][0-9]*))*"
+_NAMESPACE_LINE = 'namespace a = "http://relaxng.org/ns/compatibility/annotations/1.0"'
+_DERIVATION_NOTE = (
+    "",
+    "# Modified for RELAX NG schema validation:",
+    "# - each attribute wildcard excludes the element's named attributes and Attr's",
+    "#   id/class names, satisfying RELAX NG's attribute-overlap restriction while",
+    "#   continuing to allow other attributes on Attr-bearing elements.",
+    "# The byte-exact upstream grammar is published separately as pandoc-xml.rnc.",
+)
+_SHARED_WILDCARD = "  attribute * { text }*"
+_DERIVED_SHARED_WILDCARD = "  attribute * - (id | class) { text }*"
+# Elements whose attlist declares attributes beyond Attr's id and class. Their
+# wildcard excludes those names too, which RELAX NG's attribute-overlap rule
+# requires and the upstream grammar omits.
+_ELEMENT_ATTRIBUTES = {
+    "Header": ("level",),
+    "TableBody": ("row-head-columns",),
+    "Cell": ("alignment", "row-span", "col-span"),
+    "Image": ("title", "src"),
+    "Link": ("title", "href"),
+}
+
+
+def _only_line(lines: Sequence[str], text: str, what: str) -> int:
+    """Return the index of the one line equal to *text*.
+
+    :raises PandocAstError: The line is missing or not unique.
+    """
+    found = [number for number, line in enumerate(lines, 1) if line == text]
+    if len(found) != 1:
+        where = f"line {found[0]}" if found else "no line"
+        raise PandocAstError(
+            f"Pandoc XML AST grammar {where}: expected the {what} {text!r} "
+            f"exactly once, found {len(found)}."
+        )
+    return found[0] - 1
+
+
+def _attlist_attr(lines: Sequence[str], header: int, element: str) -> int:
+    """Return the index of the ``attr`` line that closes an element's attlist.
+
+    :raises PandocAstError: The attlist has no closing ``attr`` line.
+    """
+    for index in range(header + 1, len(lines)):
+        if not lines[index].startswith("  "):
+            break
+        if lines[index] == "  attr":
+            return index
+    raise PandocAstError(
+        f"Pandoc XML AST grammar line {header + 1}: attlist_{element} does not end in 'attr'."
+    )
+
+
+def _element_attr_definitions() -> list[str]:
+    definitions: list[str] = []
+    for element, attributes in _ELEMENT_ATTRIBUTES.items():
+        excluded = " | ".join(("id", "class", *attributes))
+        definitions += [
+            f"attr_{element} =",
+            "  attribute id { xsd:ID }?,",
+            "  attribute class { text }?,",
+            f"  attribute * - ({excluded}) {{ text }}*",
+        ]
+    return definitions
+
+
+def derive_validation_grammar(upstream: bytes) -> bytes:
+    """Derive the validation grammar from the byte-exact upstream grammar.
+
+    The upstream Pandoc XML grammar does not compile under RELAX NG's
+    attribute-overlap restriction: its ``attribute *`` wildcard also matches
+    the attributes each element declares. The derivation excludes those names
+    from the wildcard, changes nothing else, and works entirely in memory: the
+    catalog never distributes the derived bytes.
+
+    :param upstream: Byte-exact ``pandoc-xml.rnc`` of the pinned revision.
+    :returns: The derived compact-syntax RELAX NG grammar bytes.
+    :raises TypeError: *upstream* is not bytes.
+    :raises PandocAstError: The text is not UTF-8 or does not match the
+        grammar revision this derivation was written against; the message
+        names the first line that differs.
+    """
+    if not isinstance(upstream, bytes):
+        raise TypeError("Pandoc XML AST upstream grammar must be bytes.")
+    try:
+        lines = upstream.decode("utf-8").split("\n")
+    except UnicodeDecodeError as error:
+        raise PandocAstError(f"Pandoc XML AST grammar is not UTF-8 text: {error}") from error
+    # Edits run bottom-up so every reported line number is an upstream number.
+    for element in _ELEMENT_ATTRIBUTES:
+        header = _only_line(lines, f"attlist_{element} &=", f"attlist_{element} header")
+        lines[_attlist_attr(lines, header, element)] = f"  attr_{element}"
+    wildcard = _only_line(lines, _SHARED_WILDCARD, "shared attribute wildcard")
+    lines[wildcard : wildcard + 1] = [_DERIVED_SHARED_WILDCARD, *_element_attr_definitions()]
+    namespace = _only_line(lines, _NAMESPACE_LINE, "namespace declaration")
+    if namespace == 0 or lines[namespace - 1] != "":
+        raise PandocAstError(
+            f"Pandoc XML AST grammar line {namespace}: expected an empty line before "
+            "the namespace declaration."
+        )
+    lines[namespace - 1 : namespace - 1] = list(_DERIVATION_NOTE)
+    return "\n".join(lines).encode("utf-8")
 
 
 class PandocAstError(ValueError):
@@ -189,13 +291,23 @@ class PandocXmlValidator:
     _lock: LockType = field(default_factory=Lock, compare=False, repr=False)
 
     @classmethod
-    def from_bytes(cls, grammar: bytes, *, schema_id: str | None = None) -> PandocXmlValidator:
+    def from_bytes(
+        cls,
+        grammar: bytes,
+        *,
+        schema_id: str | None = None,
+        extensions: Extensions | None = None,
+        extension_policy: ExtensionPolicy | str | None = None,
+    ) -> PandocXmlValidator:
         """Compile compact-syntax RELAX NG grammar bytes into a validator.
 
         :param grammar: Compact-syntax RELAX NG grammar bytes.
-        :param schema_id: Optional catalog resource identity for diagnostics of
-            a catalog-provisioned grammar. Caller-supplied grammars leave
-            this unset and never claim a catalog identity.
+        :param schema_id: Optional resource identity for diagnostics of a
+            catalog-provisioned grammar. Caller-supplied grammars leave this
+            unset and never claim a catalog identity.
+        :param extensions: Optional extension builder whose collections bind
+            operations onto the compiled grammar's elements.
+        :param extension_policy: Optional policy applied to *extensions*.
         :returns: A validator that owns the compiled grammar.
         :raises TypeError: *grammar* is not bytes.
         :raises PandocAstError: The grammar cannot compile or is invalid.
@@ -204,13 +316,47 @@ class PandocXmlValidator:
             raise TypeError("Pandoc XML AST grammar must be bytes.")
         prefix = f"{schema_id}: " if schema_id is not None else ""
         try:
-            compiled = compile_relaxng(BytesIO(grammar), syntax="compact")
+            compiled = compile_relaxng(
+                BytesIO(grammar),
+                syntax="compact",
+                extensions=extensions,
+                extension_policy=extension_policy,
+            )
             compiled.require_valid()
         except (PyXSDError, OSError) as error:
             raise PandocAstError(
                 f"{prefix}could not load Pandoc XML AST schema: {error}"
             ) from error
         return cls(compiled, schema_id)
+
+    @classmethod
+    def from_upstream(
+        cls,
+        upstream: bytes,
+        *,
+        schema_id: str | None = None,
+        extensions: Extensions | None = None,
+        extension_policy: ExtensionPolicy | str | None = None,
+    ) -> PandocXmlValidator:
+        """Derive the validation grammar from *upstream* bytes and compile it.
+
+        :param upstream: Byte-exact ``pandoc-xml.rnc`` of the pinned revision;
+            see :func:`derive_validation_grammar`.
+        :param schema_id: Optional resource identity of *upstream* for
+            diagnostics of a catalog-provisioned grammar.
+        :param extensions: Optional extension builder, as for :meth:`from_bytes`.
+        :param extension_policy: Optional policy applied to *extensions*.
+        :returns: A validator that owns the compiled derived grammar.
+        :raises TypeError: *upstream* is not bytes.
+        :raises PandocAstError: The text is not the pinned upstream grammar,
+            or the derived grammar cannot compile or is invalid.
+        """
+        return cls.from_bytes(
+            derive_validation_grammar(upstream),
+            schema_id=schema_id,
+            extensions=extensions,
+            extension_policy=extension_policy,
+        )
 
     def validate(self, tree: XdmDocument, expected: str | None = None) -> tuple[str, str]:
         """Validate one XML AST document against the compiled grammar.

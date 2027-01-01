@@ -22,7 +22,9 @@ import base64
 import importlib.util
 import io
 import json
+import os
 import runpy
+import shutil
 import socket
 import sys
 import tomllib
@@ -116,16 +118,18 @@ GATES = ("invoice-valid", "invoice-valid.2", "invoice-valid.3")
 METHOD_NAMES = ("invoice_parties", "monetary_total", "tax_subtotals", "invoice_lines")
 
 
-@pytest.fixture(autouse=True)
-def no_network(monkeypatch: pytest.MonkeyPatch):
+@pytest.fixture(scope="module", autouse=True)
+def no_network(store: VerifiedResourceStore):
     def deny_fetch(self: object, url: str, *, limits: object) -> object:
         raise AssertionError(f"network fetch attempted: {url}")
 
     def deny_dns(*args: object, **kwargs: object) -> object:
         raise AssertionError("DNS resolution attempted")
 
-    monkeypatch.setattr(HttpClientTransport, "fetch", deny_fetch)
-    monkeypatch.setattr(socket, "getaddrinfo", deny_dns)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(HttpClientTransport, "fetch", deny_fetch)
+        patch.setattr(socket, "getaddrinfo", deny_dns)
+        yield
 
 
 def _chain(candidate):
@@ -188,13 +192,13 @@ def run_formula(pipeline, document, **options):
 
 
 @pytest.fixture(scope="module")
-def direct_run(catalog, store, sample_xml):
+def direct_run(catalog, store, sample_xml, no_network):
     """One real in-process ReportLab route execution over the validated sample."""
     return run_formula(make_pipeline(catalog, store), invoice_document(sample_xml))
 
 
 @pytest.fixture(scope="module")
-def invalid_run(catalog, store, sample_xml):
+def invalid_run(catalog, store, sample_xml, no_network):
     """The same route over an invoice that breaks an EN 16931 calculation rule."""
     invoice = invoice_document(invalid_invoice(sample_xml))
     with (
@@ -209,7 +213,7 @@ def invalid_run(catalog, store, sample_xml):
 
 
 @pytest.fixture(scope="module")
-def selected_run(granted_catalog, store, sample_xml):
+def selected_run(granted_catalog, store, sample_xml, no_network):
     """The route with the declared UBL methods selected under a host grant."""
     return run_formula(
         make_pipeline(granted_catalog, store),
@@ -219,7 +223,7 @@ def selected_run(granted_catalog, store, sample_xml):
 
 
 @pytest.fixture(scope="module")
-def runner_run(catalog, store, sample_xml):
+def runner_run(catalog, store, sample_xml, no_network):
     """The route through the real prepared interpreter.
 
     ReportLab is forced unavailable in this process so transport selection
@@ -358,6 +362,7 @@ def test_validation_members_are_reported_as_direct_resources(catalog, store, tmp
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.ci_group_b
 def test_formula_reportlab_route_is_gated_without_an_implementation(direct_run):
     pipeline, document, candidate, _result = (
         direct_run.pipeline,
@@ -394,6 +399,7 @@ def test_formula_reportlab_route_is_gated_without_an_implementation(direct_run):
         assert not hasattr(other, "implementation_id")
 
 
+@pytest.mark.ci_group_b
 def test_the_formula_profile_supplies_the_binding_the_edge_requires(direct_run):
     pipeline, document, candidate, _result = (
         direct_run.pipeline,
@@ -425,6 +431,7 @@ def test_the_formula_profile_supplies_the_binding_the_edge_requires(direct_run):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.ci_group_b
 def test_native_validation_runs_all_three_schemas_and_preserves_original(
     direct_run, catalog, sample_xml
 ):
@@ -482,6 +489,7 @@ def _assert_clean_pdf(pdf: bytes) -> str:
     return text
 
 
+@pytest.mark.ci_group_b
 def test_direct_reportlab_route_renders_exact_lexical_values(direct_run):
     result = direct_run.result
     # The in-process render carries only the invoice's own information.
@@ -510,6 +518,7 @@ def test_direct_reportlab_route_renders_exact_lexical_values(direct_run):
     assert invoice_facts(binding.bound_document)["totals"]["payable"] == "336.9"
 
 
+@pytest.mark.ci_group_b
 def test_resource_evidence_scopes_to_the_selected_route(direct_run):
     result = direct_run.result
     # The ReportLab edge names no resources of its own: the validation content
@@ -519,6 +528,7 @@ def test_resource_evidence_scopes_to_the_selected_route(direct_run):
     assert result.provenance.resource_hashes == ()
 
 
+@pytest.mark.ci_group_c
 def test_invalid_invoice_blocks_the_render_without_a_partial_result(invalid_run, catalog):
     document, result = invalid_run.document, invalid_run.result
     assert result.validity is Validity.INVALID
@@ -542,6 +552,7 @@ def test_invalid_invoice_blocks_the_render_without_a_partial_result(invalid_run,
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.ci_group_c
 def test_declared_ubl_methods_reach_the_reportlab_edge(selected_run):
     candidate, result = selected_run.candidate, selected_run.result
     assert candidate.step_transports == ("in-process",)
@@ -665,6 +676,7 @@ def test_private_override_changes_one_fact_only_through_selected_methods(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.ci_group_b
 def test_prepared_runner_route(direct_run, runner_run):
     inprocess, result = direct_run.candidate, runner_run.result
     candidate = runner_run.candidate
@@ -689,7 +701,7 @@ def test_prepared_runner_route(direct_run, runner_run):
 
 
 @pytest.fixture(scope="module")
-def xhtml_run(catalog, store, sample_xml):
+def xhtml_run(catalog, store, sample_xml, no_network):
     """Execute the independently selected generic XHTML candidate."""
     assert importlib.util.find_spec("weasyprint") is not None, (
         "the real discovered XHTML route needs the WeasyPrint extra in the test environment"
@@ -820,28 +832,33 @@ def test_missing_verified_resource_blocks_the_route(catalog, sample_xml, tmp_pat
     assert summaries and all("pyxsd catalog fetch" in summary for summary in summaries)
 
 
-def test_changed_cached_bytes_block_the_route(catalog, store, sample_xml):
+def test_changed_cached_bytes_block_the_route(catalog, store, sample_xml, tmp_path):
     record = catalog.get(EN16931_RESOURCE)
-    object_path = store.cache.root / "objects" / "sha256" / record.sha256
-    original = object_path.read_bytes()
+    original_path = store.cache.root / "objects" / "sha256" / record.sha256
+    original = original_path.read_bytes()
+    private_root = tmp_path / "copied-store"
+    shutil.copytree(store.cache.root, private_root)
+    private = VerifiedResourceStore(ResourceCache(private_root), STORE_LIMITS)
+    object_path = private.cache.root / "objects" / "sha256" / record.sha256
+    assert not os.path.samefile(original_path, object_path)
     tampered = bytearray(original)
     tampered[len(tampered) // 2] ^= 0xFF
     object_path.write_bytes(bytes(tampered))
-    try:
-        blocked = _blocked(catalog, store, sample_xml)
-        assert any(
-            EN16931_RESOURCE in item.summary and "SHA-256" in item.summary
-            for item in blocked.remediation
-        ), [item.summary for item in blocked.remediation]
-    finally:
-        store.put(
-            record,
-            ResourceData(record.url, original),
-            provenance=record.provenance,
-            refresh=True,
-        )
+    blocked = _blocked(catalog, private, sample_xml)
+    assert original_path.read_bytes() == original
+    assert any(
+        EN16931_RESOURCE in item.summary and "SHA-256" in item.summary
+        for item in blocked.remediation
+    ), [item.summary for item in blocked.remediation]
+    private.put(
+        record,
+        ResourceData(record.url, original),
+        provenance=record.provenance,
+        refresh=True,
+    )
     assert object_path.read_bytes() == original
-    assert store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
+    assert private.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
+    assert original_path.read_bytes() == original
 
 
 def test_over_budget_resource_blocks_the_route(catalog, store, sample_xml):

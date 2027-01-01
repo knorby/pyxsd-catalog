@@ -18,11 +18,11 @@ import pytest
 from pandoc.fixtures import (
     AST,
     AST_BYTES,
-    PANDOC_COMPONENT_ID,
-    PANDOC_GRAMMAR_ENTRY,
-    PANDOC_GRAMMAR_SHA256,
-    PANDOC_GRAMMAR_SIZE,
-    seed_pandoc_component,
+    PANDOC_UPSTREAM_ID,
+    PANDOC_UPSTREAM_SHA256,
+    PANDOC_UPSTREAM_SIZE,
+    local_upstream_grammar,
+    seed_pandoc_grammar,
 )
 from pandoc.fixtures import fake_pandoc as fake_pandoc
 from pyxsd import Base64Binary, HttpClientTransport
@@ -71,8 +71,8 @@ XML_AST_FORMAT = FormatRef(
     catalog_id="catalog:pyxsd-catalog/format/pandoc-ast@1",
     representation="xdm-document",
 )
-XML_SCHEMA_ID = PANDOC_COMPONENT_ID
-XML_SCHEMA_REF = "resource/pandoc-xml-validation-rnc@2"
+XML_SCHEMA_ID = PANDOC_UPSTREAM_ID
+XML_SCHEMA_REF = "resource/pandoc-xml-rnc@3.8"
 XML_AST = b'<Pandoc api-version="1,23"><meta/><blocks><Para>Hello</Para></blocks></Pandoc>'
 # The grammar is pinned once, as the transform's ``schema`` resource; a second
 # ``schema`` pin in ``settings`` is refused.
@@ -594,7 +594,7 @@ def test_real_pandoc_round_trip(pandoc_module, request):
         "pandoc-version": probe.observed_version,
         "pandoc-api-version": version.replace(".", ","),
         "schema": XML_SCHEMA_ID,
-        "schema-sha256": PANDOC_GRAMMAR_SHA256,
+        "schema-sha256": PANDOC_UPSTREAM_SHA256,
     }
     xhtml = convert(
         build(
@@ -634,13 +634,13 @@ def xml_resources(pandoc_module, tmp_path):
     catalog = Catalog.discover()
     record = catalog.get(XML_SCHEMA_ID)
     store = VerifiedResourceStore(ResourceCache(tmp_path / "resources"))
-    seed_pandoc_component(catalog, store)
+    seed_pandoc_grammar(catalog, store)
     view = store.cached(
         record, provenance=record.provenance, authorize=lambda _record, _origins: None
     )
     assert view is not None
-    assert view.archive_entry == PANDOC_GRAMMAR_ENTRY
-    assert view.digest == PANDOC_GRAMMAR_SHA256
+    assert view.archive_entry is None
+    assert view.digest == PANDOC_UPSTREAM_SHA256
     return {"schema": view}
 
 
@@ -709,7 +709,7 @@ def test_xml_round_trip_preserves_version_schema_and_source(
             "pandoc-version": "3.14",
             "pandoc-api-version": "1,23",
             "schema": XML_SCHEMA_ID,
-            "schema-sha256": "c235e604439803494bcac5c0a5c236ab87496fe28d49fe21d8670174369cc08b",
+            "schema-sha256": PANDOC_UPSTREAM_SHA256,
         }
     args, stdin, *_ = fake_pandoc.calls()[-1]
     assert args == ["--sandbox", "--from=xml", "--to=docx", "-o", "-"]
@@ -801,7 +801,7 @@ def test_xml_routes_require_both_xml_formats_and_minimum_version(
 
 
 def test_xml_requires_verified_schema_and_canonical_import_target(pandoc_module, fake_pandoc):
-    with pytest.raises(AdapterExecutionError, match=r"verified.*schema"):
+    with pytest.raises(AdapterExecutionError, match=r"verified upstream grammar"):
         build(pandoc_module, XML_IMPORT, XML_AST_FORMAT)
     with pytest.raises(AdapterExecutionError, match="XDM document target"):
         build(pandoc_module, XML_IMPORT, AST_FORMAT)
@@ -871,7 +871,7 @@ def test_explicit_json_to_xml_ast_conversion(pandoc_module, fake_pandoc, xml_res
         "pandoc-version": "3.14",
         "pandoc-api-version": "1,23",
         "schema": XML_SCHEMA_ID,
-        "schema-sha256": PANDOC_GRAMMAR_SHA256,
+        "schema-sha256": PANDOC_UPSTREAM_SHA256,
     }
     assert fake_pandoc.calls()[-1][0] == [
         "--sandbox",
@@ -1023,69 +1023,13 @@ def test_xml_to_json_reports_serialization_failure(
     assert fake_pandoc.calls() == []
 
 
-def _local_schema_resource(tmp_path, *, record_name, content):
-    """A verified local resource with a chosen record identity and bytes."""
-    record = Catalog.discover().get(XML_SCHEMA_ID)
-    altered = replace(
-        record,
-        name=record_name,
-        url=None,
-        path=str(tmp_path / "grammar.rnc"),
-        provenance=None,
-        archive_entry=None,
-        entry_sha256=None,
-        sha256=sha256(content).hexdigest(),
-        byte_size=len(content),
-    )
-    store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    return store.read_local(altered, content=content)
-
-
-def _wrong_schema_resources(xml_resources, tmp_path):
-    """Every ``resources`` mapping that must fail closed, by cause."""
-    grammar = xml_resources["schema"].read_bytes()
-    archive = xml_resources["schema"].archive
-    assert archive is not None
-    return {
-        "missing": {},
-        "other-key": {"grammar": xml_resources["schema"]},
-        "wrong-record-id": {
-            "schema": _local_schema_resource(
-                tmp_path / "foreign", record_name="foreign", content=grammar
-            )
-        },
-        # The canonical identity names one digest while the resolved bytes carry
-        # another: identity and digest conflict.
-        "conflicting-digest": {
-            "schema": _local_schema_resource(
-                tmp_path / "conflicting",
-                record_name="pandoc-xml-validation-rnc",
-                content=grammar + b"\n",
-            )
-        },
-        # A browsed archive member carries the right bytes but no record identity.
-        "unidentified-member": {"schema": archive.read_member(PANDOC_GRAMMAR_ENTRY)},
-        "foreign-member": {"schema": archive.read_member("NOTICE")},
-    }
-
-
 @pytest.mark.parametrize("exporting", [False, True])
-@pytest.mark.parametrize(
-    "cause",
-    [
-        "missing",
-        "other-key",
-        "wrong-record-id",
-        "conflicting-digest",
-        "unidentified-member",
-        "foreign-member",
-    ],
-)
-def test_xml_transforms_fail_closed_on_missing_wrong_or_conflicting_schema_resources(
-    pandoc_module, fake_pandoc, xml_resources, tmp_path, exporting, cause
+@pytest.mark.parametrize("cause", ["missing", "other-key"])
+def test_xml_transforms_fail_closed_without_the_schema_resource(
+    pandoc_module, fake_pandoc, xml_resources, exporting, cause
 ):
-    resources = _wrong_schema_resources(xml_resources, tmp_path)
-    with pytest.raises(AdapterExecutionError, match=r"verified.*schema") as caught:
+    resources = {"missing": {}, "other-key": {"grammar": xml_resources["schema"]}}
+    with pytest.raises(AdapterExecutionError, match=r"verified upstream grammar") as caught:
         build(
             pandoc_module,
             XML_EXPORT if exporting else XML_IMPORT,
@@ -1093,7 +1037,6 @@ def test_xml_transforms_fail_closed_on_missing_wrong_or_conflicting_schema_resou
             exporting=exporting,
             resources=resources[cause],
         )
-    assert XML_SCHEMA_ID in str(caught.value)
     assert caught.value.reason == "conversion"
     assert fake_pandoc.calls() == []
 
@@ -1141,16 +1084,29 @@ class _Unreadable:
 def test_xml_transform_reads_only_the_resolved_schema_resource(
     pandoc_module, fake_pandoc, xml_resources, monkeypatch
 ):
-    """Preparation compiles exactly the resolved ``schema`` bytes, offline."""
+    """Preparation derives and compiles exactly the resolved ``schema`` bytes, offline."""
     adapter_module = importlib.import_module("pyxsd_catalog.pandoc.adapters.adapter")
     seen = []
-    real_from_bytes = adapter_module.PandocXmlValidator.from_bytes
+    real_from_upstream = adapter_module.PandocXmlValidator.from_upstream
 
-    def spy(cls, grammar, *, schema_id=None):
-        seen.append((grammar, schema_id))
-        return real_from_bytes.__func__(cls, grammar, schema_id=schema_id)
+    def spy(
+        cls,
+        upstream,
+        *,
+        schema_id=None,
+        extensions=None,
+        extension_policy=None,
+    ):
+        seen.append((upstream, schema_id))
+        return real_from_upstream.__func__(
+            cls,
+            upstream,
+            schema_id=schema_id,
+            extensions=extensions,
+            extension_policy=extension_policy,
+        )
 
-    monkeypatch.setattr(adapter_module.PandocXmlValidator, "from_bytes", classmethod(spy))
+    monkeypatch.setattr(adapter_module.PandocXmlValidator, "from_upstream", classmethod(spy))
 
     def deny(*args, **kwargs):
         raise AssertionError("network access during adapter preparation")
@@ -1164,12 +1120,99 @@ def test_xml_transform_reads_only_the_resolved_schema_resource(
     assert fake_pandoc.calls() == []
 
 
+@pytest.mark.parametrize("record_name", ["local-pandoc-xml", "pandoc-xml-rnc"])
+def test_xml_provenance_follows_the_resolved_grammar_resource(
+    pandoc_module, fake_pandoc, tmp_path, record_name
+):
+    """A locally replaced grammar keeps its own identity and digest in provenance."""
+    catalog = Catalog.discover()
+    record = catalog.get(XML_SCHEMA_ID)
+    path = tmp_path / "pandoc-xml.rnc"
+    grammar = local_upstream_grammar() + b"\n# private grammar\n"
+    path.write_bytes(grammar)
+    source = VerifiedResourceStore(ResourceCache(tmp_path / "cache")).read_local(
+        replace(
+            record,
+            name=record_name,
+            revision="3.8" if record_name == "pandoc-xml-rnc" else "1",
+            url=None,
+            path=str(path),
+            provenance=None,
+            archive_entry=None,
+            entry_sha256=None,
+            sha256=sha256(grammar).hexdigest(),
+            byte_size=len(grammar),
+        )
+    )
+    respond_xml(fake_pandoc, XML_AST)
+    ast = convert(
+        build(
+            pandoc_module,
+            XML_IMPORT,
+            XML_AST_FORMAT,
+            resources={"schema": source},
+        ),
+        document((XdmDocument.parse(b"<p>Hello</p>"),), XHTML),
+    )
+    respond_xml(fake_pandoc, b"PK\x00\xff")
+    exported = convert(
+        build(pandoc_module, XML_EXPORT, DOCX, exporting=True, resources={"schema": source}), ast
+    )
+    respond_xml(fake_pandoc, XML_AST)
+    bridged_xml = convert(
+        build(
+            pandoc_module,
+            {"from": "json", "to": "xml"},
+            XML_AST_FORMAT,
+            resources={"schema": source},
+        ),
+        ast_document(),
+    )
+    respond_xml(fake_pandoc, AST_BYTES)
+    bridged_json = convert(
+        build(
+            pandoc_module,
+            {"from": "xml", "to": "json"},
+            AST_FORMAT,
+            exporting=True,
+            resources={"schema": source},
+        ),
+        bridged_xml,
+    )
+    for result in (ast, exported, bridged_xml, bridged_json):
+        assert result.provenance.details["schema"] == str(source.record_id)
+        assert result.provenance.details["schema-sha256"] == source.digest
+    assert source.digest != PANDOC_UPSTREAM_SHA256
+
+
+def test_incompatible_selected_grammar_fails_before_invocation(
+    pandoc_module, fake_pandoc, tmp_path
+):
+    grammar = b"not a compatible grammar\n"
+    path = tmp_path / "incompatible.rnc"
+    path.write_bytes(grammar)
+    record = replace(
+        Catalog.discover().get(XML_SCHEMA_ID),
+        url=None,
+        path=str(path),
+        provenance=None,
+        archive_entry=None,
+        entry_sha256=None,
+        sha256=sha256(grammar).hexdigest(),
+        byte_size=len(grammar),
+    )
+    source = VerifiedResourceStore(ResourceCache(tmp_path / "cache")).read_local(record)
+    with pytest.raises(AdapterExecutionError, match=r"pandoc-xml-rnc@3\.8.*grammar"):
+        build(pandoc_module, XML_IMPORT, XML_AST_FORMAT, resources={"schema": source})
+    assert fake_pandoc.calls() == []
+
+
 def test_xml_import_rejects_corrupt_pinned_schema(pandoc_module, fake_pandoc, tmp_path):
     catalog = Catalog.discover()
     record = catalog.get(XML_SCHEMA_ID)
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
     path = tmp_path / "failed.rnc"
-    path.write_bytes(b" " * PANDOC_GRAMMAR_SIZE)
+    path.write_bytes(b" " * PANDOC_UPSTREAM_SIZE)
     source = store.read_local(
         replace(
             record,
@@ -1178,8 +1221,8 @@ def test_xml_import_rejects_corrupt_pinned_schema(pandoc_module, fake_pandoc, tm
             provenance=None,
             archive_entry=None,
             entry_sha256=None,
-            sha256=PANDOC_GRAMMAR_SHA256,
-            byte_size=PANDOC_GRAMMAR_SIZE,
+            sha256=PANDOC_UPSTREAM_SHA256,
+            byte_size=PANDOC_UPSTREAM_SIZE,
         )
     )
     with pytest.raises(AdapterExecutionError, match=r"could not load .* schema: .*SHA-256"):
@@ -1204,12 +1247,21 @@ def test_xml_transform_maps_grammar_compile_failure(
     adapter = importlib.import_module("pyxsd_catalog.pandoc.adapters.adapter")
     ast_module = importlib.import_module("pyxsd_catalog.pandoc.ast")
 
-    def fail_from_bytes(cls, grammar, *, schema_id=None):
+    def fail_from_upstream(
+        cls,
+        upstream,
+        *,
+        schema_id=None,
+        extensions=None,
+        extension_policy=None,
+    ):
         assert cls is pandoc_module.PandocXmlValidator
-        assert schema_id == "catalog:pyxsd-catalog/resource/pandoc-xml-validation-rnc@2"
+        assert schema_id == XML_SCHEMA_ID
         raise ast_module.PandocAstError("grammar compile failed") from cause
 
-    monkeypatch.setattr(adapter.PandocXmlValidator, "from_bytes", classmethod(fail_from_bytes))
+    monkeypatch.setattr(
+        adapter.PandocXmlValidator, "from_upstream", classmethod(fail_from_upstream)
+    )
     with pytest.raises(AdapterExecutionError, match="grammar compile failed") as caught:
         build(
             pandoc_module,

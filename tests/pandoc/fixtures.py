@@ -1,10 +1,10 @@
-"""Shared deterministic fake Pandoc executable and component archive fixtures.
+"""Shared deterministic fake Pandoc executable and grammar fixtures.
 
-The Pandoc validation grammar is a separately distributed GPL component. Tests
-never embed its bytes and never fetch the unpublished release URL implicitly:
-every run must point ``PYXSD_PANDOC_COMPONENT_ARCHIVE`` at the locally prepared
-release archive. Missing or mismatched archive bytes fail loudly instead of
-skipping.
+The Pandoc validation grammar is derived in memory from the byte-exact
+upstream ``pandoc-xml.rnc`` pinned by ``pandoc/manifests/xml.toml``. Tests never
+embed those bytes and never fetch the pinned URL: every run must point
+``PYXSD_PANDOC_UPSTREAM_RNC`` at a local copy of the upstream file. Missing or
+mismatched bytes fail loudly instead of skipping.
 """
 
 from __future__ import annotations
@@ -21,82 +21,72 @@ import pytest
 from pyxsd.catalog import VerifiedResourceStore
 from pyxsd.resource_policy import ResourceData
 
-PANDOC_COMPONENT_ID = "catalog:pyxsd-catalog/resource/pandoc-xml-validation-rnc@2"
-PANDOC_COMPONENT_URL = (
-    "https://github.com/knorby/pyxsd-pandoc-components/releases/download/"
-    "pandoc-xml-validation-rnc-2/pandoc-xml-validation-rnc-2.zip"
-)
-PANDOC_COMPONENT_SHA256 = "10b95866d62c5844eec903221460ca5d9ff1cca67901812029bb6e12587154f9"
-PANDOC_COMPONENT_SIZE = 10590
-PANDOC_GRAMMAR_ENTRY = "pandoc-xml-validation.rnc"
+PANDOC_UPSTREAM_ID = "catalog:pyxsd-catalog/resource/pandoc-xml-rnc@3.8"
+PANDOC_UPSTREAM_URL = "https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc"
+PANDOC_UPSTREAM_SHA256 = "294e5160e2f2eed05f5bbab53b872ccb8509137522df1fc43b6c4c333af697ae"
+PANDOC_UPSTREAM_SIZE = 8586
+# Digest and size of the validation grammar derived from the pinned upstream
+# file; pyxsd_catalog.pandoc derives it in memory and never ships it.
 PANDOC_GRAMMAR_SHA256 = "c235e604439803494bcac5c0a5c236ab87496fe28d49fe21d8670174369cc08b"
 PANDOC_GRAMMAR_SIZE = 9617
-PANDOC_COMPONENT_ENV = "PYXSD_PANDOC_COMPONENT_ARCHIVE"
-_COMPONENT_LIMIT = 16 * 1024 * 1024
+PANDOC_UPSTREAM_ENV = "PYXSD_PANDOC_UPSTREAM_RNC"
+_GRAMMAR_LIMIT = 16 * 1024 * 1024
 
 AST = {"pandoc-api-version": [1, 23], "meta": {}, "blocks": []}
 AST_BYTES = json.dumps(AST).encode()
 
 
-def local_component_archive() -> bytes:
-    """Return verified local release archive bytes.
+def local_upstream_grammar() -> bytes:
+    """Return the verified local copy of the upstream grammar.
 
-    The archive is supplied only through ``PYXSD_PANDOC_COMPONENT_ARCHIVE``;
-    the unpublished component URL is never fetched implicitly. Digest and size
-    are checked against the pinned release metadata.
+    The file is supplied only through ``PYXSD_PANDOC_UPSTREAM_RNC``; the pinned
+    upstream URL is never fetched implicitly. Digest and size are checked
+    against the pinned resource record.
     """
-    configured = os.environ.get(PANDOC_COMPONENT_ENV)
+    configured = os.environ.get(PANDOC_UPSTREAM_ENV)
     if not configured:
         raise AssertionError(
-            "Pandoc component archive is not configured; set "
-            f"{PANDOC_COMPONENT_ENV} to the locally prepared release archive "
-            f"{PANDOC_COMPONENT_URL}"
+            "Pandoc upstream grammar is not configured; set "
+            f"{PANDOC_UPSTREAM_ENV} to a local copy of {PANDOC_UPSTREAM_URL}"
         )
     data = Path(configured).read_bytes()
-    assert len(data) <= _COMPONENT_LIMIT, "component archive exceeds the test byte cap"
-    assert len(data) == PANDOC_COMPONENT_SIZE
-    assert hashlib.sha256(data).hexdigest() == PANDOC_COMPONENT_SHA256
+    assert len(data) <= _GRAMMAR_LIMIT, "upstream grammar exceeds the test byte cap"
+    assert len(data) == PANDOC_UPSTREAM_SIZE
+    assert hashlib.sha256(data).hexdigest() == PANDOC_UPSTREAM_SHA256
     return data
 
 
-def seed_pandoc_component(catalog, store: VerifiedResourceStore) -> bytes:
-    """Publish the local release archive into a verified store under its URL."""
-    record = catalog.get(PANDOC_COMPONENT_ID)
-    assert record.path is None and record.url == PANDOC_COMPONENT_URL
-    assert record.archive_entry == PANDOC_GRAMMAR_ENTRY
-    assert record.entry_sha256 == PANDOC_GRAMMAR_SHA256
-    data = local_component_archive()
+def seed_pandoc_grammar(catalog, store: VerifiedResourceStore) -> bytes:
+    """Publish the local upstream grammar into a verified store under its URL."""
+    record = catalog.get(PANDOC_UPSTREAM_ID)
+    assert record.path is None and record.url == PANDOC_UPSTREAM_URL
+    assert record.archive_entry is None and record.entry_sha256 is None
+    data = local_upstream_grammar()
     view = store.put(record, ResourceData(record.url, data), provenance=record.provenance)
-    assert view.archive_entry == PANDOC_GRAMMAR_ENTRY
-    assert view.digest == PANDOC_GRAMMAR_SHA256
-    assert view.archive is not None
-    for entry_name in view.archive.entry_names:
-        view.archive.read_member(entry_name).read_bytes()
-    view.read_bytes()
+    assert view.digest == PANDOC_UPSTREAM_SHA256
+    assert view.read_bytes() == data
     return data
 
 
 def cached_pandoc_grammar(catalog, store: VerifiedResourceStore) -> bytes:
-    """Read the verified grammar entry bytes from an already seeded store."""
-    record = catalog.get(PANDOC_COMPONENT_ID)
+    """Read the verified upstream grammar bytes from an already seeded store."""
+    record = catalog.get(PANDOC_UPSTREAM_ID)
     view = store.cached(
         record, provenance=record.provenance, authorize=lambda _record, _origins: None
     )
     assert view is not None
-    assert view.archive_entry == PANDOC_GRAMMAR_ENTRY
-    assert view.digest == PANDOC_GRAMMAR_SHA256
-    assert view.source_digest == PANDOC_COMPONENT_SHA256
+    assert view.digest == PANDOC_UPSTREAM_SHA256
     data = view.read_bytes()
     assert (hashlib.sha256(data).hexdigest(), len(data)) == (
-        PANDOC_GRAMMAR_SHA256,
-        PANDOC_GRAMMAR_SIZE,
+        PANDOC_UPSTREAM_SHA256,
+        PANDOC_UPSTREAM_SIZE,
     )
     return data
 
 
 def stored_pandoc_grammar(catalog, store: VerifiedResourceStore) -> bytes:
-    """Seed the local archive into a store and return the verified entry bytes."""
-    seed_pandoc_component(catalog, store)
+    """Seed the local upstream grammar into a store and return the verified bytes."""
+    seed_pandoc_grammar(catalog, store)
     return cached_pandoc_grammar(catalog, store)
 
 
@@ -148,17 +138,16 @@ def fake_pandoc(tmp_path, monkeypatch):
 __all__ = [
     "AST",
     "AST_BYTES",
-    "PANDOC_COMPONENT_ENV",
-    "PANDOC_COMPONENT_ID",
-    "PANDOC_COMPONENT_SHA256",
-    "PANDOC_COMPONENT_SIZE",
-    "PANDOC_COMPONENT_URL",
-    "PANDOC_GRAMMAR_ENTRY",
     "PANDOC_GRAMMAR_SHA256",
     "PANDOC_GRAMMAR_SIZE",
+    "PANDOC_UPSTREAM_ENV",
+    "PANDOC_UPSTREAM_ID",
+    "PANDOC_UPSTREAM_SHA256",
+    "PANDOC_UPSTREAM_SIZE",
+    "PANDOC_UPSTREAM_URL",
     "cached_pandoc_grammar",
     "fake_pandoc",
-    "local_component_archive",
-    "seed_pandoc_component",
+    "local_upstream_grammar",
+    "seed_pandoc_grammar",
     "stored_pandoc_grammar",
 ]
