@@ -92,23 +92,67 @@ def test_commonmark_rejects_input_that_is_not_xml_text(value):
 
 
 @pytest.mark.parametrize(
-    ("token_type", "changes"),
+    ("text", "token_type", "changes"),
     [
-        ("paragraph_open", {"type": "plugin_open"}),
-        ("paragraph_open", {"attrs": {"other": "value"}}),
-        ("paragraph_open", {"map": [2, 1]}),
-        ("paragraph_open", {"map": [True, 1]}),
-        ("paragraph_close", {"type": "heading_close"}),
-        ("paragraph_close", {"nesting": 0}),
+        ("text", "paragraph_open", {"type": "plugin_open"}),
+        ("text", "paragraph_open", {"attrs": {"other": "value"}}),
+        ("text", "paragraph_open", {"map": [2, 1]}),
+        ("text", "paragraph_open", {"map": [True, 1]}),
+        ("text", "paragraph_open", {"map": [0]}),
+        ("text", "paragraph_open", {"map": "01"}),
+        ("text", "paragraph_open", {"children": []}),
+        ("text", "paragraph_open", {"content": "unexpected"}),
+        ("text", "paragraph_close", {"type": "heading_close"}),
+        ("text", "paragraph_close", {"nesting": 0}),
+        ("text", "inline", {"children": None}),
+        ("text", "inline/text", {"content": "\x0b"}),
+        ("text", "inline/text", {"map": [0, 1]}),
+        ("text", "paragraph_open", {"type": "list_item_open"}),
+        ("text", "inline", {"type": "hr", "children": None}),
+        ("# text", "heading_open", {"tag": "h9"}),
+        ("# text", "heading_open", {"hidden": True}),
+        ("0. text", "ordered_list_open", {"attrs": {"start": -1}}),
+        ("0. text", "ordered_list_open", {"attrs": {"start": False}}),
+        ("[x](y)", "inline/link_open", {"attrs": {}}),
+        ("![x](y)", "inline/image", {"attrs": {"src": "y", "alt": "renderer text"}}),
+        ("```\n```", "fence", {"markup": ""}),
+        ("| a |\n| -: |", "th_open", {"attrs": {"style": "text-align:justify"}}),
+        ("| a |\n| -: |", "th_open", {"attrs": {"style": 1}}),
     ],
 )
-def test_commonmark_rejects_unknown_or_malformed_tokens(monkeypatch, token_type, changes):
+def test_commonmark_rejects_unknown_or_malformed_tokens(monkeypatch, text, token_type, changes):
     from markdown_it import MarkdownIt
 
-    tokens = MarkdownIt("gfm-like").parse("text")
-    token = next(token for token in tokens if token.type == token_type)
+    tokens = MarkdownIt("gfm-like").parse(text)
+    parent, _, child = token_type.partition("/")
+    token = next(token for token in tokens if token.type == parent)
+    if child:
+        token = next(token for token in token.children if token.type == child)
     for name, value in changes.items():
         setattr(token, name, value)
     monkeypatch.setattr(MarkdownIt, "parse", lambda self, text: tokens)
-    with pytest.raises(CommonMarkConversionError, match=rf"bad.md: token \d+ \({token.type}\)"):
+    with pytest.raises(
+        CommonMarkConversionError,
+        match=rf"bad\.md: (?:token \d+ \(inline\): )?token \d+ \({token.type}\)",
+    ):
+        parse_commonmark("text", source_name="bad.md")
+
+
+def test_commonmark_rejects_unclosed_token_stream(monkeypatch):
+    from markdown_it import MarkdownIt
+
+    tokens = MarkdownIt("gfm-like").parse("text")[:-1]
+    monkeypatch.setattr(MarkdownIt, "parse", lambda self, text: tokens)
+    with pytest.raises(CommonMarkConversionError, match=r"bad\.md: unclosed paragraph token"):
+        parse_commonmark("text", source_name="bad.md")
+
+
+def test_commonmark_maps_backend_recursion_failure(monkeypatch):
+    from markdown_it import MarkdownIt
+
+    def too_deep(*args):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(MarkdownIt, "parse", too_deep)
+    with pytest.raises(CommonMarkConversionError, match=r"bad\.md: could not represent Markdown"):
         parse_commonmark("text", source_name="bad.md")

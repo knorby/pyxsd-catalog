@@ -40,6 +40,7 @@ pyxsd-catalog = "pyxsd_catalog.catalog:source"
 
 [project.entry-points."pyxsd.providers"]
 html5lib = "pyxsd_catalog.html.adapters.html5lib:provider"
+markdown-it = "pyxsd_catalog.commonmark.adapters:provider"
 pandoc = "pyxsd_catalog.pandoc.adapters:provider"
 resvg = "pyxsd_catalog.svg.adapters.resvg:provider"
 svg-xhtml = "pyxsd_catalog.svg.adapters.xhtml:provider"

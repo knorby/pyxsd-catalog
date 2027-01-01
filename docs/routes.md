@@ -20,13 +20,13 @@ or `blocked` verdict; local readiness never changes eligibility.
 | Kind | Count |
 | --- | --- |
 | Formats | 19 |
-| Transform edges | 18 |
-| Providers | 8 |
-| Runtime requirements | 9 |
+| Transform edges | 19 |
+| Providers | 9 |
+| Runtime requirements | 10 |
 | Profiles | 2 |
-| Formulas | 5 |
-| Route candidates | 8 (8 eligible, 0 ineligible) |
-| Resources reached by routes | 7 |
+| Formulas | 6 |
+| Route candidates | 9 (9 eligible, 0 ineligible) |
+| Resources reached by routes | 8 |
 
 ## Format nodes
 
@@ -36,12 +36,12 @@ In and Out count the transform edges that name the format.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `catalog:pyxsd-catalog/format/bpmn@1` | — | `xdm-document` | application/xml | `bpmn` | `namespace http://www.omg.org/spec/BPMN/20100524/MODEL`, `root definitions` | `schema/bpmn-2.0@1` | 0 | 0 |
 | `catalog:pyxsd-catalog/format/citygml@1` | — | `xdm-document` | application/xml | `gml` | `namespace http://www.opengis.net/citygml/2.0`, `root CityModel` | `schema/citygml-2.0@1` | 0 | 0 |
-| `catalog:pyxsd-catalog/format/commonmark@1` | Schema-backed XML syntax tree for the markdown-it gfm-like preset. | `xdm-document` | application/vnd.pyxsd.commonmark+xml | — | `namespace urn:pyxsd-catalog:commonmark:1`, `root document` | `schema/commonmark-gfm@1` | 0 | 0 |
+| `catalog:pyxsd-catalog/format/commonmark@1` | Schema-backed XML syntax tree for the markdown-it gfm-like preset. | `xdm-document` | application/vnd.pyxsd.commonmark+xml | — | `namespace urn:pyxsd-catalog:commonmark:1`, `root document` | `schema/commonmark-gfm@1` | 1 | 0 |
 | `catalog:pyxsd-catalog/format/docbook@1` | DocBook XML document. | `xdm-document` | application/docbook+xml | `dbk`, `docbook` | — | — | 1 | 1 |
 | `catalog:pyxsd-catalog/format/docx@1` | Office Open XML WordprocessingML document. | `binary` | application/vnd.openxmlformats-officedocument.wordprocessingml.document | `docx` | — | — | 1 | 1 |
 | `catalog:pyxsd-catalog/format/html@1` | HTML document recovered into an XHTML-namespaced XDM node tree. | `xdm-document` | text/html | `html`, `htm` | — | — | 0 | 0 |
 | `catalog:pyxsd-catalog/format/latex@1` | LaTeX document source. | `xdm-sequence` | application/x-latex | `tex`, `latex` | — | — | 1 | 0 |
-| `catalog:pyxsd-catalog/format/markdown@1` | Markdown text document. | `xdm-sequence` | text/markdown | `md`, `markdown` | — | — | 0 | 2 |
+| `catalog:pyxsd-catalog/format/markdown@1` | Markdown text document. | `xdm-sequence` | text/markdown | `md`, `markdown` | — | — | 0 | 3 |
 | `catalog:pyxsd-catalog/format/musicxml@1` | — | `xdm-document` | application/vnd.recordare.musicxml+xml | `musicxml` | `root score-partwise`, `root score-timewise`, `root opus` | `schema/musicxml-4.0@1` | 0 | 0 |
 | `catalog:pyxsd-catalog/format/mxl@1` | — | `binary` | application/vnd.recordare.musicxml | `mxl` | `member META-INF/container.xml` | `schema/musicxml-container-4.0@1` | 0 | 0 |
 | `catalog:pyxsd-catalog/format/opendrive@1` | — | `xdm-document` | application/xml | `xodr` | `root OpenDRIVE` | `schema/opendrive-1.4@1`, `schema/opendrive-1.5@1`, `schema/opendrive-1.7@1` | 0 | 0 |
@@ -60,6 +60,7 @@ In and Out count the transform edges that name the format.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `catalog:pyxsd-catalog/transform/docbook-pandoc-xml-ast@1` | Read a DocBook document into the validated Pandoc XML AST. | `catalog:pyxsd-catalog/format/docbook@1` → `catalog:pyxsd-catalog/format/pandoc-xml-ast@1` | `catalog:pyxsd-catalog/provider/pandoc@1` · `transform.pandoc` | `cli`: `requirement/pandoc-xml@1` | `resource/pandoc-xml-rnc@3.8` | — | — | — | — |
 | `catalog:pyxsd-catalog/transform/docx-pandoc-xml-ast@1` | Read a DOCX document into the validated Pandoc XML AST. | `catalog:pyxsd-catalog/format/docx@1` → `catalog:pyxsd-catalog/format/pandoc-xml-ast@1` | `catalog:pyxsd-catalog/provider/pandoc@1` · `transform.pandoc` | `cli`: `requirement/pandoc-xml@1` | `resource/pandoc-xml-rnc@3.8` | — | — | — | — |
+| `catalog:pyxsd-catalog/transform/markdown-commonmark@1` | Parse Markdown into the schema-validated CommonMark/GFM XML AST. | `catalog:pyxsd-catalog/format/markdown@1` → `catalog:pyxsd-catalog/format/commonmark@1` | `catalog:pyxsd-catalog/provider/markdown-it@1` · `parse.commonmark.xdm` | `in-process`: `requirement/markdown-it-python@1` | `resource/commonmark-gfm-rnc@1` | — | — | — | — |
 | `catalog:pyxsd-catalog/transform/markdown-pandoc-json-ast@1` | Read Markdown text into the Pandoc JSON AST. | `catalog:pyxsd-catalog/format/markdown@1` → `catalog:pyxsd-catalog/format/pandoc-json-ast@1` | `catalog:pyxsd-catalog/provider/pandoc@1` · `transform.pandoc` | `cli`: `requirement/pandoc@1` | — | — | — | — | — |
 | `catalog:pyxsd-catalog/transform/markdown-pandoc-xml-ast@1` | Read Markdown text into the preferred validated Pandoc XML AST. | `catalog:pyxsd-catalog/format/markdown@1` → `catalog:pyxsd-catalog/format/pandoc-xml-ast@1` | `catalog:pyxsd-catalog/provider/pandoc@1` · `transform.pandoc` | `cli`: `requirement/pandoc-xml@1` | `resource/pandoc-xml-rnc@3.8` | — | — | — | — |
 | `catalog:pyxsd-catalog/transform/pandoc-json-ast-pandoc-xml-ast@1` | Explicitly convert the Pandoc JSON AST into the validated XML AST format. | `catalog:pyxsd-catalog/format/pandoc-json-ast@1` → `catalog:pyxsd-catalog/format/pandoc-xml-ast@1` | `catalog:pyxsd-catalog/provider/pandoc@1` · `transform.pandoc` | `cli`: `requirement/pandoc-xml@1` | `resource/pandoc-xml-rnc@3.8` | — | — | — | — |
@@ -82,6 +83,7 @@ In and Out count the transform edges that name the format.
 | Provider | Kind | Distribution | Entry point | Capabilities | Requirements | Description |
 | --- | --- | --- | --- | --- | --- | --- |
 | `catalog:pyxsd-catalog/provider/html5lib@1` | `python` | `pyxsd-catalog` | `html5lib` | `parse.html5.xdm` | — | Optional html5lib HTML5 parser that imports recovered HTML into XDM. |
+| `catalog:pyxsd-catalog/provider/markdown-it@1` | `python` | `pyxsd-catalog` | `markdown-it` | `parse.commonmark.xdm` | — | Optional in-process markdown-it-py parser for the CommonMark/GFM XML AST. |
 | `catalog:pyxsd-catalog/provider/pandoc@1` | `python` | `pyxsd-catalog` | `pandoc` | `transform.pandoc` | — | Sandboxed Pandoc CLI reader and writer provider. |
 | `catalog:pyxsd-catalog/provider/resvg@1` | `python` | `pyxsd-catalog` | `resvg` | `render.svg.png` | — | Confined resvg CLI renderer for validated static SVG drawings. |
 | `catalog:pyxsd-catalog/provider/svg-xhtml@1` | `python` | `pyxsd-catalog` | `svg-xhtml` | `compose.svg.xhtml` | — | In-process composer of validated static SVG drawings into minimal XHTML packages. |
@@ -97,6 +99,7 @@ Setup text is display-only guidance for operators and agents; nothing evaluates 
 | Requirement | Layer / kind | Requires | Setup |
 | --- | --- | --- | --- |
 | `catalog:pyxsd-catalog/requirement/html5lib-python@1` | `python` / `extra` | `distribution` pyxsd-catalog, `extra` html5lib | Add the html5lib extra to the environment that runs pyxsd.<br>extra: html5lib<br>uvx: uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[html5lib]' pyxsd-mcp |
+| `catalog:pyxsd-catalog/requirement/markdown-it-python@1` | `python` / `extra` | `distribution` pyxsd-catalog, `extra` markdown-it | Add the markdown-it extra to the environment that runs pyxsd.<br>extra: markdown-it<br>uvx: uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[markdown-it]' pyxsd-mcp |
 | `catalog:pyxsd-catalog/requirement/pandoc-xml@1` | `non-python` / `executable` | `executable` pandoc, `version` >=3.8 | Install Pandoc 3.8 or later as a system executable with the xml reader and writer.<br>apt: apt-get install pandoc<br>brew: brew install pandoc<br>manual: https://pandoc.org/installing.html |
 | `catalog:pyxsd-catalog/requirement/pandoc@1` | `non-python` / `executable` | `executable` pandoc, `version` >=3 | Install Pandoc 3 or later as a system executable where the executor can find it.<br>apt: apt-get install pandoc<br>brew: brew install pandoc<br>manual: https://pandoc.org/installing.html |
 | `catalog:pyxsd-catalog/requirement/reportlab-python@1` | `python` / `extra` | `distribution` pyxsd-catalog, `extra` reportlab | Add the ReportLab extra to the environment that runs pyxsd.<br>extra: reportlab<br>uvx: uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[reportlab]' pyxsd-mcp |
@@ -114,6 +117,24 @@ Setup text is display-only guidance for operators and agents; nothing evaluates 
 | `catalog:pyxsd-catalog/profile/xrechnung-invoice@1` | `catalog:pyxsd-catalog/format/ubl-invoice@1` | `ubl-xsd` (validate), `en16931` (validate), `xrechnung-rules` (validate), `ubl` (bind), `invoice-valid` (gate) | `ubl` | — | Validate an XRechnung UBL invoice and bind its typed model. |
 
 ## Formulas and discovered routes
+
+### `catalog:pyxsd-catalog/formula/commonmark@1`
+
+Parse Markdown into a validated CommonMark/GFM document.
+
+| Property | Value |
+| --- | --- |
+| Goal | `catalog:pyxsd-catalog/format/markdown@1` → `catalog:pyxsd-catalog/format/commonmark@1` |
+| Profile | — |
+| Required bindings | — |
+| Resources | — |
+| Guarantees (at least one edge) | — |
+| Preserves (every edge) | — |
+| Shared requirements | — |
+
+| Route | Kind | Eligibility | Status | Steps (transport) | Format path | Resources | Structural remediation |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `formula-route-3534937de625a8172b9d95a502e0565006476d4bfff229b3e4bd8331523dd917` | direct (1 step) | `eligible` | `declared` | `catalog:pyxsd-catalog/transform/markdown-commonmark@1` (`in-process`) | `catalog:pyxsd-catalog/format/markdown@1` → `catalog:pyxsd-catalog/format/commonmark@1` | `catalog:pyxsd-catalog/resource/commonmark-gfm-rnc@1` | — |
 
 ### `catalog:pyxsd-catalog/formula/pandoc-xml-ast@1`
 
@@ -215,6 +236,7 @@ names the formulas whose routes reach it.
 
 | Resource | Role | Origin | Media type | License | Reached by |
 | --- | --- | --- | --- | --- | --- |
+| `catalog:pyxsd-catalog/resource/commonmark-gfm-rnc@1` | Catalog-authored CommonMark/GFM AST grammar | package path `commonmark/assets/commonmark-gfm.rnc` | application/relax-ng-compact-syntax | Apache-2.0 | `catalog:pyxsd-catalog/formula/commonmark@1` |
 | `catalog:pyxsd-catalog/resource/en16931-ubl-validation@validation-1.3.16` | EN 16931 UBL Schematron rules | https://github.com/ConnectingEurope/eInvoicing-EN16931/releases/download/validation-1.3.16/en16931-ubl-1.3.16.zip | application/zip | Apache-2.0 | `catalog:pyxsd-catalog/formula/xrechnung-invoice-pdf@1` |
 | `catalog:pyxsd-catalog/resource/pandoc-xml-rnc@3.8` | Upstream Pandoc XML grammar | https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc | application/relax-ng-compact-syntax | GPL-2.0-or-later | `catalog:pyxsd-catalog/formula/pandoc-xml-ast@1`, `catalog:pyxsd-catalog/formula/xhtml-docx@1` |
 | `catalog:pyxsd-catalog/resource/svg-tiny-1.2@2008-12-22` | SVG Tiny 1.2 grammar archive and RELAX NG closure | https://www.w3.org/TR/2008/REC-SVGTiny12-20081222/REC-SVGTiny12-20081222.zip | application/zip | W3C document use rules (Copyright (c) 2008 W3C, MIT, ERCIM, Keio) https://www.w3.org/Consortium/Legal/copyright-documents; W3C copyright-software notice in style/W3C-WD.css https://www.w3.org/Consortium/Legal/copyright-software; CC BY-SA 3.0 self-declaration in examples/metadata-license.svg http://creativecommons.org/licenses/by-sa/3.0/; redistribution requires separate clearance and retention of all notices, including W3C liability https://www.w3.org/Consortium/Legal/ipr-notice#Legal_Disclaimer and trademark https://www.w3.org/Consortium/Legal/ipr-notice#W3C_Trademarks notices and the CC BY-SA attribution and share-alike terms | `catalog:pyxsd-catalog/formula/svg-pdf@1`, `catalog:pyxsd-catalog/formula/svg-png@1` |
