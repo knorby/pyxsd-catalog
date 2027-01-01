@@ -14,6 +14,7 @@ from .curves import (
 )
 from .extensions import svg2_extensions, svg_extensions
 from .geometry import area, contains_point, local_bounds, point_at_length, total_length
+from .instances import instance_paths
 from .measure import Measurement, measure, reverse
 from .paint import Paint, SpecifiedColor, parse_paint, resolve_paint
 from .paths import (
@@ -89,6 +90,7 @@ __all__ = [
     "format_length",
     "format_transform",
     "inspect_styles",
+    "instance_paths",
     "intersections",
     "local_bounds",
     "measure",

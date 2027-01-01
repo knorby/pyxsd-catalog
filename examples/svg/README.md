@@ -459,6 +459,13 @@ specificity, and inheritance. Affected queries report unresolved input for
 unsupported selectors, conditional CSS, dynamic values, and CSS geometry
 overrides. It does not fetch stylesheets or compute browser layout.
 
+Use `resources(document)` to inspect local definitions and gradient stop
+inheritance, and `instance_paths(document, use_view)` to measure a local
+`use` occurrence in the root user coordinate system. Repeated instances stay
+separate; external, ambiguous, and cyclic links cannot produce instance
+geometry. `rewrite_fragment("url(#old) red", "old", "new")` returns
+`"url(#new) red"` for editing an isolated attribute value.
+
 On the real pinned SVG Tiny 1.2 grammar, `rect`, `circle`, and `ellipse` bind to
 stable route classes, so the bound element (or `doc.view_at(path).node`) carries
 direct methods while the `XmlView` wrapper itself intentionally does not proxy

@@ -46,8 +46,14 @@ def viewport_map(view_box: Box, viewport: Box, aspect: str = "xMidYMid meet") ->
     return Affine(a=sx, d=sy, e=x - sx * view_box.x, f=y - sy * view_box.y)
 
 
-def _size(view: XmlView, name: str, context: LengthContext) -> float | None:
+def _size(
+    view: XmlView, name: str, context: LengthContext, instance: XmlView | None = None
+) -> float | None:
     text = lexical_attribute(view, name)
+    if instance is not None:
+        override = lexical_attribute(instance, name)
+        if override is not None and override.strip() != "auto":
+            text = override
     axis: Axis = "x" if name == "width" else "y"
     if text is None or text.strip() == "auto":
         return context.width if axis == "x" else context.height
@@ -63,9 +69,10 @@ def _position(view: XmlView, name: Axis, context: LengthContext) -> float:
 
 
 def _viewport(
-    view: XmlView, parent: LengthContext, *, root: bool = False
+    view: XmlView, parent: LengthContext, *, root: bool = False, instance: XmlView | None = None
 ) -> tuple[LengthContext, Affine]:
-    width, height = _size(view, "width", parent), _size(view, "height", parent)
+    width = _size(view, "width", parent, instance)
+    height = _size(view, "height", parent, instance)
     x, y = (0.0, 0.0) if root else (_position(view, "x", parent), _position(view, "y", parent))
     text = lexical_attribute(view, "viewBox")
     if text is None:
