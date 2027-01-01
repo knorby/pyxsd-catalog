@@ -173,7 +173,11 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
         # CommonMark grammar, each declared by its owning family.
         assert embedded == sorted(
             f"pyxsd_catalog/{path}"
-            for path in (*ASSETS, "commonmark/assets/commonmark-gfm.rnc", "xhtml/assets/package.css")
+            for path in (
+                *ASSETS,
+                "commonmark/assets/commonmark-gfm.rnc",
+                "xhtml/assets/package.css",
+            )
         )
         for path, expected in ASSETS.items():
             assert digest(archive.read(f"pyxsd_catalog/{path}")) == expected
