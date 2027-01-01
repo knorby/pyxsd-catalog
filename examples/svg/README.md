@@ -445,6 +445,20 @@ the exact original attribute occurrence on a fresh copy.
 
 ## Direct versus view access, edit, revalidate, and private choices
 
+For lexical SVG 2, call `inspect_styles(document)` once, then use
+`snapshot.at(view).value("fill")` for the winning specified value or
+`snapshot.at(view).paint("fill")` to interpret its Color 4 paint and fallback.
+`styled_path(view, snapshot)` reads resolved basic-shape lengths;
+`as_path(view)` reads geometry directly from XML attributes. Both return new
+geometry values, and neither edits the document.
+
+The static author cascade covers presentation attributes, inline declarations,
+and embedded rules with type, universal, ID, and class selectors in compounds,
+descendant selectors, and child selectors. It tracks importance, source order,
+specificity, and inheritance. Affected queries report unresolved input for
+unsupported selectors, conditional CSS, dynamic values, and CSS geometry
+overrides. It does not fetch stylesheets or compute browser layout.
+
 On the real pinned SVG Tiny 1.2 grammar, `rect`, `circle`, and `ellipse` bind to
 stable route classes, so the bound element (or `doc.view_at(path).node`) carries
 direct methods while the `XmlView` wrapper itself intentionally does not proxy

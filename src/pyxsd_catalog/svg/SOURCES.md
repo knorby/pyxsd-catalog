@@ -88,3 +88,14 @@ inside the archive. Publishing or redistributing such a bundle requires
 separate clearance and must carry all notices above, including the W3C
 liability and trademark notices and the CC BY-SA 3.0 attribution and
 share-alike terms for `metadata-license.svg`.
+# SVG author styles and resources
+
+- [SVG 2 styling](https://www.w3.org/TR/SVG2/styling.html#PresentationAttributes)
+  and [geometry properties](https://www.w3.org/TR/SVG2/geometry.html) govern
+  presentation attributes and styled length projection.
+- [CSS Cascade Level 5 §6](https://www.w3.org/TR/css-cascade-5/#cascading) and
+  [Selectors Level 4 §15](https://www.w3.org/TR/selectors-4/#specificity-rules)
+  govern precedence and specificity in the supported static subset.
+- [SVG 2 §13](https://www.w3.org/TR/SVG2/painting.html#SpecifyingPaint)
+  defines paint and fallback; [tinycss2 Color 4](https://doc.courtbouillon.org/tinycss2/v1.5.1/api_reference.html#color-level-4)
+  parses literal colors.
