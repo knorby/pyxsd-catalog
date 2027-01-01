@@ -2,6 +2,9 @@
 
 ## Geometry operations
 
+- [SVG 2 §13, fill-rule](https://www.w3.org/TR/2026/CR-SVG2-20261006/painting.html#FillRuleProperty)
+  and Green's theorem: half-open winding counts and signed contour moments.
+
 - [SVG 2 §8, Coordinate Systems, Transformations and Units](https://www.w3.org/TR/2026/CR-SVG2-20261006/coords.html):
   nested viewport mappings, alignment and user-unit context.
 - [CSS Transforms Level 1](https://www.w3.org/TR/css-transforms-1/):
