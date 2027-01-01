@@ -280,8 +280,9 @@ def test_installed_catalog_discovers_svg_schema_and_operations_manifests(discove
     assert operations_manifest.manifest_revision == "2026-12-25"
     assert "pyxsd.bindings.v1" in operations_manifest.extension_data
     assert operations_manifest.extension_bindings is not None
-    (draft,) = operations_manifest.extension_bindings.collections
+    draft, lexical = operations_manifest.extension_bindings.collections
     assert (draft.name, draft.revision, draft.binding) == ("svg", "1", "rng")
+    assert (lexical.name, lexical.revision, lexical.binding) == ("svg2", "1", "xml")
 
 
 def test_svg_schema_wrapper_and_shared_policy_module_are_absent():

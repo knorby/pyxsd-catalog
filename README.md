@@ -54,7 +54,7 @@ The installed records include UBL 2.3 invoice schemas and invoice operations,
 an XRechnung validation profile and PDF publication, verified MusicXML 4.0,
 BPMN 2.0, CityGML 2.0/GML 3.1.1, and OpenDRIVE 1.4/1.5/1.7 resources with OASIS
 mappings, optional HTML recovery and Pandoc reader/writer edges, the dated W3C
-SVG Tiny 1.2 grammar with local geometry operations, and independent SVG PNG
+SVG Tiny 1.2 grammar, local geometry operations for Tiny and lexical SVG 2, and independent SVG PNG
 (`resvg`) and PDF (XHTML package plus WeasyPrint) publication goals. The
 runnable [SVG example family](examples/svg/README.md) exercises schema-only
 use, operations, discovered routes, locks, and the Python, CLI, and MCP
@@ -82,7 +82,9 @@ $ uv pip install "$PYXSD_WHEEL" dist/pyxsd_catalog-0.1.0-py3-none-any.whl
 
 The base wheel registers records without importing optional renderers. The
 extras name installable Python backends only: `html5lib` for HTML recovery,
-`reportlab` for direct invoice PDF, and `weasyprint` for XHTML package PDF.
+`reportlab` for direct invoice PDF, `weasyprint` for XHTML package PDF,
+`tinycss2` for SVG Color 4 paint interpretation, `numpy` for batched SVG
+segment sampling, and `scipy` for batched SVG distance inversion.
 Pandoc and resvg are external executables that you provision yourself; see
 [Contributing](CONTRIBUTING.md) for candidate tests and
 [Architecture](docs/architecture.md) for the API and provisioning boundaries.
@@ -602,6 +604,7 @@ builders through these entry points:
 | `pyxsd.providers` | `xrechnung-reportlab` | `pyxsd_catalog.xrechnung.adapters.reportlab:provider` |
 | `pyxsd.bindings` | `pandoc` | `pyxsd_catalog.pandoc.extensions:pandoc_extensions` |
 | `pyxsd.bindings` | `svg` | `pyxsd_catalog.svg.extensions:svg_extensions` |
+| `pyxsd.bindings` | `svg2` | `pyxsd_catalog.svg.extensions:svg2_extensions` |
 | `pyxsd.bindings` | `ubl` | `pyxsd_catalog.ubl.extensions:ubl_extensions` |
 
 The `pyxsd.catalog` factory takes no arguments and returns the recursive

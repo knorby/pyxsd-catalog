@@ -26,7 +26,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = ROOT / "scripts" / "test_installed_wheel.py"
-BACKEND_EXTRAS = {"html5lib", "reportlab", "weasyprint"}
+BACKEND_EXTRAS = {"html5lib", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint"}
 FILE_SELECTIONS = ("CROSS_FILES", "LAZY_TESTS", "CLEAN_WORKER_TESTS")
 NODE_SELECTIONS = ("CROSS_NODES", "DARWIN_SANDBOX_NODES")
 SVG_WORKFLOW_DIR = "tests/integration/svg"
@@ -188,7 +188,7 @@ def test_suite_installs_the_distribution_extras_and_no_vocabulary(harness):
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert set(harness["CATALOG_EXTRAS"]) == BACKEND_EXTRAS
     assert set(harness["CATALOG_EXTRAS"]) == set(project["project"]["optional-dependencies"])
-    assert set(harness["RENDERERS"]) == BACKEND_EXTRAS | {"pypdfium2"}
+    assert set(harness["RENDERERS"]) == {"html5lib", "reportlab", "weasyprint", "pypdfium2"}
 
 
 def test_harness_names_no_retired_identity_or_flat_layout():
@@ -250,7 +250,7 @@ def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
         "--python",
         str(python),
         f"{work / core.name}[mcp,bundles]",
-        f"{catalog}[html5lib,reportlab,weasyprint]",
+        f"{catalog}[html5lib,numpy,reportlab,scipy,tinycss2,weasyprint]",
         "pytest",
         "pypdf",
         "pytest-cov",
@@ -763,7 +763,15 @@ def test_constraints_pin_tools_and_extras_without_emitting_a_checkout(tmp_path):
     assert {"pytest", "pytest-cov", "pypdf", "pyyaml", "reportlab", "weasyprint", "html5lib"} <= {
         item.partition("==")[0] for item in expected
     }
-    assert expected <= requirements
+    assert expected <= {line.partition(";")[0].strip() for line in requirements}
+    catalog = next(package for package in locked["package"] if package["name"] == "pyxsd-catalog")
+    for dependencies in catalog["optional-dependencies"].values():
+        for dependency in dependencies:
+            if "marker" in dependency:
+                assert (
+                    f"{dependency['name']}=={dependency['version']} ; {dependency['marker']}"
+                    in requirements
+                )
     assert all("pyxsd-catalog" not in line and "file:" not in line for line in requirements)
     assert not any(line.startswith("pyxsd==") for line in requirements)
     assert any(line.startswith("elementpath==") for line in requirements)

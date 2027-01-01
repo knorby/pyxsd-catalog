@@ -49,7 +49,7 @@ from source_inventory import example_notices, family_names, manifests, root_mani
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 GUIDANCE_DOCUMENTS = ("README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/architecture.md")
-BACKEND_EXTRAS = {"html5lib", "reportlab", "weasyprint"}
+BACKEND_EXTRAS = {"html5lib", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint"}
 
 RETIRED_TOKENS = (
     "pyxsd.official",
@@ -1276,8 +1276,8 @@ WALKTHROUGHS = {
             "no other family",
         ),
     },
-    "add a fourth binding collection": {
-        "heading": "### Add a fourth binding collection",
+    "add another binding collection": {
+        "heading": "### Add another binding collection",
         "files": (
             "src/pyxsd_catalog/foo/extensions.py",
             "src/pyxsd_catalog/foo/manifests/operations.toml",

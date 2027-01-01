@@ -118,8 +118,12 @@ def test_svg_extensions_returns_fresh_layout_neutral_builder():
         (f"{{{SVG_NS}}}rect", "view"),
         (f"{{{SVG_NS}}}circle", "view"),
         (f"{{{SVG_NS}}}ellipse", "view"),
+        (f"{{{SVG_NS}}}line", "view"),
+        (f"{{{SVG_NS}}}path", "view"),
+        (f"{{{SVG_NS}}}polygon", "view"),
+        (f"{{{SVG_NS}}}polyline", "view"),
     }
-    for mixin in (geometry.RectangleMixin, geometry.CircleMixin, geometry.EllipseMixin):
+    for mixin in (geometry.TinyAreaMixin, geometry.TinyGeometryMixin):
         assert mixin.__dict__["__slots__"] == ()
         assert "__init__" not in mixin.__dict__
         assert "__pyxsd_validate__" not in mixin.__dict__
@@ -143,15 +147,18 @@ def test_svg_extensions_returns_fresh_layout_neutral_builder():
         "area",
         "contains_point",
         "local_bounds",
+        "path_data",
+        "point_at_length",
+        "total_length",
     }
-    assert len(described.operations) == 9
+    assert len(described.operations) == 38
     # Authored receiver spelling is direct; fallback="view" is an argument flag.
     assert all(spec.selector.receiver == "direct" for spec in described.operations)
     assert all(member.selector.receiver == "direct" for member in described.members)
 
     # Mutating one builder never changes a later fresh builder.
     extra = Extensions()
-    extra.for_element("other", mixin=geometry.RectangleMixin)
+    extra.for_element("other", mixin=geometry.TinyAreaMixin)
     first.include(extra)
     assert len(svg.svg_extensions().describe().selectors) == len(second.describe().selectors)
 
@@ -256,7 +263,7 @@ def test_cache_partition_fresh_and_private_builder_bypass(svg_cache: Path, tmp_p
     assert _compile(svg_cache) is fresh2
 
 
-class _PrivateRect(geometry.RectangleMixin):
+class _PrivateRect(geometry.TinyAreaMixin):
     __slots__ = ()
 
     @operation
@@ -265,10 +272,10 @@ class _PrivateRect(geometry.RectangleMixin):
 
         :example: area()
         """
-        return 2.0 * svg.rectangle_area(self)
+        return 2.0 * svg.area(self, profile="tiny")
 
 
-class _PlainOverride(geometry.RectangleMixin):
+class _PlainOverride(geometry.TinyAreaMixin):
     __slots__ = ()
 
     def area(self) -> float:
@@ -292,7 +299,13 @@ def test_private_override_and_undecorated_hiding(svg_cache: Path):
     hrect = hdoc.root.g[0].rect[0]
     assert hrect.area() == 999.0
     ops = describe_operations(hdoc, selection=RECT_PATH).operations
-    assert {spec.name for spec in ops} == {"local_bounds", "contains_point"}
+    assert {spec.name for spec in ops} == {
+        "local_bounds",
+        "contains_point",
+        "path_data",
+        "point_at_length",
+        "total_length",
+    }
 
 
 def test_generic_catalog_defaults_off_ungranted_and_private_override(svg_cache: Path):
