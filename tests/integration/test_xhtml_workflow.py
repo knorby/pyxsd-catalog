@@ -191,7 +191,11 @@ def test_installed_workflow_renders_through_the_confined_cli(
         "supports_transport",
         lambda self, transport, policy=None, context=None: transport == "cli",
     )
-    registry.configure(WEASY_PROVIDER_ID, paths={"weasyprint-cli": str(cli)})
+    registry.configure(
+        WEASY_PROVIDER_ID,
+        paths={"weasyprint-cli": str(cli)},
+        environment={"PATH": path},
+    )
     package = _compose_document(pipeline)
     routes = pipeline.routes(package, PDF_FORMAT, source=PACKAGE_FORMAT)
     (candidate,) = routes.available
