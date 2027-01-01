@@ -7,7 +7,8 @@ from io import BytesIO
 from threading import Lock
 from typing import TYPE_CHECKING, ClassVar
 
-from pyxsd import XSD_NS, PyXSDError, relaxng
+import pyxsd.relaxng as relaxng
+from pyxsd import XSD_NS, PyXSDError
 from pyxsd.pipeline.documents import PipelineDocument
 from pyxsd.pipeline.errors import AdapterExecutionError, CapabilityUnavailable, Remediation
 from pyxsd.pipeline.values import DocumentProvenance, FormatRef
