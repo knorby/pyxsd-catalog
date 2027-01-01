@@ -6,6 +6,10 @@
   ellipse endpoint-to-center conversion and radius correction.
 - Gerald Farin, *Curves and Surfaces for CAGD*, 5th ed., chapters 3–5:
   de Casteljau subdivision, Bézier derivative control points and degree elevation.
+- Kendall Atkinson, *An Introduction to Numerical Analysis*, 2nd ed.,
+  interpolation chapter: linear and cubic Hermite remainder bounds.
+  For Béziers, convexity bounds the distance to a finite chord by the greatest
+  control-point distance to that chord.
 - [SVG 2 §§9.3–9.5](https://www.w3.org/TR/2026/CR-SVG2-20261006/paths.html):
   path grammar, relative coordinates, reflected controls and degenerate arcs.
 - [SVG Tiny 1.2 §8.3.8](https://www.w3.org/TR/SVGTiny12/paths.html):

@@ -6,7 +6,7 @@ import math
 from itertools import pairwise
 
 from pyxsd_catalog.svg.arcs import center_arc
-from pyxsd_catalog.svg.paths import Arc, Cubic, Line, Path, Quadratic, Segment
+from pyxsd_catalog.svg.paths import Arc, Cubic, Line, Path, Quadratic, Segment, Subpath
 from pyxsd_catalog.svg.primitives import Box, Point, Vector, _finite
 
 
@@ -205,3 +205,106 @@ def bounds(path: Path) -> Box | None:
             box = Box(x, y, max(p.x for p in vertices) - x, max(p.y for p in vertices) - y)
             result = box if result is None else result.union(box)
     return result
+
+
+_MAX_PIECES = 65536
+_MAX_DEPTH = 24
+
+
+def _tolerance(tolerance: float) -> None:
+    _finite(tolerance)
+    if tolerance <= 0:
+        raise ValueError("tolerance must be positive")
+
+
+def arc_cubics(arc: Arc, *, tolerance: float) -> tuple[Cubic, ...]:
+    """Approximate an arc by cubic Hermite interpolation with a uniform error bound."""
+    _tolerance(tolerance)
+    ellipse = center_arc(arc)
+    scale = max(math.hypot(ellipse.u.x, ellipse.u.y), math.hypot(ellipse.v.x, ellipse.v.y))
+    count = 1
+    # The fourth angular derivative has norm at most scale. The Hermite
+    # remainder is bounded by scale * step**4 / 384 on each interval.
+    while (abs(ellipse.delta) / count) ** 4 / 384 > tolerance / scale:
+        count *= 2
+        if count > _MAX_PIECES:
+            raise ValueError("arc approximation exceeds the piece limit")
+    step = ellipse.delta / count
+    pieces = []
+    start = arc.start
+    for index in range(count):
+        angle = ellipse.start_angle + index * step
+        end_angle = angle + step
+        end = arc.end if index == count - 1 else ellipse.at_angle(end_angle)
+        controls = []
+        for p, theta, direction in ((start, angle, step / 3), (end, end_angle, -step / 3)):
+            sine, cosine = math.sin(theta), math.cos(theta)
+            controls.append(
+                Point(
+                    p.x + direction * (-ellipse.u.x * sine + ellipse.v.x * cosine),
+                    p.y + direction * (-ellipse.u.y * sine + ellipse.v.y * cosine),
+                )
+            )
+        pieces.append(Cubic(start, controls[0], controls[1], end))
+        start = end
+    return tuple(pieces)
+
+
+def _chord_distance(p: Point, a: Point, b: Point) -> float:
+    x, y = b.x - a.x, b.y - a.y
+    length = math.hypot(x, y)
+    if not length:
+        return math.hypot(p.x - a.x, p.y - a.y)
+    projection = ((p.x - a.x) * (x / length) + (p.y - a.y) * (y / length)) / length
+    nearest = _lerp(a, b, min(1.0, max(0.0, projection)))
+    return math.hypot(p.x - nearest.x, p.y - nearest.y)
+
+
+def _flatten_segment(segment: Segment, tolerance: float, budget: int) -> list[Line]:
+    if isinstance(segment, Arc):
+        ellipse = center_arc(segment)
+        scale = max(math.hypot(ellipse.u.x, ellipse.u.y), math.hypot(ellipse.v.x, ellipse.v.y))
+        count = 1
+        # Linear interpolation error is at most max |f''| times step**2 / 8.
+        while (abs(ellipse.delta) / count) ** 2 / 8 > tolerance / scale:
+            count *= 2
+            if count > budget:
+                raise ValueError("arc flattening exceeds the piece limit")
+        vertices = [segment.start]
+        vertices.extend(
+            ellipse.at_angle(ellipse.start_angle + ellipse.delta * i / count)
+            for i in range(1, count)
+        )
+        vertices.append(segment.end)
+        return [Line(a, b) for a, b in pairwise(vertices)]
+    stack = [(segment, 0)]
+    result = []
+    while stack:
+        piece, depth = stack.pop()
+        if all(
+            _chord_distance(p, piece.start, piece.end) <= tolerance for p in _controls(piece)[1:-1]
+        ):
+            result.append(Line(piece.start, piece.end))
+        else:
+            if depth == _MAX_DEPTH or len(stack) + len(result) + 2 > budget:
+                raise ValueError("Bézier flattening exceeds the subdivision limit")
+            left, right = split(piece, 0.5)
+            stack.extend(((right, depth + 1), (left, depth + 1)))
+    return result
+
+
+def flatten(path: Path, *, tolerance: float) -> Path:
+    """Replace each drawn segment with chords within absolute user-space tolerance."""
+    _tolerance(tolerance)
+    contours = []
+    remaining = _MAX_PIECES
+    for contour in path.subpaths:
+        lines = []
+        for segment in contour.segments:
+            if not remaining:
+                raise ValueError("path flattening exceeds the piece limit")
+            pieces = _flatten_segment(segment, tolerance, remaining)
+            remaining -= len(pieces)
+            lines.extend(pieces)
+        contours.append(Subpath(contour.start, tuple(lines), contour.closed))
+    return Path(tuple(contours))
