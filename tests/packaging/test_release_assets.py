@@ -1829,6 +1829,7 @@ ALTERNATIVE_TRANSFORMS = tuple(
 # environment here installs; it is the locally blocked eligible candidate.
 PRESERVING_TRANSFORMS = (ELIGIBLE_TRANSFORM, *ALTERNATIVE_TRANSFORMS, BLOCKED_TRANSFORM)
 OFFICIAL_SELECTIONS = [
+    (f"{NS}/formula/commonmark@1", (f"{NS}/transform/markdown-commonmark@1",)),
     (
         f"{NS}/formula/pandoc-xml-ast@1",
         (

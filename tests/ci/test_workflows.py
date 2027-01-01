@@ -149,6 +149,7 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
     extras = project["project"]["optional-dependencies"]
     assert extras == {
         "html5lib": ["html5lib>=1.1"],
+        "markdown-it": ["markdown-it-py>=4,<5", "linkify-it-py>=1,<3"],
         "reportlab": ["reportlab>=5,<6"],
         "weasyprint": ["weasyprint>=70,<71"],
     }
@@ -160,11 +161,11 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
     locked_extras = catalog["optional-dependencies"]
     assert set(locked_extras) == set(extras) and "xrechnung" not in locked_extras
     for extra, specifiers in extras.items():
-        assert [item["name"] for item in locked_extras[extra]] == [
+        assert {item["name"] for item in locked_extras[extra]} == {
             re.match(r"[A-Za-z0-9._-]+", specifier)[0] for specifier in specifiers
-        ], extra
+        }, extra
     locked = {package["name"] for package in lock["package"]}
-    assert {"html5lib", "reportlab", "weasyprint"} <= locked
+    assert {"html5lib", "markdown-it-py", "linkify-it-py", "reportlab", "weasyprint"} <= locked
     # A system executable is provisioned by the operator; no Python
     # distribution is locked for Pandoc or resvg.
     assert not {"pandoc", "pandocfilters", "resvg"} & locked

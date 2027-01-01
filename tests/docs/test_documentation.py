@@ -49,7 +49,7 @@ from source_inventory import example_notices, family_names, manifests, root_mani
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 GUIDANCE_DOCUMENTS = ("README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/architecture.md")
-BACKEND_EXTRAS = {"html5lib", "reportlab", "weasyprint"}
+BACKEND_EXTRAS = {"html5lib", "markdown-it", "reportlab", "weasyprint"}
 
 RETIRED_TOKENS = (
     "pyxsd.official",
@@ -223,7 +223,7 @@ def test_extra_scanner_rejects_format_named_extras(text):
 
 def test_scanners_accept_the_final_model_examples():
     clean = (
-        "pyxsd-catalog[html5lib], pyxsd-catalog[reportlab], pyxsd-catalog[weasyprint]\n"
+        "pyxsd-catalog[html5lib], pyxsd-catalog[markdown-it], pyxsd-catalog[reportlab], pyxsd-catalog[weasyprint]\n"
         "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1 lock_version = 1\n"
         'Catalog.schema_source(...).compile(extensions="declared")\n'
         # The shared bare-format manifest is the current layout, not the retired

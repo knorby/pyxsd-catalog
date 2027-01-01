@@ -29,10 +29,11 @@ RESVG_BINARY_SHA256 = {
 }
 PRODUCTION = "src/pyxsd_catalog/"
 RENDERERS = ("html5lib", "reportlab", "weasyprint", "pypdfium2")
+PARSERS = ("markdown_it", "linkify_it")
 WEASYPRINT_VERSION_PREFIX = "WeasyPrint version 70."
 # Backend extras installed for the suite; they mirror the distribution's
 # optional dependencies and never name a vocabulary or a system executable.
-CATALOG_EXTRAS = ("html5lib", "reportlab", "weasyprint")
+CATALOG_EXTRAS = ("html5lib", "markdown-it", "reportlab", "weasyprint")
 
 # Tests that need the explicit candidate wheels or launch their own isolated
 # distribution environment. Every path exists in the test tree.
@@ -569,7 +570,7 @@ if "weasyprint" not in sys.argv[1:]:
             "core-only": ("pyxsd",),
             "lazy-base": ("pyxsd", "pyxsd_catalog"),
             "clean-worker": ("pyxsd", "pyxsd_catalog"),
-            "suite": ("pyxsd", "pyxsd_catalog", *RENDERERS),
+            "suite": ("pyxsd", "pyxsd_catalog", *RENDERERS, *PARSERS),
         }[mode],
     )
     if mode == "core-only":

@@ -1050,7 +1050,7 @@ def test_release_selection_uses_complete_core_eligibility_for_svg_routes(
         ]
 
     assert unrelated(selections) == unrelated(installed)
-    assert len(unrelated(installed)) == 6
+    assert len(unrelated(installed)) == 7
 
     # The PNG route is eligible but blocked while resvg is missing locally.
     empty = tmp_path / "empty-bin"
