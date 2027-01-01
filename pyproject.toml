@@ -26,7 +26,9 @@ classifiers = [
 # output formats, or system executables such as Pandoc and resvg.
 [project.optional-dependencies]
 html5lib = ["html5lib>=1.1"]
+numpy = ["numpy>=2,<3"]
 reportlab = ["reportlab>=5,<6"]
+scipy = ["scipy>=1.14,<2"]
 tinycss2 = ["tinycss2>=1.5.1,<2"]
 weasyprint = ["weasyprint>=70,<71"]
 

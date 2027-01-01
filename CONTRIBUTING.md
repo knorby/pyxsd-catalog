@@ -78,7 +78,8 @@ explicit wheels so they also pass when run from a renderer-equipped test
 interpreter). These gates exclude `pandoc`, `weasyprint` and `resvg` executables
 from `PATH`.
 
-`suite` enables the catalog `html5lib`, `reportlab`, `tinycss2`, and `weasyprint` extras
+`suite` enables the catalog `html5lib`, `numpy`, `reportlab`, `scipy`,
+`tinycss2`, and `weasyprint` extras
 and core `mcp` and `bundles` extras, plus test-only `pypdfium2` raster
 verification (never a package extra). Before running tests it requires exact
 Pandoc `3.14` with XML input/output formats (`PYXSD_REQUIRE_PANDOC=1`), `resvg`
@@ -162,7 +163,7 @@ $ uv export --locked --all-extras --no-emit-project --no-emit-package pyxsd --no
 $ export UV_CONSTRAINT="$TEST_ENV.constraints"
 $ uv venv --python 3.13 "$TEST_ENV"
 $ uv pip install --python "$TEST_ENV/bin/python" "$PYXSD_WHEEL[mcp,bundles]" \
-      "$PYXSD_CATALOG_WHEEL[html5lib,reportlab,tinycss2,weasyprint]" pytest pypdf pypdfium2 mcp
+      "$PYXSD_CATALOG_WHEEL[html5lib,numpy,reportlab,scipy,tinycss2,weasyprint]" pytest pypdf pypdfium2 mcp
 $ export PATH="$TEST_ENV/bin:$PATH"
 ```
 

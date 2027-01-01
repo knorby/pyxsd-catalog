@@ -1,10 +1,10 @@
 import pytest
+
 from pyxsd import PyXSDError
 from pyxsd.schemaless import parse_xml
-
-from pyxsd_catalog.svg.styles import inspect_styles, styled_path
-from pyxsd_catalog.svg.geometry import local_bounds
 from pyxsd_catalog.svg.curves import bounds
+from pyxsd_catalog.svg.geometry import local_bounds
+from pyxsd_catalog.svg.styles import inspect_styles, styled_path
 
 NS = "http://www.w3.org/2000/svg"
 

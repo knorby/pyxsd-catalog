@@ -60,6 +60,9 @@ transports; `runners/` holds only the shared runner protocol.
 SVG geometry reads lexical attributes from bound XML and produces immutable
 paths shared by ordinary Python callers and both binding collections. Tiny 1.2
 uses its RELAX NG schema; SVG 2 uses explicitly selected lexical XML bindings.
+SVG's Python interfaces also expose static author-style snapshots and local
+reference and instance inspection. The optional `numpy` and `scipy` extras
+accelerate explicit ordered geometry batches; scalar operations import neither.
 Core supplies `catalog:pyxsd/provider/xslt@1` from its own installed source;
 no family ships a provider record for it. Shared XHTML records live under
 `xhtml`. Bundled examples live under `examples/<family>/` and ship in the

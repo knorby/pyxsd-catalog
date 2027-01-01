@@ -49,7 +49,7 @@ from source_inventory import example_notices, family_names, manifests, root_mani
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 GUIDANCE_DOCUMENTS = ("README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/architecture.md")
-BACKEND_EXTRAS = {"html5lib", "reportlab", "tinycss2", "weasyprint"}
+BACKEND_EXTRAS = {"html5lib", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint"}
 
 RETIRED_TOKENS = (
     "pyxsd.official",

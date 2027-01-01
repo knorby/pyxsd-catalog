@@ -1,5 +1,6 @@
 """SVG local geometry and trusted Tiny 1.2 and SVG 2 extensions."""
 
+from .batch import map_points, points_at_lengths, sample
 from .curves import (
     arc_cubics,
     bounds,
@@ -15,7 +16,7 @@ from .curves import (
 from .extensions import svg2_extensions, svg_extensions
 from .geometry import area, contains_point, local_bounds, point_at_length, total_length
 from .instances import instance_paths
-from .measure import Measurement, measure, reverse
+from .measure import Measurement, reverse
 from .paint import Paint, SpecifiedColor, parse_paint, resolve_paint
 from .paths import (
     Arc,
@@ -93,7 +94,7 @@ __all__ = [
     "instance_paths",
     "intersections",
     "local_bounds",
-    "measure",
+    "map_points",
     "normal",
     "normalize",
     "parse_commands",
@@ -104,11 +105,13 @@ __all__ = [
     "path_data",
     "point",
     "point_at_length",
+    "points_at_lengths",
     "resolve_length",
     "resolve_paint",
     "resources",
     "reverse",
     "rewrite_fragment",
+    "sample",
     "signed_area",
     "split",
     "styled_path",

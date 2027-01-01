@@ -12,7 +12,8 @@
 - Package the pyxsd-catalog records, resources, embedded assets, and providers
   in an independent wheel and source distribution under the `pyxsd-catalog`
   namespace and entry point. The base distribution requires `pyxsd>=1.6,<2`; the
-  backend-only extras are `html5lib`, `reportlab`, and `weasyprint`.
+  backend-only extras are `html5lib`, `numpy`, `reportlab`, `scipy`,
+  `tinycss2`, and `weasyprint`.
 - Organize every vocabulary family under `src/pyxsd_catalog/<family>/` with
   its own `manifests/**/*.toml` records, assets, operations, thin adapters,
   tests, and examples: BPMN, CityGML, MusicXML, OpenDRIVE, UBL, XRechnung,
@@ -71,6 +72,10 @@
   outputs carry no library branding, generator comments, or metadata.
 - Add the explicit lexical SVG 2 geometry collection on `format/svg@1`,
   including elliptical arcs, without the Tiny grammar or its additive rules.
+- Add Python operations for curve subdivision, distance queries, affine and
+  viewport mapping, fill geometry, static author styles, and local resource
+  references and instances. Ordered SVG batches optionally use NumPy for
+  segment sampling and SciPy for distance inversion.
 - Establish vocabulary-oriented guidance for three first-class deliverables
   (schema and resource collections, vocabulary-specific Python operations and
   extensions, and declarative goals with atomic transform edges), four

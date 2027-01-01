@@ -36,7 +36,7 @@ _KEYWORDS = {
     "font-weight": {"normal", "bold", "bolder", "lighter"},
     "font-size": {"xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large",
                   "xxx-large", "larger", "smaller"},
-    **dict.fromkeys(("width", "height", "rx", "ry"), {"auto"}),
+    **dict.fromkeys(("width", "height", "rx", "ry"), frozenset({"auto"})),
 }
 WIDE = {"initial", "inherit", "unset"}
 DYNAMIC = re.compile(r"\b(?:var|calc|env|attr|min|max|clamp)\(", re.IGNORECASE)

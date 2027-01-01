@@ -466,6 +466,14 @@ separate; external, ambiguous, and cyclic links cannot produce instance
 geometry. `rewrite_fragment("url(#old) red", "old", "new")` returns
 `"url(#new) red"` for editing an isolated attribute value.
 
+For ordered geometry batches, use `map_points`, `sample`, and
+`points_at_lengths`. The default is Python. Select `sample(..., backend="numpy")`
+for large parameter sequences or `points_at_lengths(..., backend="scipy")`
+for repeated distance queries on a `measure(path)` snapshot. Install the
+corresponding `pyxsd-catalog[numpy]` or `pyxsd-catalog[scipy]` extra for the
+explicit backend. Input order, duplicates, contour joins, and the scalar
+distance tolerance are preserved.
+
 On the real pinned SVG Tiny 1.2 grammar, `rect`, `circle`, and `ellipse` bind to
 stable route classes, so the bound element (or `doc.view_at(path).node`) carries
 direct methods while the `XmlView` wrapper itself intentionally does not proxy

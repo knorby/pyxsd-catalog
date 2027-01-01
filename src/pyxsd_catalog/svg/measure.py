@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -70,7 +71,10 @@ class Measurement:
     _abs_tol: float
     _rel_tol: float
 
-    def _locate(self, distance: float) -> tuple[_Edge, float]:
+    def _locate(
+        self, distance: float, *,
+        invert: Callable[[Segment, float, float, float], float] | None = None,
+    ) -> tuple[_Edge, float]:
         _finite(distance)
         if not self._edges:
             raise ValueError("path has no drawable segment")
@@ -87,6 +91,8 @@ class Measurement:
             return edge, local / edge.length
         if isinstance(edge.segment, Arc) and abs(edge.segment.rx) == abs(edge.segment.ry):
             return edge, local / edge.length
+        if invert is not None:
+            return edge, invert(edge.segment, local, self._abs_tol, self._rel_tol)
         low, high = 0.0, 1.0
         tolerance = max(self._abs_tol, self._rel_tol * local)
         for _ in range(64):

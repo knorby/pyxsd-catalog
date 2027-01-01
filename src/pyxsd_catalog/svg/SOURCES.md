@@ -20,6 +20,10 @@
   control-point distance to that chord.
 - Kendall Atkinson, *An Introduction to Numerical Analysis*, 2nd ed.,
   numerical integration chapter: adaptive Simpson quadrature for curve speed.
+- [NumPy broadcasting](https://numpy.org/doc/stable/user/basics.broadcasting.html)
+  and [SciPy `brentq`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.brentq.html):
+  optional batch implementations for Bézier/ellipse evaluation and bracketed
+  distance inversion. Both use the same geometry as the scalar operations.
 - [SVG 2 §§9.3–9.5](https://www.w3.org/TR/2026/CR-SVG2-20261006/paths.html):
   path grammar, relative coordinates, reflected controls and degenerate arcs.
 - [SVG Tiny 1.2 §8.3.8](https://www.w3.org/TR/SVGTiny12/paths.html):
@@ -28,6 +32,10 @@
   viewport-relative percentages and the normalized diagonal.
 - [CSS Values and Units §6, Distance Units](https://www.w3.org/TR/css-values-4/#lengths):
   exact CSS absolute-unit ratios and separate font metrics for `em` and `ex`.
+
+[svg.path](https://github.com/regebro/svg.path) and
+[svgpathtools](https://github.com/mathandy/svgpathtools) informed the feature
+comparison. The implementation does not use or incorporate either library.
 
 The family uses the pinned upstream SVG Tiny 1.2 Recommendation archive.
 The grammar and upstream sample payloads stay in that archive.

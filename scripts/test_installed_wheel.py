@@ -32,7 +32,7 @@ RENDERERS = ("html5lib", "reportlab", "weasyprint", "pypdfium2")
 WEASYPRINT_VERSION_PREFIX = "WeasyPrint version 70."
 # Backend extras installed for the suite; they mirror the distribution's
 # optional dependencies and never name a vocabulary or a system executable.
-CATALOG_EXTRAS = ("html5lib", "reportlab", "tinycss2", "weasyprint")
+CATALOG_EXTRAS = ("html5lib", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint")
 
 # Tests that need the explicit candidate wheels or launch their own isolated
 # distribution environment. Every path exists in the test tree.
@@ -687,7 +687,8 @@ for module in (
     assert module not in sys.modules, module
 assert not base.exists() or not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
 assert find_spec("numpy") is find_spec("scipy") is None
-from pyxsd_catalog.svg import measure, parse_path
+from pyxsd_catalog.svg import parse_path
+from pyxsd_catalog.svg.measure import measure
 assert measure(parse_path("M0 0L3 4")).length == 5
 print("lazy-base SVG metadata discovery OK (no extras, no processes, no cache writes)")
 """,

@@ -57,10 +57,30 @@ HTML_MODULES = (
 # SVG family modules: the import-free adapters package, binding integration,
 # and two family-local provider modules.
 SVG_MODULES = (
+    "svg/_numpy.py",
+    "svg/_scipy.py",
     "svg/adapters/__init__.py",
     "svg/adapters/binding.py",
     "svg/adapters/resvg.py",
     "svg/adapters/xhtml.py",
+    "svg/arcs.py",
+    "svg/batch.py",
+    "svg/curves.py",
+    "svg/extensions.py",
+    "svg/geometry.py",
+    "svg/instances.py",
+    "svg/measure.py",
+    "svg/paint.py",
+    "svg/paths.py",
+    "svg/primitives.py",
+    "svg/properties.py",
+    "svg/references.py",
+    "svg/regions.py",
+    "svg/shapes.py",
+    "svg/styles.py",
+    "svg/transforms.py",
+    "svg/units.py",
+    "svg/viewport.py",
 )
 # Retired flat adapter layout: the cross-family adapter package that preceded
 # family ownership. The data-only root manifests tree carries no package init.
@@ -102,7 +122,9 @@ MIGRATED_SCHEMAS = (
 )
 BACKEND_DEPENDENCIES = {
     "html5lib": ["html5lib>=1.1"],
+    "numpy": ["numpy>=2,<3"],
     "reportlab": ["reportlab>=5,<6"],
+    "scipy": ["scipy>=1.14,<2"],
     "tinycss2": ["tinycss2>=1.5.1,<2"],
     "weasyprint": ["weasyprint>=70,<71"],
 }

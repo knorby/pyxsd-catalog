@@ -26,7 +26,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = ROOT / "scripts" / "test_installed_wheel.py"
-BACKEND_EXTRAS = {"html5lib", "reportlab", "tinycss2", "weasyprint"}
+BACKEND_EXTRAS = {"html5lib", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint"}
 FILE_SELECTIONS = ("CROSS_FILES", "LAZY_TESTS", "CLEAN_WORKER_TESTS")
 NODE_SELECTIONS = ("CROSS_NODES", "DARWIN_SANDBOX_NODES")
 SVG_WORKFLOW_DIR = "tests/integration/svg"
@@ -250,7 +250,7 @@ def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
         "--python",
         str(python),
         f"{work / core.name}[mcp,bundles]",
-        f"{catalog}[html5lib,reportlab,tinycss2,weasyprint]",
+        f"{catalog}[html5lib,numpy,reportlab,scipy,tinycss2,weasyprint]",
         "pytest",
         "pypdf",
         "pytest-cov",
