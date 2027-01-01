@@ -50,6 +50,7 @@ xrechnung-reportlab = "pyxsd_catalog.xrechnung.adapters.reportlab:provider"
 pandoc = "pyxsd_catalog.pandoc.extensions:pandoc_extensions"
 svg = "pyxsd_catalog.svg.extensions:svg_extensions"
 ubl = "pyxsd_catalog.ubl.extensions:ubl_extensions"
+svg2 = "pyxsd_catalog.svg.extensions:svg2_extensions"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyxsd_catalog"]

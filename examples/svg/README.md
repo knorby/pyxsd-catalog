@@ -37,12 +37,35 @@ is registered under the `pyxsd.bindings` entry-point group as `svg`
 | PDF goal | `catalog:pyxsd-catalog/formula/svg-pdf@1` (discovered chain: `transform/svg-xhtml-package@1` into `catalog:pyxsd-catalog/format/xhtml-package@1`, then the shared `transform/xhtml-pdf@1`; no chain is authored) |
 | PDF output | `catalog:pyxsd-catalog/format/pdf@1` (`application/pdf`), WeasyPrint `>=70,<71` extra or CLI/runner requirements |
 
-Geometry operations on `rect`, `circle`, and `ellipse` belong to collection
-`pyxsd-catalog:svg@1` (`area`, `local_bounds`, `contains_point`), with additive
+The Tiny collection exposes `as_path`, `total_length`, `point_at_length`,
+`local_bounds`, `contains_point`, and `path_data` on `path`, `line`, `polyline`,
+`polygon`, `rect`, `circle`, and `ellipse`. The last three also expose `area`.
+Tiny has additive
 checks `negative-dimensions` (lexical) and `circular-use` (local `use` cycles).
 The latter uses `pyxsd.xlink` to follow `xlink:href` on SVG Tiny `use` elements
 against unqualified `id` attributes. The SVG rule assigns severity and guidance
 to the resulting cycle and reference evidence.
+
+For SVG 2 geometry, select `pyxsd-catalog:svg2@1` on `format/svg@1`, or use
+the `svg2_extensions()` builder directly. This interprets lexical XML without
+the Tiny grammar or its rules. For example:
+
+```python
+from pyxsd.schemaless import parse_xml
+from pyxsd_catalog.svg import svg2_extensions
+
+doc = parse_xml(
+    b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 H10 M100 0 H110"/></svg>',
+    extensions=svg2_extensions(),
+)
+path = doc.root.children[0]
+assert path.total_length() == 20
+assert path.point_at_length(11) == (101, 0)
+```
+
+Normalized `path_data()` uses SVG 2 syntax, even when derived from a Tiny
+shape. It leaves the original attributes untouched. Local bounds exclude
+stroke, transforms, clipping, and layout; empty shapes have no bounds.
 Neither check changes the base RELAX NG report (`doc.report`), and neither is a
 full SVG conformance claim. Geometry reads local user units before stroke,
 paint, clipping, transforms, or animation.

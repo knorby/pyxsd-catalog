@@ -670,7 +670,7 @@ assert "installed:pyxsd-catalog:pyxsd-catalog:svg/operations" in catalog.sources
 assert "installed:pyxsd-catalog:pyxsd-catalog:svg/publication" in catalog.sources
 assert "installed:pyxsd-catalog:pyxsd-catalog:svg/schema" in catalog.sources
 methods = catalog.methods_for("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1")
-assert len(methods.operations) == 9 and len(methods.rules) == 4
+assert len(methods.operations) == 38 and len(methods.rules) == 4
 store = VerifiedResourceStore(ResourceCache(base))
 preflight = FormulaPreflight(catalog, store)
 assert preflight.describe("catalog:pyxsd-catalog/formula/svg-png@1").candidates
@@ -686,6 +686,9 @@ for module in (
 ):
     assert module not in sys.modules, module
 assert not base.exists() or not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
+assert find_spec("numpy") is find_spec("scipy") is None
+from pyxsd_catalog.svg import measure, parse_path
+assert measure(parse_path("M0 0L3 4")).length == 5
 print("lazy-base SVG metadata discovery OK (no extras, no processes, no cache writes)")
 """,
         )

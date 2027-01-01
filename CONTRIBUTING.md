@@ -246,7 +246,7 @@ $ python scripts/generate_route_matrix.py --check
 The `inventory` table of each `pyxsd.bindings.v1` collection is regenerated
 from its installed supplier between the `# BEGIN GENERATED EXTENSION
 INVENTORY` and `# END GENERATED EXTENSION INVENTORY` markers
-([fourth binding collection](#add-a-fourth-binding-collection)).
+([another binding collection](#add-another-binding-collection)).
 
 Both generators and both generated documents ship in the source distribution
 (`pyproject.toml` `[tool.hatch.build.targets.sdist] include`) and never in the
@@ -445,7 +445,7 @@ $ python scripts/generate_route_matrix.py
 $ python scripts/generate_route_matrix.py --check
 ```
 
-### Add a fourth binding collection
+### Add another binding collection
 
 Vocabulary operations are ordinary Python over the authoritative document or
 schema view, published through core's `pyxsd.Extensions`, `@operation`, and

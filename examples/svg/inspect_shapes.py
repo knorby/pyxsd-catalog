@@ -69,7 +69,7 @@ AMBIGUOUS_RNG = f"""<grammar xmlns="http://relaxng.org/ns/structure/1.0" ns="{SV
   </define>
 </grammar>"""
 
-XSD_NS = "urn:example:svg-shapes"
+XSD_NS = SVG_NAMESPACE
 TEST_XSD = f"""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="{XSD_NS}" targetNamespace="{XSD_NS}" elementFormDefault="qualified">
   <xs:complexType name="RectType">
     <xs:attribute name="x" type="xs:string"/><xs:attribute name="y" type="xs:string"/>
@@ -86,7 +86,7 @@ SHAPES_XML = (
 )
 
 
-class _PrivateRectArea(geometry.RectangleMixin):
+class _PrivateRectArea(geometry.TinyAreaMixin):
     __slots__ = ()
 
     @operation
@@ -95,7 +95,7 @@ class _PrivateRectArea(geometry.RectangleMixin):
 
         :example: area()
         """
-        return 2.0 * svg.rectangle_area(self)
+        return 2.0 * svg.area(self, profile="tiny")
 
 
 def _walk_at(node: Any, current: str, rows: list[tuple[str, Any]]) -> None:
@@ -121,27 +121,16 @@ def _local_name(node: Any) -> str:
     return local if namespace == SVG_NAMESPACE else ""
 
 
-def _shape_values(
-    node: Any, local: str
-) -> tuple[tuple[float, ...], float, bool, bool, list[float]]:
-    if local == "rect":
-        bounds = svg.rectangle_local_bounds(node)
-        area = svg.rectangle_area(node)
-        point_fn = svg.rectangle_contains_point
-    elif local == "circle":
-        bounds = svg.circle_local_bounds(node)
-        area = svg.circle_area(node)
-        point_fn = svg.circle_contains_point
-    else:
-        bounds = svg.ellipse_local_bounds(node)
-        area = svg.ellipse_area(node)
-        point_fn = svg.ellipse_contains_point
+def _shape_values(node: Any) -> tuple[tuple[float, ...], float, bool, bool, list[float]]:
+    bounds = svg.local_bounds(node, profile="tiny")
     inside = [bounds[0] + bounds[2] / 2.0, bounds[1] + bounds[3] / 2.0]
     outside = [bounds[0] + bounds[2] + 1.0, bounds[1] + bounds[3] + 1.0]
     has_method = hasattr(node, "area")
-    computed_area = node.area() if has_method else area
-    inside_hit = node.contains_point(*inside) if has_method else point_fn(node, *inside)
-    outside_hit = point_fn(node, *outside)
+    computed_area = node.area() if has_method else svg.area(node, profile="tiny")
+    inside_hit = (
+        node.contains_point(*inside) if has_method else svg.contains_point(node, *inside, profile="tiny")
+    )
+    outside_hit = svg.contains_point(node, *outside, profile="tiny")
     return tuple(bounds), computed_area, inside_hit, outside_hit, inside
 
 
@@ -202,7 +191,7 @@ def _batch_rects(
             locations.append(_location(item.location))
     else:
         for node, path in zip(inner_nodes, inner_paths, strict=True):
-            values.append(svg.rectangle_contains_point(node, 10, 50))
+            values.append(svg.contains_point(node, 10, 50, profile="tiny"))
             errors.append(None)
             locations.append(_location(doc.view_at(path).location))
     return {"values": values, "errors": errors, "locations": locations}
@@ -229,7 +218,7 @@ def _direct_vs_view(doc: Any, plate_node: Any, plate_path: str) -> dict[str, Any
     view_call = call_operation(generic_doc, view_area_id, {}, selection=right_path)
 
     occ_ext = Extensions()
-    occ_ext.for_occurrence(f"/{{{XSD_NS}}}shapes/{{{XSD_NS}}}rect", mixin=geometry.RectangleMixin)
+    occ_ext.for_occurrence(f"/{{{XSD_NS}}}shapes/{{{XSD_NS}}}rect", mixin=geometry.AreaMixin)
     occ_doc = Schema.compile(StringIO(TEST_XSD), extensions=occ_ext).parse(StringIO(SHAPES_XML))
     rect_view = occ_doc.view_at(f"/{{{XSD_NS}}}shapes[1]/{{{XSD_NS}}}rect[1]")
     box_view = occ_doc.view_at(f"/{{{XSD_NS}}}shapes[1]/{{{XSD_NS}}}box[1]")
@@ -250,17 +239,18 @@ def _direct_vs_view(doc: Any, plate_node: Any, plate_path: str) -> dict[str, Any
 def _other_models() -> dict[str, Any]:
     """The family functions are ordinary Python over any bound document model."""
     sxml = '<svg xmlns="http://www.w3.org/2000/svg"><rect x="2" y="3" width="12" height="5"/></svg>'
-    sdoc = parse_xml(sxml.encode("ascii"), extensions=svg.svg_extensions())
+    sdoc = parse_xml(sxml.encode("ascii"), extensions=svg.svg2_extensions())
     srect = sdoc.root.children[0]
     type_ext = Extensions()
-    type_ext.for_type("RectType", mixin=geometry.RectangleMixin)
+    type_ext.for_type("RectType", mixin=geometry.AreaMixin)
     xdoc = Schema.compile(StringIO(TEST_XSD), extensions=type_ext).parse(StringIO(SHAPES_XML))
     xrect = xdoc.view_at(f"/{{{XSD_NS}}}shapes[1]/{{{XSD_NS}}}rect[1]").node
     xbox = xdoc.view_at(f"/{{{XSD_NS}}}shapes[1]/{{{XSD_NS}}}box[1]").node
     return {
-        "schemaless_area": svg.rectangle_area(srect),
+        "schemaless_area": svg.area(srect),
         "schemaless_direct_area": srect.area(),
-        "xsd_sibling_areas": [xrect.area(), xbox.area()],
+        "xsd_rect_area": xrect.area(),
+        "xsd_sibling_has_type_method": hasattr(xbox, "area"),
     }
 
 
@@ -320,7 +310,7 @@ def build_summary(args: argparse.Namespace) -> dict[str, Any]:
         local = _local_name(node)
         if local not in ("rect", "circle", "ellipse"):
             continue
-        bounds, area, inside, outside, probe = _shape_values(node, local)
+        bounds, area, inside, outside, probe = _shape_values(node)
         shapes.append(
             {
                 "id": node.attributes.get("id"),
@@ -341,7 +331,7 @@ def build_summary(args: argparse.Namespace) -> dict[str, Any]:
 
     edit_doc = schema.parse(BytesIO(data))
     edit_plate = next(n for _p, n in _walk(edit_doc) if _local_name(n) == "rect")
-    area_before = svg.rectangle_area(edit_plate)
+    area_before = svg.area(edit_plate, profile="tiny")
     edit_plate.set_attribute("width", "50")
     current_after_edit = bool(edit_doc.interpretations_current)
     revalidated = edit_doc.revalidate()
@@ -390,7 +380,7 @@ def build_summary(args: argparse.Namespace) -> dict[str, Any]:
         "models": _other_models(),
         "edit_revalidate": {
             "area_before": area_before,
-            "area_after": svg.rectangle_area(revalidated_plate),
+            "area_after": svg.area(revalidated_plate, profile="tiny"),
             "interpretations_current_after_edit": current_after_edit,
             "revalidated_valid": revalidated.is_valid,
         },

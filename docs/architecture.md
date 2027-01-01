@@ -53,10 +53,13 @@ runners/                                _protocol.py
 family's edges may name as a port; a family that only declares a format adds a
 table there, not a package. `svg/adapters/` owns the SVG binding and renderer
 integration (`binding.py`, `resvg.py`, `xhtml.py`) while `svg/publication.py`
-keeps the ordinary geometry and publication operations free of pipeline
+keeps ordinary publication operations free of pipeline
 inputs; `xhtml/adapters/` owns the XHTML package composition wrapper
 (`composition.py`), the resource and WeasyPrint providers, and their
 transports; `runners/` holds only the shared runner protocol.
+SVG geometry reads lexical attributes from bound XML and produces immutable
+paths shared by ordinary Python callers and both binding collections. Tiny 1.2
+uses its RELAX NG schema; SVG 2 uses explicitly selected lexical XML bindings.
 Core supplies `catalog:pyxsd/provider/xslt@1` from its own installed source;
 no family ships a provider record for it. Shared XHTML records live under
 `xhtml`. Bundled examples live under `examples/<family>/` and ship in the
@@ -72,7 +75,7 @@ family-owned vocabulary knowledge, thin provider factories, and component
 sources. Factories are registered separately in `pyxsd.providers`
 (`html5lib`, `pandoc`, `resvg`, `svg-xhtml`, `xhtml-resources`, `weasyprint`,
 `xrechnung-reportlab`) and extension builders in `pyxsd.bindings` (`pandoc`,
-`svg`, `ubl`); discovery and metadata inspection import neither. Selection,
+`svg`, `svg2`, `ubl`); discovery and metadata inspection import neither. Selection,
 probing, and execution use the caller's provider and resource policies; missing
 prerequisites produce setup instructions.
 

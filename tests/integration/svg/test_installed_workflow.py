@@ -80,8 +80,10 @@ def test_lazy_base_svg_metadata_discovery(monkeypatch: pytest.MonkeyPatch) -> No
     catalog = Catalog.discover()
     assert LAB_SOURCE not in catalog.sources
     methods = catalog.methods_for(SCHEMA_ID)
-    assert len(methods.operations) == 9 and len(methods.rules) == 4
-    assert {spec.name for spec in methods.operations} == {"area", "contains_point", "local_bounds"}
+    assert len(methods.operations) == 38 and len(methods.rules) == 4
+    assert {spec.name for spec in methods.operations} == {
+        "area", "contains_point", "local_bounds", "path_data", "point_at_length", "total_length",
+    }
     for identifier in (
         SCHEMA_ID,
         RESOURCE_ID,
@@ -173,7 +175,7 @@ HttpClientTransport.fetch = forbidden
 import socket
 socket.getaddrinfo = forbidden
 cat = Catalog.discover()
-assert len(cat.methods_for("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1").operations) == 9
+assert len(cat.methods_for("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1").operations) == 38
 assert "pyxsd_catalog.svg.geometry" not in sys.modules
 source = cat.schema_source("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1", cache_root=sys.argv[1])
 try:
@@ -256,7 +258,7 @@ def test_clean_worker_svg_mcp_disabled_blocks_without_trusted_retry(tmp_path: Pa
                 return result, result.structured_content
 
             _, described = await call("pyxsd_describe_operations", {"target": SCHEMA_ID})
-            assert len(described["data"]["operations"]) == 9
+            assert len(described["data"]["operations"]) == 38
             _, created = await call("pyxsd_manage_workspace", {"action": "create"})
             workspace = created["data"]["id"]
             await call(
@@ -315,7 +317,7 @@ def _lab_extension_source() -> str:
     return (
         '"""Private SVG lab binding collections authored without catalog edits."""\n\n'
         "from pyxsd import Extensions, operation\n"
-        "from pyxsd_catalog.svg.geometry import rectangle_local_bounds\n"
+        "from pyxsd_catalog.svg.geometry import local_bounds\n"
         "from pyxsd_catalog.svg.references import SVG_NAMESPACE\n"
         "from pyxsd_catalog.svg.validation import circular_use\n\n\n"
         "class PerimeterRect:\n"
@@ -326,7 +328,7 @@ def _lab_extension_source() -> str:
         '        """Return rectangle perimeter in local units.\n\n'
         "        :example: perimeter()\n"
         '        """\n'
-        "        _, _, width, height = rectangle_local_bounds(self)\n"
+        "        _, _, width, height = local_bounds(self, profile='tiny')\n"
         "        return 2.0 * (width + height)\n\n\n"
         "def geometry_extensions() -> Extensions:\n"
         '    """Return a fresh private geometry builder."""\n'
@@ -693,7 +695,7 @@ print("LAB_PYTHON_OK")
                 return result, result.structured_content
 
             _, described = await call("pyxsd_describe_operations", {"target": SCHEMA_ID})
-            assert len(described["data"]["operations"]) == 9
+            assert len(described["data"]["operations"]) == 38
             _, created = await call("pyxsd_manage_workspace", {"action": "create"})
             workspace = created["data"]["id"]
             await call(

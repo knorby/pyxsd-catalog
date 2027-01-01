@@ -43,7 +43,7 @@ def _run_script(*args: object) -> subprocess.CompletedProcess[str]:
 def test_svg_manifest_extension_binding_matches_builder():
     raw = tomllib.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     bindings = raw["extensions"]["pyxsd.bindings.v1"]
-    assert len(bindings["collections"]) == 1
+    assert len(bindings["collections"]) == 2
     col = bindings["collections"][0]
     assert col["name"] == "svg"
     assert col["revision"] == "1"
@@ -53,10 +53,13 @@ def test_svg_manifest_extension_binding_matches_builder():
     assert col["entry_point"] == ENTRY_NAME
     assert col["implementation_revision"]
     assert tomllib.loads(svg_pkg.svg_extensions().describe().to_manifest()) == col["inventory"]
+    svg2 = bindings["collections"][1]
+    assert (svg2["name"], svg2["binding"], svg2["target"]) == ("svg2", "xml", "format/svg@1")
+    assert tomllib.loads(svg_pkg.svg2_extensions().describe().to_manifest()) == svg2["inventory"]
     assert bindings["defaults"] == [{"target": "schema/svg-tiny-1.2@1", "keys": [COLLECTION_KEY]}]
     # The inventory sits between the generic delimited markers.
     lines = MANIFEST_PATH.read_text(encoding="utf-8").splitlines()
-    assert lines.count(BEGIN) == 1 and lines.count(END) == 1
+    assert lines.count(BEGIN) == 2 and lines.count(END) == 2
     assert lines[lines.index(BEGIN) + 1] == (
         '[extensions."pyxsd.bindings.v1".collections.inventory]'
     )
@@ -65,8 +68,9 @@ def test_svg_manifest_extension_binding_matches_builder():
         MANIFEST_PATH.read_bytes(), source_id="svg/manifests/operations.toml"
     )
     assert manifest.extension_bindings is not None
-    (draft,) = manifest.extension_bindings.collections
+    draft, lexical = manifest.extension_bindings.collections
     assert (draft.name, draft.revision, draft.binding) == ("svg", "1", "rng")
+    assert (lexical.name, lexical.revision, lexical.binding) == ("svg2", "1", "xml")
     # Optional namespace stays data-only in extension_data and does not break readers.
     assert "pyxsd.bindings.v1" in manifest.extension_data
 
@@ -101,7 +105,7 @@ def test_binding_entry_point_installed_and_factory_matches():
     grant = ExtensionGrant(base, COLLECTION_KEY, factory=svg_pkg.svg_extensions)
     catalog = Catalog.discover(extension_grants=(grant,))
     builder = catalog.extensions_for(SCHEMA_REF)
-    assert len(builder.describe().operations) == 9
+    assert len(builder.describe().operations) == 38
 
 
 def test_script_check_passes_and_never_writes_on_real_manifest():
@@ -183,7 +187,7 @@ print(json.dumps({
     )
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout.strip().splitlines()[-1])
-    assert payload["ops"] == 9
+    assert payload["ops"] == 38
     assert payload["rules"] == ["circular-use", "negative-dimensions"]
     assert payload["loaded_svg"] == []
     assert payload["selection_collections"] == [COLLECTION_KEY]

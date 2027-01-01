@@ -1276,8 +1276,8 @@ WALKTHROUGHS = {
             "no other family",
         ),
     },
-    "add a fourth binding collection": {
-        "heading": "### Add a fourth binding collection",
+    "add another binding collection": {
+        "heading": "### Add another binding collection",
         "files": (
             "src/pyxsd_catalog/foo/extensions.py",
             "src/pyxsd_catalog/foo/manifests/operations.toml",

@@ -8,7 +8,7 @@ from pyxsd import XmlView, lexical_attribute
 from pyxsd.nodes import expanded_name
 
 from .paths import Arc, Line, Path, Profile, Subpath, parse_path
-from .primitives import Point
+from .primitives import Point, _finite
 from .units import _NUMBER, Axis, LengthContext, parse_length, resolve_length
 
 _NS = "{http://www.w3.org/2000/svg}"
@@ -49,6 +49,7 @@ def _polygon(points: tuple[Point, ...], *, closed: bool) -> Path:
 def _ellipse(cx: float, cy: float, rx: float, ry: float) -> Path:
     if not rx or not ry:
         return Path()
+    _finite(2 * rx, 2 * ry)
     start, end = Point(cx + rx, cy), Point(cx - rx, cy)
     edges = (Arc(start, rx, ry, 0, True, True, end), Arc(end, rx, ry, 0, True, True, start))
     return Path((Subpath(start, edges, True),))

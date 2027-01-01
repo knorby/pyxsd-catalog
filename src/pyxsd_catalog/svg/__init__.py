@@ -1,35 +1,49 @@
-"""SVG Tiny 1.2 schema operations, local geometry and trusted extensions."""
+"""SVG local geometry and trusted Tiny 1.2 and SVG 2 extensions."""
 
-from __future__ import annotations
-
-from pyxsd_catalog.svg.extensions import svg_extensions
-from pyxsd_catalog.svg.geometry import (
-    CircleMixin,
-    EllipseMixin,
-    RectangleMixin,
-    circle_area,
-    circle_contains_point,
-    circle_local_bounds,
-    ellipse_area,
-    ellipse_contains_point,
-    ellipse_local_bounds,
-    rectangle_area,
-    rectangle_contains_point,
-    rectangle_local_bounds,
+from .curves import (
+    arc_cubics,
+    bounds,
+    curvature,
+    derivative,
+    elevate,
+    flatten,
+    normal,
+    point,
+    split,
+    unit_tangent,
 )
+from .extensions import svg2_extensions, svg_extensions
+from .geometry import area, contains_point, local_bounds, point_at_length, total_length
+from .measure import Measurement, measure, reverse
+from .paths import (
+    Arc,
+    Command,
+    Cubic,
+    Line,
+    Path,
+    Quadratic,
+    Segment,
+    Subpath,
+    normalize,
+    parse_commands,
+    parse_path,
+    path_data,
+)
+from .primitives import Box, Point, Vector
+from .regions import Hit, centroid, contains, intersections, signed_area
+from .shapes import as_path
+from .transforms import Affine, format_transform, parse_transform, transform_path
+from .units import Length, LengthContext, format_length, parse_length, resolve_length
+from .viewport import Coordinates, coordinates, viewport_map
 
 __all__ = [
-    "CircleMixin",
-    "EllipseMixin",
-    "RectangleMixin",
-    "circle_area",
-    "circle_contains_point",
-    "circle_local_bounds",
-    "ellipse_area",
-    "ellipse_contains_point",
-    "ellipse_local_bounds",
-    "rectangle_area",
-    "rectangle_contains_point",
-    "rectangle_local_bounds",
-    "svg_extensions",
+    "Affine", "Arc", "Box", "Command", "Coordinates", "Cubic", "Hit", "Length",
+    "LengthContext", "Line", "Measurement", "Path", "Point", "Quadratic", "Segment",
+    "Subpath", "Vector", "arc_cubics", "area", "as_path", "bounds", "centroid", "contains",
+    "contains_point", "coordinates", "curvature", "derivative", "elevate", "flatten",
+    "format_length", "format_transform", "intersections", "local_bounds", "measure",
+    "normal", "normalize", "parse_commands", "parse_length", "parse_path", "parse_transform",
+    "path_data", "point", "point_at_length", "resolve_length", "reverse", "signed_area",
+    "split", "svg2_extensions", "svg_extensions", "total_length", "transform_path",
+    "unit_tangent", "viewport_map",
 ]
