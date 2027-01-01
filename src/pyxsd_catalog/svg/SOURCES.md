@@ -1,5 +1,12 @@
 # SVG Tiny schema source and rights evidence
 
+## Geometry operations
+
+- [SVG 2 §8.9, Units](https://www.w3.org/TR/2026/CR-SVG2-20261006/coords.html#Units):
+  viewport-relative percentages and the normalized diagonal.
+- [CSS Values and Units §6, Distance Units](https://www.w3.org/TR/css-values-4/#lengths):
+  exact CSS absolute-unit ratios and separate font metrics for `em` and `ex`.
+
 The family uses the pinned upstream SVG Tiny 1.2 Recommendation archive.
 The grammar and upstream sample payloads stay in that archive.
 
