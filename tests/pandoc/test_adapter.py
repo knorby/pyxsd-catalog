@@ -446,7 +446,7 @@ def test_limits_validate_all_fields(pandoc_module, field, value, error, message)
 )
 def test_import_rejects_malformed_ast(pandoc_module, fake_pandoc, payload):
     fake_pandoc.respond(conversion={"stdout": payload.hex()})
-    with pytest.raises(AdapterExecutionError, match="Pandoc (?:JSON )?AST") as caught:
+    with pytest.raises(AdapterExecutionError, match=r"Pandoc (?:JSON )?AST") as caught:
         convert(build(pandoc_module, IMPORT), document(as_xdm("hello")))
     assert caught.value.reason == "conversion"
 
