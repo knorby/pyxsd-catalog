@@ -763,7 +763,15 @@ def test_constraints_pin_tools_and_extras_without_emitting_a_checkout(tmp_path):
     assert {"pytest", "pytest-cov", "pypdf", "pyyaml", "reportlab", "weasyprint", "html5lib"} <= {
         item.partition("==")[0] for item in expected
     }
-    assert expected <= requirements
+    assert expected <= {line.partition(";")[0].strip() for line in requirements}
+    catalog = next(package for package in locked["package"] if package["name"] == "pyxsd-catalog")
+    for dependencies in catalog["optional-dependencies"].values():
+        for dependency in dependencies:
+            if "marker" in dependency:
+                assert (
+                    f"{dependency['name']}=={dependency['version']} ; {dependency['marker']}"
+                    in requirements
+                )
     assert all("pyxsd-catalog" not in line and "file:" not in line for line in requirements)
     assert not any(line.startswith("pyxsd==") for line in requirements)
     assert any(line.startswith("elementpath==") for line in requirements)
