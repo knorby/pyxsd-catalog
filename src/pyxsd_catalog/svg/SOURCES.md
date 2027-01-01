@@ -2,6 +2,11 @@
 
 ## Geometry operations
 
+- [SVG 2 §8, Coordinate Systems, Transformations and Units](https://www.w3.org/TR/2026/CR-SVG2-20261006/coords.html):
+  nested viewport mappings, alignment and user-unit context.
+- [CSS Transforms Level 1](https://www.w3.org/TR/css-transforms-1/):
+  affine list composition, homogeneous coordinates and 2D factorization.
+
 - [SVG 2 Appendix B.2](https://www.w3.org/TR/2026/CR-SVG2-20261006/implnote.html#ArcImplementationNotes):
   ellipse endpoint-to-center conversion and radius correction.
 - Gerald Farin, *Curves and Surfaces for CAGD*, 5th ed., chapters 3–5:
