@@ -51,8 +51,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PANDOC_MANIFESTS = ROOT / "src" / "pyxsd_catalog" / "pandoc" / "manifests"
 PANDOC_CONVERSION = PANDOC_MANIFESTS / "conversion.toml"
 NS = "catalog:pyxsd-catalog"
-XML_AST_ID = f"{NS}/format/pandoc-ast@1"
-JSON_AST_ID = f"{NS}/format/pandoc-json@1"
+XML_AST_ID = f"{NS}/format/pandoc-xml-ast@1"
+JSON_AST_ID = f"{NS}/format/pandoc-json-ast@1"
 DOCX_ID = f"{NS}/format/docx@1"
 DOCBOOK_ID = f"{NS}/format/docbook@1"
 XHTML_ID = f"{NS}/format/xhtml@1"
@@ -65,9 +65,8 @@ FORMULA = f"{NS}/formula/xhtml-docx@1"
 SCHEMA_RESOURCE = f"{NS}/resource/pandoc-xml-rnc@3.8"
 SCHEMA_REF = "resource/pandoc-xml-rnc@3.8"
 XHTML_PDF_TRANSFORM = f"{NS}/transform/xhtml-pdf@1"
-# Number of installed Pandoc edges that touch the XML AST node: three readers
-# into it, five writers out of it, and the two explicit XML/JSON AST edges.
-XML_AST_EDGE_COUNT = 9
+# Number of installed Pandoc edges that touch the XML AST node.
+XML_AST_EDGE_COUNT = 10
 
 XML_AST_FORMAT = FormatRef(
     "application/vnd.pandoc.ast+xml",
@@ -112,7 +111,7 @@ distribution = "foo-catalog"
 entry_point = "foo"
 capabilities = ["transform.foo"]
 
-[transforms.foo-pandoc-ast]
+[transforms.foo-pandoc-xml-ast]
 revision = "1"
 description = "Read Foo text into the validated Pandoc XML AST."
 input = "format/foo@1"
@@ -132,8 +131,8 @@ provider = "provider/foo@1"
 capability = "transform.foo"
 """
 
-SYNTHETIC_PDF_FORMULA = "catalog:pandoc-test/formula/synthetic-pandoc-ast-pdf@1"
-SYNTHETIC_PDF_TRANSFORM = "catalog:pandoc-test/transform/synthetic-pandoc-ast-pdf@1"
+SYNTHETIC_PDF_FORMULA = "catalog:pandoc-test/formula/synthetic-pandoc-xml-ast-pdf@1"
+SYNTHETIC_PDF_TRANSFORM = "catalog:pandoc-test/transform/synthetic-pandoc-xml-ast-pdf@1"
 SYNTHETIC_PDF_REQUIREMENT = "catalog:pandoc-test/requirement/synthetic-pdf-engine@1"
 # The synthetic edge declares its own local PDF-engine requirement: the
 # installed catalog ships no PDF writer edge and therefore no such record.
@@ -151,7 +150,7 @@ kind = "executable"
 requires = {{ executable = "tectonic" }}
 setup = {{ summary = "Install a PDF engine as a system executable; synthetic Pandoc PDF routes are blocked without a PDF engine.", package = "tectonic", channels = {{ brew = "brew install tectonic", manual = "https://pandoc.org/MANUAL.html#option--pdf-engine" }} }}
 
-[transforms.synthetic-pandoc-ast-pdf]
+[transforms.synthetic-pandoc-xml-ast-pdf]
 revision = "1"
 description = "Synthetic dependent edge used only to inspect display-only PDF-engine setup."
 input = "{XML_AST_ID}"
@@ -162,7 +161,7 @@ resources = {{ schema = "{SCHEMA_RESOURCE}" }}
 settings = {{ from = "xml", to = "pdf" }}
 modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1", "{SYNTHETIC_PDF_REQUIREMENT}"] }}]
 
-[formulas.synthetic-pandoc-ast-pdf]
+[formulas.synthetic-pandoc-xml-ast-pdf]
 revision = "1"
 input = "{XML_AST_ID}"
 output = "{PDF_ID}"
@@ -356,13 +355,17 @@ def _xml_ast_edges():
 def test_every_xml_ast_edge_declares_only_the_schema_resource():
     edges = _xml_ast_edges()
     assert len(edges) == XML_AST_EDGE_COUNT, sorted(edges)
+    assert edges["markdown-pandoc-xml-ast"]["settings"] == {"from": "markdown", "to": "xml"}
     # The remaining edges are the two JSON-only Markdown and XHTML edges.
     assert set(_source_transforms()) - set(edges) == {
-        "markdown-pandoc-json",
-        "pandoc-json-xhtml",
+        "markdown-pandoc-json-ast",
+        "pandoc-json-ast-xhtml",
     }
     for name, transform in edges.items():
         assert transform["resources"] == {"schema": SCHEMA_REF}, name
+        assert transform["modes"] == [
+            {"transport": "cli", "requirements": ["requirement/pandoc-xml@1"]}
+        ], name
         assert "schema" not in transform["settings"], name
     settings_lines = [
         line
@@ -432,8 +435,8 @@ def test_pandoc_formula_reports_the_grammar_once_as_a_direct_resource(
         assert route.resource_ids == (SCHEMA_RESOURCE,)
         assert route.state == "declared"
         assert [step.transform_id for step in route.steps] == [
-            f"{NS}/transform/xhtml-pandoc-ast@1",
-            f"{NS}/transform/pandoc-ast-docx@1",
+            f"{NS}/transform/xhtml-pandoc-xml-ast@1",
+            f"{NS}/transform/pandoc-xml-ast-docx@1",
         ]
         assert all(step.transform_id in xml_edges for step in route.steps)
         assert all(
@@ -460,11 +463,11 @@ def test_foo_reader_fans_out_to_every_compatible_pandoc_writer(
     pipeline = _pipeline(catalog, registry, store)
     document = _foo_document()
     targets = (
-        (DOCX_FORMAT, ("foo-pandoc-ast", "pandoc-ast-docx")),
-        (DOCBOOK_FORMAT, ("foo-pandoc-ast", "pandoc-ast-docbook")),
-        (XHTML_FORMAT, ("foo-pandoc-ast", "pandoc-ast-xhtml")),
-        (LATEX_FORMAT, ("foo-pandoc-ast", "pandoc-ast-latex")),
-        (JSON_AST_FORMAT, ("foo-pandoc-ast", "pandoc-ast-pandoc-json")),
+        (DOCX_FORMAT, ("foo-pandoc-xml-ast", "pandoc-xml-ast-docx")),
+        (DOCBOOK_FORMAT, ("foo-pandoc-xml-ast", "pandoc-xml-ast-docbook")),
+        (XHTML_FORMAT, ("foo-pandoc-xml-ast", "pandoc-xml-ast-xhtml")),
+        (LATEX_FORMAT, ("foo-pandoc-xml-ast", "pandoc-xml-ast-latex")),
+        (JSON_AST_FORMAT, ("foo-pandoc-xml-ast", "pandoc-xml-ast-pandoc-json-ast")),
     )
     for target, expected in targets:
         routes = pipeline.routes(document, target, source=FOO_FORMAT)
@@ -484,22 +487,49 @@ def test_direct_and_indirect_docbook_routes_are_both_returned(
     routes = pipeline.routes(_foo_document(), DOCBOOK_FORMAT, source=FOO_FORMAT)
     chains = {_chain(route) for route in routes.available}
     assert ("foo-docbook",) in chains
-    assert ("foo-pandoc-ast", "pandoc-ast-docbook") in chains
+    assert ("foo-pandoc-xml-ast", "pandoc-xml-ast-docbook") in chains
     assert len(routes.available) == 2
     direct = next(route for route in routes.available if _chain(route) == ("foo-docbook",))
     indirect = next(
         route
         for route in routes.available
-        if _chain(route) == ("foo-pandoc-ast", "pandoc-ast-docbook")
+        if _chain(route) == ("foo-pandoc-xml-ast", "pandoc-xml-ast-docbook")
     )
     assert direct.step_transports == ("in-process",)
     assert indirect.step_transports == ("cli", "cli")
     assert [
         (str(step.transform_id), str(step.output_format.catalog_id)) for step in indirect.steps
     ] == [
-        ("catalog:foo-catalog/transform/foo-pandoc-ast@1", XML_AST_ID),
-        (f"{NS}/transform/pandoc-ast-docbook@1", DOCBOOK_ID),
+        ("catalog:foo-catalog/transform/foo-pandoc-xml-ast@1", XML_AST_ID),
+        (f"{NS}/transform/pandoc-xml-ast-docbook@1", DOCBOOK_ID),
     ]
+
+
+def test_markdown_pandoc_xml_ast_formula_preserves_direct_and_json_mediated_routes(
+    fake_pandoc_tools, seeded_store
+):
+    catalog, store = seeded_store
+    pipeline = _pipeline(catalog, ProviderRegistry(catalog=catalog), store)
+    markdown = FormatRef(
+        "text/markdown", catalog_id=f"{NS}/format/markdown@1", representation="xdm-sequence"
+    )
+    document = PipelineDocument(
+        as_xdm("# Example"), markdown, provenance=DocumentProvenance(SourceRef("example.md"))
+    )
+    target = FormatRef(
+        "application/vnd.pandoc.ast+xml",
+        catalog_id=f"{NS}/format/pandoc-xml-ast@1",
+        representation="xdm-document",
+    )
+    routes = pipeline.routes(
+        document, target, source=markdown, formula=f"{NS}/formula/pandoc-xml-ast@1"
+    )
+    chains = {_chain(route) for route in routes.available}
+    assert ("markdown-pandoc-xml-ast",) in chains
+    assert ("markdown-pandoc-json-ast", "pandoc-json-ast-pandoc-xml-ast") in chains
+    for name in ("pandoc-ast", "pandoc-json"):
+        with pytest.raises(KeyError):
+            catalog.get(f"{NS}/format/{name}@1")
 
 
 def test_json_and_xml_ast_formats_remain_distinct_with_explicit_conversion_edges(
@@ -522,14 +552,14 @@ def test_json_and_xml_ast_formats_remain_distinct_with_explicit_conversion_edges
     assert catalog.get(JSON_AST_ID).suggested_schemas == ()
 
     to_json = pipeline.routes(xml_ast, JSON_AST_FORMAT, source=XML_AST_FORMAT)
-    assert [_chain(route) for route in to_json.available] == [("pandoc-ast-pandoc-json",)]
+    assert [_chain(route) for route in to_json.available] == [("pandoc-xml-ast-pandoc-json-ast",)]
     to_xml = pipeline.routes(json_ast, XML_AST_FORMAT, source=JSON_AST_FORMAT)
     to_xml_chains = {_chain(route) for route in to_xml.available}
-    assert ("pandoc-json-pandoc-ast",) in to_xml_chains
+    assert ("pandoc-json-ast-pandoc-xml-ast",) in to_xml_chains
     # The parallel indirect path through XHTML remains visible alongside the direct edge.
-    assert ("pandoc-json-xhtml", "xhtml-pandoc-ast") in to_xml_chains
+    assert ("pandoc-json-ast-xhtml", "xhtml-pandoc-xml-ast") in to_xml_chains
     json_routes = pipeline.routes(_xhtml_document(), JSON_AST_FORMAT, source=XHTML_FORMAT)
-    assert ("xhtml-pandoc-ast", "pandoc-ast-pandoc-json") in {
+    assert ("xhtml-pandoc-xml-ast", "pandoc-xml-ast-pandoc-json-ast") in {
         _chain(route) for route in json_routes.available
     }
 
@@ -553,7 +583,7 @@ def test_json_and_xml_ast_formats_remain_distinct_with_explicit_conversion_edges
         **formats,
     )
     direct_xml_route = next(
-        route for route in to_xml.available if _chain(route) == ("pandoc-json-pandoc-ast",)
+        route for route in to_xml.available if _chain(route) == ("pandoc-json-ast-pandoc-xml-ast",)
     )
     converted_xml = pipeline.run_route(direct_xml_route, json_ast).final_document
     assert converted_xml.format.catalog_id == XML_AST_FORMAT.catalog_id
@@ -688,8 +718,8 @@ def test_missing_pdf_engine_setup_is_display_only_and_blocks_only_synthetic_edge
         route.state == "available"
         and tuple(step.transform_id for step in route.steps)
         == (
-            f"{NS}/transform/xhtml-pandoc-ast@1",
-            f"{NS}/transform/pandoc-ast-docx@1",
+            f"{NS}/transform/xhtml-pandoc-xml-ast@1",
+            f"{NS}/transform/pandoc-xml-ast-docx@1",
         )
         for route in docx_report.routes
     ), docx_routes
@@ -713,10 +743,10 @@ def test_installed_catalog_never_advertises_a_pandoc_pdf_route(fake_pandoc_tools
         assert steps[-1] == XHTML_PDF_TRANSFORM, steps
         assert steps[-2] == f"{NS}/transform/xhtml-resources@1", steps
         assert any(name.endswith("-xhtml@1") for name in steps[:-2]), steps
-        assert not any(step.endswith("/transform/pandoc-ast-pdf@1") for step in steps), steps
+        assert not any(step.endswith("/transform/pandoc-xml-ast-pdf@1") for step in steps), steps
     assert routes.available or routes.blocked
     with pytest.raises(KeyError):
-        catalog.get(f"{NS}/transform/pandoc-ast-pdf@1")
+        catalog.get(f"{NS}/transform/pandoc-xml-ast-pdf@1")
 
 
 def test_no_authored_conversion_chains_or_implementation_records(foo_catalog):
@@ -730,7 +760,7 @@ def test_no_authored_conversion_chains_or_implementation_records(foo_catalog):
     assert formula.guarantees == ()
     from pyxsd.catalog import CatalogIdentityError
 
-    for name in ("xhtml-to-pandoc-ast", "pandoc-ast-to-docx"):
+    for name in ("xhtml-to-pandoc-xml-ast", "pandoc-xml-ast-to-docx"):
         with pytest.raises(KeyError):
             catalog.get(f"{NS}/transform/{name}@2")
     with pytest.raises(CatalogIdentityError):

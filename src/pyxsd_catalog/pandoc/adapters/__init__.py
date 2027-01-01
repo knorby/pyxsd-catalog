@@ -30,7 +30,7 @@ from pyxsd_catalog.pandoc.conversion import (
 )
 
 from .adapter import (
-    PANDOC_AST_FORMAT,
+    PANDOC_JSON_AST_FORMAT,
     PANDOC_XML_AST_FORMAT,
     PandocExportAdapter,
     PandocImportAdapter,
@@ -41,7 +41,7 @@ from .adapter import (
 )
 
 __all__ = [
-    "PANDOC_AST_FORMAT",
+    "PANDOC_JSON_AST_FORMAT",
     "PANDOC_XML_AST_FORMAT",
     "PandocExportAdapter",
     "PandocImportAdapter",

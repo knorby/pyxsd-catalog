@@ -169,10 +169,15 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         embedded = sorted(name for name in names if "/assets/" in name)
-        # The only other embedded asset is the shared XHTML default stylesheet,
-        # declared by xhtml/manifests/publication.toml.
+        # The other embedded assets are the shared XHTML stylesheet and the
+        # CommonMark grammar, each declared by its owning family.
         assert embedded == sorted(
-            f"pyxsd_catalog/{path}" for path in (*ASSETS, "xhtml/assets/package.css")
+            f"pyxsd_catalog/{path}"
+            for path in (
+                *ASSETS,
+                "commonmark/assets/commonmark-gfm.rnc",
+                "xhtml/assets/package.css",
+            )
         )
         for path, expected in ASSETS.items():
             assert digest(archive.read(f"pyxsd_catalog/{path}")) == expected

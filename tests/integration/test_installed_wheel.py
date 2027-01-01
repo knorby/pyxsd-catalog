@@ -32,9 +32,11 @@ from source_inventory import (
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "pyxsd_catalog"
 NAMESPACE = "catalog:pyxsd-catalog"
-BACKENDS = ("html5lib", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint")
-FORBIDDEN_DISTRIBUTIONS = (
+BACKENDS = ("html5lib", "markdown-it", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint")
+FORBIDDEN_IMPORTS = (
     "html5lib",
+    "linkify_it",
+    "markdown_it",
     "mcp",
     "numpy",
     "pypdfium2",
@@ -52,6 +54,7 @@ CATALOG_POINT = ENTRY_POINTS["pyxsd.catalog"]["pyxsd-catalog"]
 
 DISCOVERY = """
 import socket, subprocess, sys, tomllib
+from io import BytesIO
 from importlib.metadata import entry_points, metadata, version
 from importlib.util import find_spec
 from pathlib import Path
@@ -136,6 +139,10 @@ for formula in formulas.split(","):
     assert report.candidates and all(candidate.state == "declared" for candidate in report.candidates)
     assert all(candidate.instructions for candidate in report.candidates), formula
 assert sorted(name for name in sys.modules if name.startswith("pyxsd_catalog")) == ["pyxsd_catalog", "pyxsd_catalog.catalog"]
+schema = catalog.schema_source("catalog:pyxsd-catalog/schema/commonmark-gfm@1").compile()
+xml = b'<document xmlns="urn:pyxsd-catalog:commonmark:1" preset="gfm-like"><paragraph><text>Example</text></paragraph></document>'
+assert schema.parse(BytesIO(xml)).is_valid
+assert all(name not in sys.modules for name in ABSENT)
 assert not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
 print("discovered", len(catalog_sources), "manifests and", len(ids), "records")
 """
@@ -245,7 +252,7 @@ def test_installed_wheel_discovers_the_family_catalog_without_backends(installed
         f"BINDINGS = {BINDINGS!r}\n"
         f"CATALOG_POINT = {CATALOG_POINT!r}\n"
         f"BACKENDS = {BACKENDS!r}\n"
-        f"ABSENT = {FORBIDDEN_DISTRIBUTIONS!r}\n" + DISCOVERY
+        f"ABSENT = {FORBIDDEN_IMPORTS!r}\n" + DISCOVERY
     )
     completed = run(
         str(python),
@@ -359,6 +366,6 @@ def test_installed_base_wheel_reports_missing_backends_without_installing(instal
         "-I",
         "-c",
         "import sys; from importlib.util import find_spec; "
-        f"assert all(find_spec(name) is None for name in {FORBIDDEN_DISTRIBUTIONS!r}); print('absent')",
+        f"assert all(find_spec(name) is None for name in {FORBIDDEN_IMPORTS!r}); print('absent')",
     )
     assert "absent" in still_absent.stdout

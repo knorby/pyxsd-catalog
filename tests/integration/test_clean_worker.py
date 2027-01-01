@@ -37,12 +37,18 @@ PDF = f"{NS}/format/pdf@1"
 DOCX = f"{NS}/format/docx@1"
 SVG_PDF_FORMULA = f"{NS}/formula/svg-pdf@1"
 XHTML_PDF = f"{NS}/transform/xhtml-pdf@1"
-XHTML_PANDOC_AST = f"{NS}/transform/xhtml-pandoc-ast@1"
-PANDOC_AST_DOCX = f"{NS}/transform/pandoc-ast-docx@1"
+XHTML_PANDOC_AST = f"{NS}/transform/xhtml-pandoc-xml-ast@1"
+PANDOC_AST_DOCX = f"{NS}/transform/pandoc-xml-ast-docx@1"
 WEASYPRINT_PYTHON = f"{NS}/requirement/weasyprint-python@1"
 WEASYPRINT_CLI = f"{NS}/requirement/weasyprint-cli@1"
 WEASYPRINT_RUNNER = f"{NS}/requirement/weasyprint-runner@1"
 PANDOC_XML = f"{NS}/requirement/pandoc-xml@1"
+MARKDOWN_IT = f"{NS}/requirement/markdown-it-python@1"
+MARKDOWN_COMMONMARK = f"{NS}/transform/markdown-commonmark@1"
+MARKDOWN_GUIDE = (
+    "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[markdown-it]' pyxsd-mcp",
+    'pip install "pyxsd-catalog[markdown-it]"',
+)
 # Display-only guidance copied from the requirement records; core renders the
 # install channel of the host platform only.
 WEASYPRINT_EXTRA_GUIDE = (
@@ -77,21 +83,37 @@ DOCUMENT = (
 )
 CSS = "@page { size: 10cm 10cm; margin: 0; }\nbody { color: #1f4e79; }\n"
 ARTICLE = '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Notes</p></body></html>'
-FILES = {"invoice.xhtml": DOCUMENT, "styles/invoice.css": CSS, "article.xhtml": ARTICLE}
-# One route per external provider: the shared XHTML package rendered by the
-# WeasyPrint edge, and an XHTML document read and written by Pandoc edges.
-# (document, source format, target format, transforms, step transports)
-PDF_ROUTE = ("invoice.xhtml", XHTML_PACKAGE, PDF, (XHTML_PDF,), ("in-process",))
+FILES = {
+    "invoice.xhtml": DOCUMENT,
+    "styles/invoice.css": CSS,
+    "article.xhtml": ARTICLE,
+    "article.md": "# Notes",
+}
+# (document, source format, target format, transforms, step transports, output)
+PDF_ROUTE = ("invoice.xhtml", XHTML_PACKAGE, PDF, (XHTML_PDF,), ("in-process",), "out.pdf")
 DOCX_ROUTE = (
     "article.xhtml",
     XHTML,
     DOCX,
     (XHTML_PANDOC_AST, PANDOC_AST_DOCX),
     ("cli", "cli"),
+    "out.docx",
 )
-ROUTES = (PDF_ROUTE, DOCX_ROUTE)
+COMMONMARK_ROUTE = (
+    "article.md",
+    f"{NS}/format/markdown@1",
+    f"{NS}/format/commonmark@1",
+    (MARKDOWN_COMMONMARK,),
+    ("in-process",),
+    "out.commonmark.xml",
+)
+ROUTES = (PDF_ROUTE, DOCX_ROUTE, COMMONMARK_ROUTE)
 # Transports whose requirements the setup report lists for each route.
-SETUP_TRANSPORTS = {PDF_ROUTE: {"cli", "in-process", "runner"}, DOCX_ROUTE: {"cli"}}
+SETUP_TRANSPORTS = {
+    PDF_ROUTE: {"cli", "in-process", "runner"},
+    DOCX_ROUTE: {"cli"},
+    COMMONMARK_ROUTE: {"in-process"},
+}
 # (requirement, layer, state, evidence fragment, guidance commands) of every
 # declared mode requirement. In the clean worker no provider is loaded:
 # executables stay unverified and Python backends are judged from
@@ -106,6 +128,7 @@ CLEAN_SETUP = {
         (PANDOC_XML, "non-python", *UNVERIFIED, PANDOC_GUIDE),
         (PANDOC_XML, "non-python", *UNVERIFIED, PANDOC_GUIDE),
     ),
+    COMMONMARK_ROUTE: ((MARKDOWN_IT, "python", "missing", "extra markdown-it", MARKDOWN_GUIDE),),
 }
 # The same requirements once trusted-local execution has loaded the providers
 # and rechecked them: the missing executable and the missing extra stay blocked.
@@ -130,6 +153,9 @@ TRUSTED_SETUP = {
     DOCX_ROUTE: (
         (PANDOC_XML, "non-python", "missing", PANDOC_MISSING, PANDOC_GUIDE),
         (PANDOC_XML, "non-python", "missing", PANDOC_MISSING, PANDOC_GUIDE),
+    ),
+    COMMONMARK_ROUTE: (
+        (MARKDOWN_IT, "python", "incompatible", "Install the markdown-it extra", MARKDOWN_GUIDE),
     ),
 }
 
@@ -253,7 +279,7 @@ async def _workspace(client) -> str:
 
 async def _blocked_route(client, workspace: str, route) -> tuple[dict, dict]:
     """Discover and run one route; return its candidate and the run result."""
-    document, source_format, target_format, transforms, transports = route
+    document, source_format, target_format, transforms, transports, output = route
     request = {
         "workspace_id": workspace,
         "document": {"path": document},
@@ -279,7 +305,7 @@ async def _blocked_route(client, workspace: str, route) -> tuple[dict, dict]:
             f"'{probe['remediation']['adapter_id']}' in the group 'pyxsd.providers'"
         )
     run = await client.call_tool(
-        "pyxsd_pipeline_run", {**request, "route_id": candidate["id"], "outputs": ["out.pdf"]}
+        "pyxsd_pipeline_run", {**request, "route_id": candidate["id"], "outputs": [output]}
     )
     assert run.is_error and run.structured_content["artifacts"] == []
     fault = _fault(run)
@@ -342,6 +368,8 @@ def test_clean_worker_blocks_external_providers_without_install(tmp_path, launch
     assert provider["adapter_id"] == "pandoc"
     # The missing system executable is reported beside its provider.
     assert executable["summary"].startswith(f"{PANDOC_XML}: {PANDOC_MISSING}. Install Pandoc 3.8")
+    (markdown_it,) = remediations[MARKDOWN_COMMONMARK]
+    assert markdown_it["adapter_id"] == "markdown-it"
 
 
 def test_clean_worker_trusted_local_refuses_external_routes_without_retry(
@@ -366,8 +394,10 @@ def test_clean_worker_trusted_local_refuses_external_routes_without_retry(
         summary = _fault(run)["details"]["error"]["remediation"]["summary"]
         if route is PDF_ROUTE:
             assert summary == WEASYPRINT_ADAPTER_SUMMARY
-        else:
+        elif route is DOCX_ROUTE:
             assert summary.startswith("Install Pandoc 3 or later")
+        else:
+            assert "pyxsd-catalog[markdown-it]" in summary
     assert (
         _fault(clean[DOCX_ROUTE][1])["details"]["error"]["remediation"]["summary"]
         != _fault(trusted[DOCX_ROUTE][1])["details"]["error"]["remediation"]["summary"]

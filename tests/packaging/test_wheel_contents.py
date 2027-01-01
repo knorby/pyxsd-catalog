@@ -54,6 +54,12 @@ HTML_MODULES = (
     "html/adapters/__init__.py",
     "html/adapters/html5lib.py",
 )
+COMMONMARK_MODULES = (
+    "commonmark/__init__.py",
+    "commonmark/ast.py",
+    "commonmark/adapters/__init__.py",
+    "commonmark/adapters/adapter.py",
+)
 # SVG family modules: the import-free adapters package, binding integration,
 # and two family-local provider modules.
 SVG_MODULES = (
@@ -113,6 +119,7 @@ RETIRED_XHTML_FILES = (
 MIGRATED_SCHEMAS = (
     "bpmn",
     "citygml",
+    "commonmark",
     "musicxml",
     "opendrive",
     "pandoc",
@@ -122,6 +129,7 @@ MIGRATED_SCHEMAS = (
 )
 BACKEND_DEPENDENCIES = {
     "html5lib": ["html5lib>=1.1"],
+    "markdown-it": ["markdown-it-py>=4,<5", "linkify-it-py>=1,<3"],
     "numpy": ["numpy>=2,<3"],
     "reportlab": ["reportlab>=5,<6"],
     "scipy": ["scipy>=1.14,<2"],
@@ -261,7 +269,7 @@ def test_source_bare_formats_share_one_manifest_and_no_package_init():
                 if kind == "formats" and "/pandoc/" in path:
                     pandoc_formats.add(f"{name}@{record['revision']}")
     assert len(identities) == len(set(identities))
-    assert pandoc_formats == {"pandoc-ast@1", "pandoc-json@1"}
+    assert pandoc_formats == {"pandoc-xml-ast@1", "pandoc-json-ast@1"}
 
     package = ROOT / "src" / "pyxsd_catalog"
     assert not (package / "pdf").exists()
@@ -358,7 +366,7 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
                 archive.read(f"pyxsd_catalog/{name}")
                 == (source_root / "pyxsd_catalog" / name).read_bytes()
             )
-        for name in HTML_MODULES:
+        for name in (*HTML_MODULES, *COMMONMARK_MODULES):
             assert (
                 archive.read(f"pyxsd_catalog/{name}")
                 == (source_root / "pyxsd_catalog" / name).read_bytes()
@@ -384,7 +392,9 @@ def test_wheel_contains_generic_source_and_migrated_family_manifests(distributio
             if target.startswith("pyxsd_catalog.adapters")
         ]
         metadata = archive.read(f"{DIST_INFO}/METADATA").decode("utf-8")
-        assert read_metadata_extras(metadata) == BACKEND_DEPENDENCIES
+        assert {k: sorted(v) for k, v in read_metadata_extras(metadata).items()} == {
+            k: sorted(v) for k, v in BACKEND_DEPENDENCIES.items()
+        }
         assert "Provides-Extra: xrechnung" not in metadata
         assert "extra == 'xrechnung'" not in metadata
 

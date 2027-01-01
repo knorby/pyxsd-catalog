@@ -120,7 +120,7 @@ def test_pandoc_package_reexports_provider_adapters_and_conversion_types():
     assert package.PandocExportAdapter is adapter.PandocExportAdapter
     assert package.PandocJsonToXmlAdapter is adapter.PandocJsonToXmlAdapter
     assert package.PandocXmlToJsonAdapter is adapter.PandocXmlToJsonAdapter
-    assert package.PANDOC_AST_FORMAT is adapter.PANDOC_AST_FORMAT
+    assert package.PANDOC_JSON_AST_FORMAT is adapter.PANDOC_JSON_AST_FORMAT
     assert package.PANDOC_XML_AST_FORMAT is adapter.PANDOC_XML_AST_FORMAT
     assert package.PandocLimits is direct.PandocLimits
     assert package.PandocXmlValidator is adapter.PandocXmlValidator
@@ -290,6 +290,10 @@ FAMILY_MODULES_WITHOUT_OPTIONAL_RENDERERS = (
     "pyxsd_catalog.bpmn",
     "pyxsd_catalog.catalog",
     "pyxsd_catalog.citygml",
+    "pyxsd_catalog.commonmark",
+    "pyxsd_catalog.commonmark.adapters",
+    "pyxsd_catalog.commonmark.adapters.adapter",
+    "pyxsd_catalog.commonmark.ast",
     "pyxsd_catalog.html",
     "pyxsd_catalog.html.adapters",
     "pyxsd_catalog.html.adapters.html5lib",
@@ -351,7 +355,8 @@ def test_family_modules_import_without_optional_renderers():
         "loaded = sorted(\n"
         "    name\n"
         "    for name in sys.modules\n"
-        "    if name.split('.')[0] in {'reportlab', 'weasyprint', 'html5lib', 'mcp', 'pypdfium2'}\n"
+        "    if name.split('.')[0] in {'reportlab', 'weasyprint', 'html5lib', 'mcp', 'pypdfium2', "
+        "'markdown_it', 'linkify_it'}\n"
         ")\n"
         "print(json.dumps({'loaded': loaded}))\n"
     )

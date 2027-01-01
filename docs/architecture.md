@@ -43,6 +43,7 @@ bpmn/ citygml/ musicxml/ opendrive/      manifests/schema.toml
 ubl/                                    manifests/{schema,operations}.toml, invoice.py, projections.py, extensions.py
 xrechnung/                              manifests/{validation,publication}.toml, assets/, adapters/, runners/, presentation.py
 pandoc/                                 manifests/{conversion,xml,operations}.toml, ast.py, conversion.py, extensions.py, adapters/
+commonmark/                             manifests/{schema,provider}.toml, ast.py, assets/, adapters/
 svg/                                    manifests/{schema,operations,publication}.toml, geometry.py, references.py, validation.py, publication.py, extensions.py, adapters/
 xhtml/                                  manifests/{format,publication}.toml, assets/, adapters/, runners/
 html/                                   manifests/{format,provider}.toml, recovery.py, adapters/
@@ -201,6 +202,18 @@ family declares one reader edge per source format and one writer edge per
 target format around the XML AST node, so adding one reader makes its source
 reachable through every compatible writer without N-by-M workflow records; each
 XML AST edge names the pinned validation grammar as its one `schema` resource.
+The preferred Pandoc model is `format/pandoc-xml-ast@1`. The distinct
+`format/pandoc-json-ast@1` has direct reader/writer edges and conversions in
+both directions; the Markdown XML formula exposes its direct and indirect
+routes separately.
+
+The CommonMark family reads the same `format/markdown@1` input. Its parser
+projects `gfm-like` tokens into an element-only XML AST, preserving order and
+source-line ranges and keeping raw HTML as character data. The family-local
+`markdown-it` provider validates the exact serialization against the embedded RELAX NG
+grammar. `schema/commonmark-gfm@1` is independently available through the
+catalog schema API without the parser extra.
+
 The SVG PDF goal is satisfied by the discovered chain SVG to the shared
 `format/xhtml-package@1` node and the shared `transform/xhtml-pdf@1` edge. The
 XRechnung producer emits a self-contained XHTML page with its print rules

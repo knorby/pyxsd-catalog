@@ -1,7 +1,7 @@
 catalog_version = 1
 manifest_id = "pandoc/xml"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-31.1"
+manifest_revision = "2027-01-01"
 
 # The validation grammar is derived in memory from the pinned upstream grammar.
 
@@ -14,7 +14,7 @@ media_type = "application/relax-ng-compact-syntax"
 license = "GPL-2.0-or-later"
 role = "Upstream Pandoc XML grammar"
 
-[formats.pandoc-ast]
+[formats.pandoc-xml-ast]
 revision = "1"
 description = "Pandoc XML AST with an unnamespaced Pandoc root and an api-version attribute."
 representation = "xdm-document"

@@ -179,7 +179,7 @@ setup = {{ summary = "Install a PDF engine; the synthetic Foo PDF edge is blocke
 revision = "1"
 description = "Synthetic SVG reader into the installed Pandoc XML AST node."
 input = "{SVG_FORMAT_ID}"
-output = "{NS}/format/pandoc-ast@1"
+output = "{NS}/format/pandoc-xml-ast@1"
 provider = "{NS}/provider/pandoc@1"
 capability = "transform.pandoc"
 resources = {{ schema = "{NS}/resource/pandoc-xml-rnc@3.8" }}
@@ -190,7 +190,7 @@ modes = [{{ transport = "cli", requirements = ["{NS}/requirement/pandoc-xml@1"] 
 [transforms.foo-pandoc-pdf]
 revision = "1"
 description = "Synthetic Pandoc AST-to-PDF edge for independent candidate discovery."
-input = "{NS}/format/pandoc-ast@1"
+input = "{NS}/format/pandoc-xml-ast@1"
 output = "{PDF_FORMAT_ID}"
 provider = "{NS}/provider/pandoc@1"
 capability = "transform.pandoc"
@@ -927,7 +927,7 @@ def test_direct_and_indirect_svg_pdf_candidates_are_all_retained(catalog, svg_ca
         representation="binary",
     )
     pandoc_routes = pipeline.routes(document, docx_format, source=SVG_FORMAT)
-    pandoc_candidate = _find(pandoc_routes, ("foo-svg-pandoc", "pandoc-ast-docx"))
+    pandoc_candidate = _find(pandoc_routes, ("foo-svg-pandoc", "pandoc-xml-ast-docx"))
     assert pandoc_candidate.formula_id is None
     if pandoc_candidate.status == "blocked":
         assert pandoc_candidate.remediation
@@ -945,7 +945,7 @@ FOO_PDF_CHAINS = {
     ),
     (
         "catalog:foo-catalog/transform/foo-svg-xhtml@1",
-        f"{NS}/transform/xhtml-pandoc-ast@1",
+        f"{NS}/transform/xhtml-pandoc-xml-ast@1",
         "catalog:foo-catalog/transform/foo-pandoc-pdf@1",
     ),
     (
@@ -954,14 +954,14 @@ FOO_PDF_CHAINS = {
     ),
     (
         "catalog:foo-catalog/transform/foo-svg-pandoc@1",
-        f"{NS}/transform/pandoc-ast-xhtml@1",
+        f"{NS}/transform/pandoc-xml-ast-xhtml@1",
         XHTML_RESOURCES_TRANSFORM_ID,
         XHTML_PDF_TRANSFORM_ID,
     ),
     (
         "catalog:foo-catalog/transform/foo-svg-pandoc@1",
-        f"{NS}/transform/pandoc-ast-pandoc-json@1",
-        f"{NS}/transform/pandoc-json-xhtml@1",
+        f"{NS}/transform/pandoc-xml-ast-pandoc-json-ast@1",
+        f"{NS}/transform/pandoc-json-ast-xhtml@1",
         XHTML_RESOURCES_TRANSFORM_ID,
         XHTML_PDF_TRANSFORM_ID,
     ),
@@ -1050,7 +1050,7 @@ def test_release_selection_uses_complete_core_eligibility_for_svg_routes(
         ]
 
     assert unrelated(selections) == unrelated(installed)
-    assert len(unrelated(installed)) == 3
+    assert len(unrelated(installed)) == 7
 
     # The PNG route is eligible but blocked while resvg is missing locally.
     empty = tmp_path / "empty-bin"

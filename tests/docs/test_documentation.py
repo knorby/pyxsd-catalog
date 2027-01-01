@@ -49,7 +49,15 @@ from source_inventory import example_notices, family_names, manifests, root_mani
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 GUIDANCE_DOCUMENTS = ("README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/architecture.md")
-BACKEND_EXTRAS = {"html5lib", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint"}
+BACKEND_EXTRAS = {
+    "html5lib",
+    "markdown-it",
+    "numpy",
+    "reportlab",
+    "scipy",
+    "tinycss2",
+    "weasyprint",
+}
 
 RETIRED_TOKENS = (
     "pyxsd.official",
@@ -223,7 +231,7 @@ def test_extra_scanner_rejects_format_named_extras(text):
 
 def test_scanners_accept_the_final_model_examples():
     clean = (
-        "pyxsd-catalog[html5lib], pyxsd-catalog[reportlab], pyxsd-catalog[weasyprint]\n"
+        "pyxsd-catalog[html5lib], pyxsd-catalog[markdown-it], pyxsd-catalog[reportlab], pyxsd-catalog[weasyprint]\n"
         "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1 lock_version = 1\n"
         'Catalog.schema_source(...).compile(extensions="declared")\n'
         # The shared bare-format manifest is the current layout, not the retired
@@ -745,8 +753,8 @@ def test_selected_bundle_notices_and_licenses_follow_their_own_resource_closure(
         bundle,
         catalog=catalog,
         transforms=(
-            "catalog:pyxsd-catalog/transform/xhtml-pandoc-ast@1",
-            "catalog:pyxsd-catalog/transform/pandoc-ast-docx@1",
+            "catalog:pyxsd-catalog/transform/xhtml-pandoc-xml-ast@1",
+            "catalog:pyxsd-catalog/transform/pandoc-xml-ast-docx@1",
         ),
         extension_policy="off",
     )
@@ -937,6 +945,26 @@ def test_agents_file_keeps_durable_rules_and_drops_temporary_working_notes():
     # stability begins or which tag lacks which package.
     assert "## release status" not in lowered
     assert "last release" not in lowered
+
+
+def test_docs_describe_commonmark_and_both_named_pandoc_models():
+    readme = _text("README.md")
+    for name in (
+        "`markdown-it`",
+        "markdown-it-py",
+        "linkify-it-py",
+        "format/commonmark@1",
+        "schema/commonmark-gfm@1",
+        "pyxsd_catalog.commonmark.adapters:provider",
+    ):
+        assert name in readme
+    architecture = _text("docs/architecture.md")
+    assert "format/pandoc-xml-ast@1" in architecture
+    assert "format/pandoc-json-ast@1" in architecture
+    assert "preferred" in architecture and "embedded RELAX NG" in architecture
+    assert "preferred Pandoc XML AST" in _text("AGENTS.md")
+    assert "`format/pandoc-json-ast@1`" in _text("CHANGELOG.md")
+    assert "CommonMark/GFM" in _text("CHANGELOG.md")
 
 
 def test_readme_documents_current_route_and_resource_contracts():

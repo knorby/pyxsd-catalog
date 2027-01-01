@@ -53,8 +53,9 @@ for every format node, transform edge, formula, and discovered route.
 The installed records include UBL 2.3 invoice schemas and invoice operations,
 an XRechnung validation profile and PDF publication, verified MusicXML 4.0,
 BPMN 2.0, CityGML 2.0/GML 3.1.1, and OpenDRIVE 1.4/1.5/1.7 resources with OASIS
-mappings, optional HTML recovery and Pandoc reader/writer edges, the dated W3C
-SVG Tiny 1.2 grammar, local geometry operations for Tiny and lexical SVG 2, and independent SVG PNG
+mappings, optional HTML recovery, native CommonMark/GFM and Pandoc
+reader/writer edges, the dated W3C SVG Tiny 1.2 grammar, local geometry
+operations for Tiny and lexical SVG 2, and independent SVG PNG
 (`resvg`) and PDF (XHTML package plus WeasyPrint) publication goals. The
 runnable [SVG example family](examples/svg/README.md) exercises schema-only
 use, operations, discovered routes, locks, and the Python, CLI, and MCP
@@ -80,14 +81,30 @@ $ uv build
 $ uv pip install "$PYXSD_WHEEL" dist/pyxsd_catalog-0.1.0-py3-none-any.whl
 ```
 
-The base wheel registers records without importing optional renderers. The
+The base wheel registers records without importing optional backends. The
 extras name installable Python backends only: `html5lib` for HTML recovery,
+`markdown-it` for CommonMark/GFM parsing with `markdown-it-py` and `linkify-it-py`,
 `reportlab` for direct invoice PDF, `weasyprint` for XHTML package PDF,
 `tinycss2` for SVG Color 4 paint interpretation, `numpy` for batched SVG
 segment sampling, and `scipy` for batched SVG distance inversion.
 Pandoc and resvg are external executables that you provision yourself; see
 [Contributing](CONTRIBUTING.md) for candidate tests and
 [Architecture](docs/architecture.md) for the API and provisioning boundaries.
+
+## Parse Markdown
+
+`formula/commonmark@1` parses the shared `format/markdown@1` input into
+`format/commonmark@1`, an XML syntax tree with ordered inline content,
+source-line ranges, tables, strikethrough, and autolinks. Install
+`pyxsd-catalog[markdown-it]` for the transform or call `parse_commonmark`
+from `pyxsd_catalog.commonmark` in Python. The packaged
+`schema/commonmark-gfm@1` compiles offline through `Catalog.schema_source(...)`
+and validates existing CommonMark XML without either parser package.
+
+For Pandoc workflows, `formula/pandoc-xml-ast@1` targets the preferred
+schema-validated `format/pandoc-xml-ast@1`. The distinct
+`format/pandoc-json-ast@1` remains directly available and can also be converted
+to and from the XML AST.
 
 ## Inspect the collection
 
@@ -596,6 +613,7 @@ builders through these entry points:
 | --- | --- | --- |
 | `pyxsd.catalog` | `pyxsd-catalog` | `pyxsd_catalog.catalog:source` |
 | `pyxsd.providers` | `html5lib` | `pyxsd_catalog.html.adapters.html5lib:provider` |
+| `pyxsd.providers` | `markdown-it` | `pyxsd_catalog.commonmark.adapters:provider` |
 | `pyxsd.providers` | `pandoc` | `pyxsd_catalog.pandoc.adapters:provider` |
 | `pyxsd.providers` | `resvg` | `pyxsd_catalog.svg.adapters.resvg:provider` |
 | `pyxsd.providers` | `svg-xhtml` | `pyxsd_catalog.svg.adapters.xhtml:provider` |

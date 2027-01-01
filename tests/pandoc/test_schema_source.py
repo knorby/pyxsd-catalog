@@ -67,8 +67,8 @@ NAMESPACE = "pyxsd-catalog"
 NS = f"catalog:{NAMESPACE}"
 RETIRED_RECORDS = (f"{NS}/schema/pandoc-xml@1", f"{NS}/resource/pandoc-xml-validation-rnc@2")
 UPSTREAM_ID = f"{NS}/resource/pandoc-xml-rnc@3.8"
-XML_FORMAT_ID = f"{NS}/format/pandoc-ast@1"
-JSON_FORMAT_ID = f"{NS}/format/pandoc-json@1"
+XML_FORMAT_ID = f"{NS}/format/pandoc-xml-ast@1"
+JSON_FORMAT_ID = f"{NS}/format/pandoc-json-ast@1"
 PROVIDER_ID = f"{NS}/provider/pandoc@1"
 COLLECTION_KEY = f"{NAMESPACE}:pandoc@1"
 ENTRY_NAME = "pandoc"
@@ -350,7 +350,7 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
     with pytest.raises(KeyError):
         catalog.get(f"{NS}/requirement/pandoc-pdf-engine@1")
     with pytest.raises(KeyError):
-        catalog.get(f"{NS}/transform/pandoc-ast-pdf@1")
+        catalog.get(f"{NS}/transform/pandoc-xml-ast-pdf@1")
     assert not any(
         isinstance(record, TransformRecord)
         and str(record.output.to_id()) == f"{NS}/format/pdf@1"
@@ -360,58 +360,63 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
 
     # Reader edges converge on the one XML AST node; writer edges diverge from it.
     expected_edges = {
-        "xhtml-pandoc-ast": (
+        "markdown-pandoc-xml-ast": (
+            "format/markdown@1",
+            "format/pandoc-xml-ast@1",
+            {"from": "markdown", "to": "xml"},
+        ),
+        "xhtml-pandoc-xml-ast": (
             "format/xhtml@1",
-            "format/pandoc-ast@1",
+            "format/pandoc-xml-ast@1",
             {"from": "html", "to": "xml"},
         ),
-        "docbook-pandoc-ast": (
+        "docbook-pandoc-xml-ast": (
             "format/docbook@1",
-            "format/pandoc-ast@1",
+            "format/pandoc-xml-ast@1",
             {"from": "docbook", "to": "xml"},
         ),
-        "docx-pandoc-ast": (
+        "docx-pandoc-xml-ast": (
             "format/docx@1",
-            "format/pandoc-ast@1",
+            "format/pandoc-xml-ast@1",
             {"from": "docx", "to": "xml"},
         ),
-        "pandoc-ast-docbook": (
-            "format/pandoc-ast@1",
+        "pandoc-xml-ast-docbook": (
+            "format/pandoc-xml-ast@1",
             "format/docbook@1",
             {"from": "xml", "to": "docbook"},
         ),
-        "pandoc-ast-docx": (
-            "format/pandoc-ast@1",
+        "pandoc-xml-ast-docx": (
+            "format/pandoc-xml-ast@1",
             "format/docx@1",
             {"from": "xml", "to": "docx"},
         ),
-        "pandoc-ast-xhtml": (
-            "format/pandoc-ast@1",
+        "pandoc-xml-ast-xhtml": (
+            "format/pandoc-xml-ast@1",
             "format/xhtml@1",
             {"from": "xml", "to": "html", "standalone": True},
         ),
-        "pandoc-ast-latex": (
-            "format/pandoc-ast@1",
+        "pandoc-xml-ast-latex": (
+            "format/pandoc-xml-ast@1",
             "format/latex@1",
             {"from": "xml", "to": "latex"},
         ),
-        "pandoc-ast-pandoc-json": (
-            "format/pandoc-ast@1",
-            "format/pandoc-json@1",
+        "pandoc-xml-ast-pandoc-json-ast": (
+            "format/pandoc-xml-ast@1",
+            "format/pandoc-json-ast@1",
             {"from": "xml", "to": "json"},
         ),
-        "pandoc-json-pandoc-ast": (
-            "format/pandoc-json@1",
-            "format/pandoc-ast@1",
+        "pandoc-json-ast-pandoc-xml-ast": (
+            "format/pandoc-json-ast@1",
+            "format/pandoc-xml-ast@1",
             {"from": "json", "to": "xml"},
         ),
-        "markdown-pandoc-json": (
+        "markdown-pandoc-json-ast": (
             "format/markdown@1",
-            "format/pandoc-json@1",
+            "format/pandoc-json-ast@1",
             {"from": "markdown", "to": "json"},
         ),
-        "pandoc-json-xhtml": (
-            "format/pandoc-json@1",
+        "pandoc-json-ast-xhtml": (
+            "format/pandoc-json-ast@1",
             "format/xhtml@1",
             {"from": "json", "to": "html", "standalone": True},
         ),
@@ -428,7 +433,7 @@ def test_installed_catalog_declares_atomic_pandoc_edges_and_setup():
         assert len(transform.modes) == 1
         mode = transform.modes[0]
         assert mode.transport == "cli"
-        if name in {"markdown-pandoc-json", "pandoc-json-xhtml"}:
+        if name in {"markdown-pandoc-json-ast", "pandoc-json-ast-xhtml"}:
             assert [str(ref.to_id()) for ref in mode.requirements] == [f"{NS}/requirement/pandoc@1"]
             assert dict(transform.resources) == {}
         else:
@@ -695,12 +700,12 @@ def test_extension_builder_inventory_script_and_entry_point_trust(tmp_path):
     (collection,) = bindings["collections"]
     assert collection["name"] == "pandoc"
     assert collection["revision"] == "1"
-    assert collection["target"] == "format/pandoc-ast@1"
+    assert collection["target"] == "format/pandoc-xml-ast@1"
     assert collection["binding"] == "xml"
     assert collection["supplier"] == "pyxsd-catalog"
     assert collection["entry_point"] == ENTRY_NAME
     assert collection["implementation_revision"] == "1"
-    assert bindings["defaults"] == [{"target": "format/pandoc-ast@1", "keys": [COLLECTION_KEY]}]
+    assert bindings["defaults"] == [{"target": "format/pandoc-xml-ast@1", "keys": [COLLECTION_KEY]}]
 
     catalog = Catalog.discover()
     assert catalog.extension_index.defaults_for(catalog.get(XML_FORMAT_ID).id) == (COLLECTION_KEY,)
@@ -818,7 +823,7 @@ import socket
 socket.getaddrinfo = lambda *a, **k: (_ for _ in ()).throw(AssertionError("dns"))
 socket.socket.connect = lambda *a, **k: (_ for _ in ()).throw(AssertionError("connect"))
 
-ref = "catalog:pyxsd-catalog/format/pandoc-ast@1"
+ref = "catalog:pyxsd-catalog/format/pandoc-xml-ast@1"
 catalog = Catalog.discover()
 methods = catalog.methods_for(ref)
 off = catalog.methods_for(ref, extension_policy="off")

@@ -56,7 +56,8 @@ SHA256SUMS
   a deterministic `NOTICE`, and any upstream license members. The SVG PNG and
   PDF selections carry the dated W3C SVG Tiny 1.2 archive; the XRechnung
   selections carry the UBL, EN 16931, and KoSIT validation archives; the
-  Pandoc selections carry the byte-exact upstream Pandoc XML grammar. The SVG
+  Pandoc selections carry the byte-exact upstream Pandoc XML grammar. The
+  CommonMark selection pins the catalog-authored grammar shipped in the wheel. The SVG
   bundles' `NOTICE` carries the W3C archive's recorded license evidence (W3C
   document use rules, the
   `style/W3C-WD.css` copyright-software notice, and the CC BY-SA 3.0

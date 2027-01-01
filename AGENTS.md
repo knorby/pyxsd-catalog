@@ -77,9 +77,9 @@ declarative records or demote formulas to convenience integrations.
   and private local `path=` resources.
 - Declare **atomic format edges and goal/constraint formulas, not full
   end-to-end transform chains**. Core's graph discovers chains through shared
-  formats. There is no privileged hub: Pandoc AST is a useful common target,
-  not the primary router; XHTML and other formats are equally ordinary nodes.
-  A new `Foo → Pandoc AST` or `Foo → XHTML` edge must automatically fan out to
+  formats. There is no privileged hub: the preferred Pandoc XML AST, the
+  Pandoc JSON AST alternative, XHTML, and other formats are ordinary nodes.
+  A new `Foo → Pandoc XML AST` or `Foo → XHTML` edge must automatically fan out to
   every compatible reachable target. Direct and indirect routes to one target
   are separate API candidates; ranking never hides either.
 - **Private local formula authoring** works without a hosted component, Python

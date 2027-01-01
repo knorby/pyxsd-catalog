@@ -78,11 +78,12 @@ explicit wheels so they also pass when run from a renderer-equipped test
 interpreter). These gates exclude `pandoc`, `weasyprint` and `resvg` executables
 from `PATH`.
 
-`suite` enables the catalog `html5lib`, `numpy`, `reportlab`, `scipy`,
-`tinycss2`, and `weasyprint` extras
-and core `mcp` and `bundles` extras, plus test-only `pypdfium2` raster
-verification (never a package extra). Before running tests it requires exact
-Pandoc `3.14` with XML input/output formats (`PYXSD_REQUIRE_PANDOC=1`), `resvg`
+`suite` installs the catalog backend extras declared in
+[`pyproject.toml`](pyproject.toml). See the
+[installed-wheel harness](scripts/test_installed_wheel.py) for the core extras,
+test-only dependencies, and test selections it uses. Before running tests it
+requires exact Pandoc `3.14` with XML input/output formats
+(`PYXSD_REQUIRE_PANDOC=1`), `resvg`
 `0.51.0` with a platform-pinned binary SHA-256 (`PYXSD_RESVG_CLI`), a working OS
 confinement facility (`require_confinement`: `/usr/bin/sandbox-exec` on macOS or
 a namespace-capable `bwrap` on Linux), and after installing the venv it verifies
@@ -94,12 +95,8 @@ paths on macOS when unset). Explicit `PYXSD_RESVG_CLI` and
 `PYXSD_WEASYPRINT_CLI` environment paths win over `PATH` lookups, and those
 directories should also be on `PATH` for provider child environments.
 
-It reports catalog-owned coverage (`catalog-only`) and cross-distribution
-CLI, runner and MCP tests (`cross-distribution`) separately. `CROSS_FILES`
-holds the installed-wheel, clean-worker, split SVG
-workflow proofs (`tests/integration/svg/test_installed_workflow.py`), the real
-launched `uvx --with weasyprint` MCP proof, and the real Pandoc route and
-integration proofs; `CROSS_NODES` is the real Pandoc round trip.
+It reports catalog-owned coverage (`catalog-only`) separately from
+cross-distribution CLI, runner, and MCP tests (`cross-distribution`).
 The documentation scanner (`tests/docs/test_documentation.py`) executes every
 `sh` and `python` block of the top-level README, `docs/releasing.md` (its `sh`
 blocks), and—through the SVG example tests—every block of
@@ -155,15 +152,18 @@ new revision.
 
 For these focused checks, set `TEST_ENV` to an absolute path outside both
 checkouts. Use its Python for the following commands, with `PYXSD_WHEEL`,
-`PYXSD_CATALOG_WHEEL`, and `PYXSD_REQUIRE_PANDOC=1` set:
+`PYXSD_CATALOG_WHEEL`, and `PYXSD_REQUIRE_PANDOC=1` set. Build the catalog wheel
+from this checkout so its extras match the declarations in `pyproject.toml`.
 
 ```console
 $ uv export --locked --all-extras --no-emit-project --no-emit-package pyxsd --no-hashes \
       --output-file "$TEST_ENV.constraints"
 $ export UV_CONSTRAINT="$TEST_ENV.constraints"
 $ uv venv --python 3.13 "$TEST_ENV"
+$ CATALOG_EXTRAS=$("$TEST_ENV/bin/python" -c \
+      'import tomllib; from pathlib import Path; project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8")); print(",".join(project["project"]["optional-dependencies"]))')
 $ uv pip install --python "$TEST_ENV/bin/python" "$PYXSD_WHEEL[mcp,bundles]" \
-      "$PYXSD_CATALOG_WHEEL[html5lib,numpy,reportlab,scipy,tinycss2,weasyprint]" pytest pypdf pypdfium2 mcp
+      "$PYXSD_CATALOG_WHEEL[$CATALOG_EXTRAS]" pytest pypdf pypdfium2 mcp
 $ export PATH="$TEST_ENV/bin:$PATH"
 ```
 
@@ -185,8 +185,7 @@ refuses a `TMPDIR` inside a checkout).
 
 **Family applications** live in this checkout; see the
 [application guide](docs/examples.md) for each command and source notice.
-The installed suite adds `fastapi`, `httpx`, and `matplotlib` for the
-application tests; the catalog's published backend extras are unchanged.
+The installed-wheel harness provisions test dependencies for the applications.
 The standard installed suite covers the offline cases. The
 `example_resources` tests use explicit downloads: follow each application's
 source instructions before selecting them. Point `TMPDIR` at the same existing

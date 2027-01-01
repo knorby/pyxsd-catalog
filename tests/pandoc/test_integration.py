@@ -37,8 +37,9 @@ from pyxsd.pipeline import (
 )
 from pyxsd.providers import ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
-from pyxsd.xdm import XdmDocument
+from pyxsd.xdm import XdmDocument, as_xdm
 from pyxsd_catalog.pandoc import PandocXmlValidator, convert
+from pyxsd_catalog.pandoc.adapters import PANDOC_XML_AST_FORMAT
 
 NS = "catalog:pyxsd-catalog"
 XHTML_ID = f"{NS}/format/xhtml@1"
@@ -140,8 +141,8 @@ def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property, monkeyp
     assert routes.available, routes.blocked
     (candidate,) = routes.available
     assert [str(step.transform_id) for step in candidate.steps] == [
-        f"{NS}/transform/xhtml-pandoc-ast@1",
-        f"{NS}/transform/pandoc-ast-docx@1",
+        f"{NS}/transform/xhtml-pandoc-xml-ast@1",
+        f"{NS}/transform/pandoc-xml-ast-docx@1",
     ]
     result = pipeline.run_route(candidate, document)
     assert conversions == CONVERSIONS
@@ -158,6 +159,50 @@ def test_real_xhtml_docx_formula(real_pandoc, tmp_path, record_property, monkeyp
     record_property("pandoc-api-version", final.provenance.details["pandoc-api-version"])
     record_property("schema", final.provenance.details["schema"])
     record_property("schema-sha256", final.provenance.details["schema-sha256"])
+
+
+def test_real_markdown_pandoc_xml_ast_formula(real_pandoc, tmp_path, monkeypatch):
+    _, release = real_pandoc
+    catalog = Catalog.discover()
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    stored_pandoc_grammar(catalog, store)
+    pipeline = Pipeline(
+        catalog=catalog,
+        providers=ProviderRegistry(catalog=catalog),
+        resource_policy=CatalogResourcePolicy(
+            catalog, RemoteResourcePolicy(), store=store, fetch_mode=FetchMode.OFFLINE
+        ),
+    )
+    markdown = FormatRef(
+        "text/markdown", catalog_id=f"{NS}/format/markdown@1", representation="xdm-sequence"
+    )
+    document = PipelineDocument(
+        as_xdm("# Heading"), markdown, provenance=DocumentProvenance(SourceRef("heading.md"))
+    )
+    conversions = []
+    popen = subprocess.Popen
+
+    def observe(argv, *args, **kwargs):
+        if len(argv) > 1 and argv[1] == "--sandbox":
+            conversions.append(tuple(argv[2:4]))
+        return popen(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", observe)
+    routes = pipeline.routes(
+        document, PANDOC_XML_AST_FORMAT, source=markdown, formula=f"{NS}/formula/pandoc-xml-ast@1"
+    )
+    direct = next(
+        route
+        for route in routes.available
+        if [step.transform_id.name for step in route.steps] == ["markdown-pandoc-xml-ast"]
+    )
+    final = pipeline.run_route(direct, document).final_document
+    assert conversions == [("--from=markdown", "--to=xml")]
+    assert final.xdm[0].root_element.name == "Pandoc"
+    assert final.provenance.details["pandoc-version"] == release
+    assert final.provenance.details["schema"] == PANDOC_UPSTREAM_ID
+    assert final.provenance.details["schema-sha256"] == PANDOC_UPSTREAM_SHA256
+    assert re.fullmatch(r"\d+(?:,\d+)+", final.provenance.details["pandoc-api-version"])
 
 
 def test_real_pandoc_direct_conversion_and_xml_validation(real_pandoc, tmp_path):
