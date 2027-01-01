@@ -885,6 +885,7 @@ def test_sdist_carries_versioned_examples_but_wheel_does_not(tmp_path: Path) -> 
     assert project["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
     assert set(project["project"]["optional-dependencies"]) == {
         "html5lib",
+        "markdown-it",
         "reportlab",
         "weasyprint",
     }
