@@ -21,7 +21,7 @@ def test_ordered_batches(monkeypatch):
     path = parse_path("M0 0L3 4 M6 8Q7 14 13 12")
     measurement = measure(path)
     curve = path.subpaths[-1].segments[0]
-    parameters = [1, .5, 0, .5]
+    parameters = [1, 0.5, 0, 0.5]
     points = [Point(3, 4), Point(0, 0), Point(3, 4)]
     distances = [measurement.length, 5, 0, 5]
     matrix = Affine(a=2, e=3)
@@ -31,7 +31,10 @@ def test_ordered_batches(monkeypatch):
     assert points_at_lengths(measurement, distances) == tuple(
         measurement.point_at_length(distance) for distance in distances
     )
-    for call, args in [(map_points, (matrix, points)), (sample, (curve, parameters)),
-                       (points_at_lengths, (measurement, distances))]:
+    for call, args in [
+        (map_points, (matrix, points)),
+        (sample, (curve, parameters)),
+        (points_at_lengths, (measurement, distances)),
+    ]:
         with pytest.raises(ValueError, match="backend"):
             call(*args, backend="unknown")

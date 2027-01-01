@@ -7,35 +7,68 @@ from .paint import parse_paint
 from .units import parse_length
 
 GEOMETRY = {
-    "path": (), "rect": ("x", "y", "width", "height", "rx", "ry"),
-    "circle": ("cx", "cy", "r"), "ellipse": ("cx", "cy", "rx", "ry"),
-    "line": (), "polyline": (), "polygon": (),
+    "path": (),
+    "rect": ("x", "y", "width", "height", "rx", "ry"),
+    "circle": ("cx", "cy", "r"),
+    "ellipse": ("cx", "cy", "rx", "ry"),
+    "line": (),
+    "polyline": (),
+    "polygon": (),
 }
 UNSUPPORTED_GEOMETRY = frozenset({"d", "transform", "transform-origin", "transform-box"})
 PROPERTIES = {
-    "color": ("black", True), "fill": ("black", True), "stroke": ("none", True),
-    "fill-rule": ("nonzero", True), "stroke-width": ("1", True),
-    "stroke-dasharray": ("none", True), "opacity": ("1", False),
-    "fill-opacity": ("1", True), "stroke-opacity": ("1", True),
-    "font-family": ("serif", True), "font-size": ("medium", True),
-    "font-style": ("normal", True), "font-weight": ("normal", True),
-    "marker-start": ("none", True), "marker-mid": ("none", True), "marker-end": ("none", True),
-    "filter": ("none", False), "clip-path": ("none", False), "mask": ("none", False),
-    "stop-color": ("black", False), "stop-opacity": ("1", False),
-    "x": ("0", False), "y": ("0", False), "cx": ("0", False), "cy": ("0", False),
-    "r": ("0", False), "rx": ("auto", False), "ry": ("auto", False),
-    "width": ("auto", False), "height": ("auto", False),
+    "color": ("black", True),
+    "fill": ("black", True),
+    "stroke": ("none", True),
+    "fill-rule": ("nonzero", True),
+    "stroke-width": ("1", True),
+    "stroke-dasharray": ("none", True),
+    "opacity": ("1", False),
+    "fill-opacity": ("1", True),
+    "stroke-opacity": ("1", True),
+    "font-family": ("serif", True),
+    "font-size": ("medium", True),
+    "font-style": ("normal", True),
+    "font-weight": ("normal", True),
+    "marker-start": ("none", True),
+    "marker-mid": ("none", True),
+    "marker-end": ("none", True),
+    "filter": ("none", False),
+    "clip-path": ("none", False),
+    "mask": ("none", False),
+    "stop-color": ("black", False),
+    "stop-opacity": ("1", False),
+    "x": ("0", False),
+    "y": ("0", False),
+    "cx": ("0", False),
+    "cy": ("0", False),
+    "r": ("0", False),
+    "rx": ("auto", False),
+    "ry": ("auto", False),
+    "width": ("auto", False),
+    "height": ("auto", False),
 }
 _SIGNED_LENGTHS = {"x", "y", "cx", "cy"}
 _LENGTHS = {prop for properties in GEOMETRY.values() for prop in properties} | {
-    "stroke-width", "font-size",
+    "stroke-width",
+    "font-size",
 }
 _KEYWORDS = {
     "fill-rule": {"nonzero", "evenodd"},
     "font-style": {"normal", "italic", "oblique"},
     "font-weight": {"normal", "bold", "bolder", "lighter"},
-    "font-size": {"xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large",
-                  "xxx-large", "larger", "smaller"},
+    "font-size": {
+        "xx-small",
+        "x-small",
+        "small",
+        "medium",
+        "large",
+        "x-large",
+        "xx-large",
+        "xxx-large",
+        "larger",
+        "smaller",
+    },
     **dict.fromkeys(("width", "height", "rx", "ry"), frozenset({"auto"})),
 }
 WIDE = {"initial", "inherit", "unset"}
@@ -62,7 +95,11 @@ def valid(name: str, value: str) -> bool:
         if name == "font-weight":
             return 1 <= float(value) <= 1000
         if name == "font-family":
-            return bool(re.fullmatch(r"""(?:[\w -]+|'[^']+'|"[^"]+")(?:\s*,\s*(?:[\w -]+|'[^']+'|"[^"]+"))*""", value))
+            return bool(
+                re.fullmatch(
+                    r"""(?:[\w -]+|'[^']+'|"[^"]+")(?:\s*,\s*(?:[\w -]+|'[^']+'|"[^"]+"))*""", value
+                )
+            )
         paint = parse_paint(value)
         return paint.kind == "none" or (paint.kind == "url" and paint.fallback is None)
     except ValueError:

@@ -72,7 +72,9 @@ class Measurement:
     _rel_tol: float
 
     def _locate(
-        self, distance: float, *,
+        self,
+        distance: float,
+        *,
         invert: Callable[[Segment, float, float, float], float] | None = None,
     ) -> tuple[_Edge, float]:
         _finite(distance)

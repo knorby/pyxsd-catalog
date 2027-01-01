@@ -42,12 +42,15 @@ def test_svg_instance_auto_size_keeps_target_viewport():
     assert bounds(instance_paths(doc, view.children[-1])[0]).width == 30
 
 
-@pytest.mark.parametrize(("body", "diagnostic"), [
-    ('<use href="#missing"/>', "missing"),
-    ('<use href="external.svg#r"/>', "external"),
-    ('<g id="a"><use href="#a"/></g><use href="#a"/>', "cycle"),
-    ('<g id="a"><text>unsupported</text></g><use href="#a"/>', "unsupported"),
-])
+@pytest.mark.parametrize(
+    ("body", "diagnostic"),
+    [
+        ('<use href="#missing"/>', "missing"),
+        ('<use href="external.svg#r"/>', "external"),
+        ('<g id="a"><use href="#a"/></g><use href="#a"/>', "cycle"),
+        ('<g id="a"><text>unsupported</text></g><use href="#a"/>', "unsupported"),
+    ],
+)
 def test_invalid_instances(body, diagnostic):
     doc, view = root(body)
     with pytest.raises(ValueError, match=diagnostic):
@@ -67,7 +70,9 @@ def test_skip_definitions_and_empty_viewport():
 def test_depth_limit_is_not_a_partial_result():
     doc, view = root(
         '<g id="a"><rect width="1" height="1"/>'
-        + '<g>' * 129 + '<circle r="1"/>' + '</g>' * 129
+        + "<g>" * 129
+        + '<circle r="1"/>'
+        + "</g>" * 129
         + '</g><use href="#a"/>'
     )
     with pytest.raises(ValueError, match="limit"):

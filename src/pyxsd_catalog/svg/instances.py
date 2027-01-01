@@ -13,8 +13,18 @@ _NS = f"{{{SVG_NAMESPACE}}}"
 _SHAPES = ("path", "rect", "circle", "ellipse", "line", "polyline", "polygon")
 _TARGETS = (*_SHAPES, "g", "svg", "symbol", "use")
 _DEFINITIONS = {
-    "defs", "linearGradient", "radialGradient", "pattern", "marker", "mask", "clipPath",
-    "filter", "title", "desc", "metadata", "style",
+    "defs",
+    "linearGradient",
+    "radialGradient",
+    "pattern",
+    "marker",
+    "mask",
+    "clipPath",
+    "filter",
+    "title",
+    "desc",
+    "metadata",
+    "style",
 }
 _MAX_DEPTH = 128
 _MAX_OCCURRENCES = 100_000
@@ -50,7 +60,11 @@ def instance_paths(
         active.remove(key)
 
     def visit(
-        view: XmlView, context: LengthContext, matrix: Affine, depth: int, *,
+        view: XmlView,
+        context: LengthContext,
+        matrix: Affine,
+        depth: int,
+        *,
         instance: XmlView | None = None,
     ) -> None:
         nonlocal visits
@@ -58,7 +72,11 @@ def instance_paths(
         if depth > _MAX_DEPTH or visits > _MAX_OCCURRENCES:
             raise ValueError("SVG use instance traversal limit exceeded")
         name = view.name.removeprefix(_NS)
-        if not view.name.startswith(_NS) or name in _DEFINITIONS or (name == "symbol" and instance is None):
+        if (
+            not view.name.startswith(_NS)
+            or name in _DEFINITIONS
+            or (name == "symbol" and instance is None)
+        ):
             return
         matrix = matrix @ parse_transform(lexical_attribute(view, "transform") or "")
         if name in _SHAPES:

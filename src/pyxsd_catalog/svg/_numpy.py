@@ -36,5 +36,6 @@ def sample(segment: Segment, parameters: Sequence[float]) -> tuple[Point, ...]:
                 values = (1 - weight) * values[..., :-1, :] + weight * values[..., 1:, :]
             values = values[:, 0]
     evaluated = (Point(x, y) for x, y in values.tolist())
-    return tuple(segment.start if t == 0 else segment.end if t == 1 else next(evaluated)
-                 for t in parameters)
+    return tuple(
+        segment.start if t == 0 else segment.end if t == 1 else next(evaluated) for t in parameters
+    )

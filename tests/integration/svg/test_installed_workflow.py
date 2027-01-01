@@ -82,7 +82,12 @@ def test_lazy_base_svg_metadata_discovery(monkeypatch: pytest.MonkeyPatch) -> No
     methods = catalog.methods_for(SCHEMA_ID)
     assert len(methods.operations) == 38 and len(methods.rules) == 4
     assert {spec.name for spec in methods.operations} == {
-        "area", "contains_point", "local_bounds", "path_data", "point_at_length", "total_length",
+        "area",
+        "contains_point",
+        "local_bounds",
+        "path_data",
+        "point_at_length",
+        "total_length",
     }
     for identifier in (
         SCHEMA_ID,

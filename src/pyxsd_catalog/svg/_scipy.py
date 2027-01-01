@@ -29,6 +29,7 @@ def points_at_lengths(measurement: Measurement, distances: Sequence[float]) -> t
             raise ValueError("arc-length inversion exceeds the iteration limit")
         return t
 
-    return tuple(point(edge.segment, t) for edge, t in (
-        measurement._locate(distance, invert=invert) for distance in distances
-    ))
+    return tuple(
+        point(edge.segment, t)
+        for edge, t in (measurement._locate(distance, invert=invert) for distance in distances)
+    )

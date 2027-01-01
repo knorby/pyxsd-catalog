@@ -56,7 +56,7 @@ def test_closure_join_and_coincident_point():
     assert len(hits) == 4
 
 
-@pytest.mark.parametrize(("data", "parameter"), [("M0 0H2", 1), ("M0 0Q4 0 0 0", .5)])
+@pytest.mark.parametrize(("data", "parameter"), [("M0 0H2", 1), ("M0 0Q4 0 0 0", 0.5)])
 def test_collinear_contact_with_finite_query_endpoint(data, parameter):
     (hit,) = regions.intersections(parse_path(data), line((2, 0), (4, 0)))
     assert hit.kind == "tangent"

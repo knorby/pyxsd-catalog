@@ -14,12 +14,18 @@ def test_paint_fallback():
     assert parsed.fragment == "missing"
     assert paint.resolve_paint(parsed, current=current, available=True) is parsed
     assert paint.resolve_paint(parsed, current=current, available=False).color == current
-    assert paint.resolve_paint(
-        paint.parse_paint("url('#missing')"), current=current, available=False
-    ).kind == "none"
-    assert paint.resolve_paint(
-        paint.parse_paint("url(#missing) none"), current=current, available=False
-    ).kind == "none"
+    assert (
+        paint.resolve_paint(
+            paint.parse_paint("url('#missing')"), current=current, available=False
+        ).kind
+        == "none"
+    )
+    assert (
+        paint.resolve_paint(
+            paint.parse_paint("url(#missing) none"), current=current, available=False
+        ).kind
+        == "none"
+    )
     plain = paint.parse_paint("red")
     assert paint.resolve_paint(plain, current=current, available=False) is plain
 
@@ -36,7 +42,8 @@ def test_keep_space():
 
 
 @pytest.mark.parametrize(
-    "text", ["not-a-color", "url(example.svg#x)", "url(#a) url(#b)", "url(# )", "red blue"],
+    "text",
+    ["not-a-color", "url(example.svg#x)", "url(#a) url(#b)", "url(# )", "red blue"],
 )
 def test_invalid_paints(text):
     with pytest.raises(ValueError, match="paint"):

@@ -19,8 +19,9 @@ from pyxsd_catalog.svg.measure import measure
 def numpy_map(matrix, points):
     xy = np.array([(p.x, p.y) for p in points])
     x, y = xy.T
-    mapped = zip(matrix.a * x + matrix.c * y + matrix.e,
-                 matrix.b * x + matrix.d * y + matrix.f, strict=True)
+    mapped = zip(
+        matrix.a * x + matrix.c * y + matrix.e, matrix.b * x + matrix.d * y + matrix.f, strict=True
+    )
     return tuple(Point(float(u), float(v)) for u, v in mapped)
 
 
@@ -51,20 +52,29 @@ def main():
     path = parse_path("M0 0L3 4C9 3 11 12 15 8A9 3 23 0 1 26 13")
     snapshot = measure(path)
     segments = path.subpaths[0].segments
-    matrix = Affine(2, 1, -1, .5, 3, 2)
+    matrix = Affine(2, 1, -1, 0.5, 3, 2)
     for count in (1, 1_000, 100_000):
         ts = tuple((i % 1003) / 1002 for i in range(count))
         points = tuple(Point(t, 1 - t) for t in ts)
-        compare(f"affine {count}", partial(map_points, matrix, points),
-                partial(numpy_map, matrix, points))
-        compare(f"sample {count}",
-                lambda ts=ts: sum((sample(segment, ts) for segment in segments), ()),
-                lambda ts=ts: sum((sample(segment, ts, backend="numpy") for segment in segments), ()))
+        compare(
+            f"affine {count}",
+            partial(map_points, matrix, points),
+            partial(numpy_map, matrix, points),
+        )
+        compare(
+            f"sample {count}",
+            lambda ts=ts: sum((sample(segment, ts) for segment in segments), ()),
+            lambda ts=ts: sum((sample(segment, ts, backend="numpy") for segment in segments), ()),
+        )
         # At the largest size mix 1,000 curve queries with cheap line queries.
-        ds = tuple((snapshot.length if i % max(1, count // 1000) == 0 else 5) * t
-                   for i, t in enumerate(ts))
-        compare(f"distance {count}", partial(points_at_lengths, snapshot, ds),
-                partial(points_at_lengths, snapshot, ds, backend="scipy"))
+        ds = tuple(
+            (snapshot.length if i % max(1, count // 1000) == 0 else 5) * t for i, t in enumerate(ts)
+        )
+        compare(
+            f"distance {count}",
+            partial(points_at_lengths, snapshot, ds),
+            partial(points_at_lengths, snapshot, ds, backend="scipy"),
+        )
 
 
 if __name__ == "__main__":

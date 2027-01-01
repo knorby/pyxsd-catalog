@@ -75,8 +75,10 @@ class SpecifiedStyle:
         declaration = self.winner(name)
         value = declaration.text if declaration else "unset"
         keyword = value.lower()
-        if keyword == "inherit" or (keyword == "unset" and inherited) or (
-            name == "color" and keyword == "currentcolor"
+        if (
+            keyword == "inherit"
+            or (keyword == "unset" and inherited)
+            or (name == "color" and keyword == "currentcolor")
         ):
             parent = self._snapshot._parents[self._key]
             return initial if parent is None else SpecifiedStyle(self._snapshot, parent).value(name)
@@ -86,7 +88,9 @@ class SpecifiedStyle:
         """Resolve a symbolic paint against cascaded color."""
         paint = parse_paint(self.value(name))
         if paint.kind == "currentcolor" or (
-            paint.kind == "url" and paint.fallback is not None and paint.fallback.kind == "currentcolor"
+            paint.kind == "url"
+            and paint.fallback is not None
+            and paint.fallback.kind == "currentcolor"
         ):
             current = parse_paint(self.value("color")).color
             assert current is not None
@@ -156,10 +160,20 @@ def inspect_styles(document: Document) -> StyleSnapshot:
     def declarations(keys, text, specificity, path, line=1, column=1):
         result = inspect_declarations(text)
         for issue in result.issues:
-            snapshot._issues.append(StyleIssue(path, line + issue.line - 1, issue.column, issue.message))
+            snapshot._issues.append(
+                StyleIssue(path, line + issue.line - 1, issue.column, issue.message)
+            )
         for item in result.declarations:
-            entry(keys, item.name, item.value, item.important, specificity, path,
-                  line + item.line - 1, column + item.column - 1)
+            entry(
+                keys,
+                item.name,
+                item.value,
+                item.important,
+                specificity,
+                path,
+                line + item.line - 1,
+                column + item.column - 1,
+            )
 
     def block(text, path, line, column, message):
         snapshot._issues.append(StyleIssue(path, line, column, message))
@@ -188,17 +202,37 @@ def inspect_styles(document: Document) -> StyleSnapshot:
                 if rule.kind != "qualified-rule":
                     affected = rule.content or ""
                     if rule.name == "import":
-                        affected = " ".join(f"{name}:" for name in PROPERTIES | dict.fromkeys(UNSUPPORTED_GEOMETRY))
+                        affected = " ".join(
+                            f"{name}:" for name in PROPERTIES | dict.fromkeys(UNSUPPORTED_GEOMETRY)
+                        )
                     block(affected, path, rule.line, rule.column, f"unsupported CSS @{rule.name}")
                     continue
                 for branch in rule.prelude.split(","):
                     selector = branch.strip()
                     if not _SELECTOR.fullmatch(selector):
-                        block(rule.content, path, rule.line, rule.column, f"unsupported selector {selector!r}")
+                        block(
+                            rule.content,
+                            path,
+                            rule.line,
+                            rule.column,
+                            f"unsupported selector {selector!r}",
+                        )
                         continue
                     matches = document.querySelectorAll(selector, namespaces={None: _NS})
-                    specificity = (0, selector.count("#"), selector.count("."), len(_TYPE.findall(selector)))
-                    declarations(tuple(map(id, matches)), rule.content, specificity, path, rule.line, rule.column)
+                    specificity = (
+                        0,
+                        selector.count("#"),
+                        selector.count("."),
+                        len(_TYPE.findall(selector)),
+                    )
+                    declarations(
+                        tuple(map(id, matches)),
+                        rule.content,
+                        specificity,
+                        path,
+                        rule.line,
+                        rule.column,
+                    )
         inline = lexical_attribute(view, "style")
         if inline is not None:
             declarations((key,), inline, (1, 0, 0, 0), path)
@@ -216,7 +250,8 @@ def styled_path(
     if kind == "path":
         style.winner("d")
     overrides = {
-        name: style.value(name) for name in GEOMETRY[kind]
+        name: style.value(name)
+        for name in GEOMETRY[kind]
         if style.winner(name) is not None or lexical_attribute(view, name) is not None
     }
     return as_path(view, context=context, overrides=overrides)

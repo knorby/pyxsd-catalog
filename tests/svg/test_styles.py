@@ -15,7 +15,7 @@ def document(body):
 
 def test_matching_branch_specificity():
     doc = document(
-        '<style>#first, circle { r: 8px } .other { r: 6px }</style>'
+        "<style>#first, circle { r: 8px } .other { r: 6px }</style>"
         '<circle id="first" r="4"/><circle class="other" r="4"/>'
     )
     styles = inspect_styles(doc)
@@ -29,8 +29,8 @@ def test_matching_branch_specificity():
 
 def test_cascade_inheritance_and_invalid_values():
     doc = document(
-        '<style>g > circle {fill: currentColor !important; stroke: blue; stroke: ???;'
-        ' stroke-width: 2; stroke-width: 3; fill-opacity: inherit}</style>'
+        "<style>g > circle {fill: currentColor !important; stroke: blue; stroke: ???;"
+        " stroke-width: 2; stroke-width: 3; fill-opacity: inherit}</style>"
         '<g color="red" fill-opacity=".4" opacity=".2">'
         '<circle fill="black" style="fill: green; opacity: .8" r="2"/></g>'
     )
@@ -44,12 +44,15 @@ def test_cascade_inheritance_and_invalid_values():
     assert style.value("stroke-width") == "3"
 
 
-@pytest.mark.parametrize("content", [
-    '<style>circle:hover {r: 10px}</style>',
-    '<style>@media screen {circle {r:10px}}</style>',
-    '<style>circle {r: var(--radius)}</style>',
-    '<style>circle {transform: scale(2)}</style>',
-])
+@pytest.mark.parametrize(
+    "content",
+    [
+        "<style>circle:hover {r: 10px}</style>",
+        "<style>@media screen {circle {r:10px}}</style>",
+        "<style>circle {r: var(--radius)}</style>",
+        "<style>circle {transform: scale(2)}</style>",
+    ],
+)
 def test_unsupported_only_blocks_affected_query(content):
     doc = document(content + '<circle r="4" fill="red"/>')
     view = doc.view_at(f"/{{{NS}}}svg").children[-1]
@@ -64,21 +67,39 @@ def test_unsupported_only_blocks_affected_query(content):
 def test_paint_fallback_and_property_values():
     doc = document(
         '<g color="red"><circle r="2" fill="url(#server) blue" stroke="url(#missing)"'
-        ' style="stroke-dasharray: 2, 3px; font-family: \'A B\', sans-serif; font-size: medium;'
-        ' font-weight: 550; marker-start: url(#a); marker-mid: none; filter: url(#f);'
-        ' mask: initial; clip-path: unset; stop-color: currentColor; opacity: 50%;'
+        " style=\"stroke-dasharray: 2, 3px; font-family: 'A B', sans-serif; font-size: medium;"
+        " font-weight: 550; marker-start: url(#a); marker-mid: none; filter: url(#f);"
+        " mask: initial; clip-path: unset; stop-color: currentColor; opacity: 50%;"
         ' color: currentColor; custom: retained; broken"/></g>'
     )
     circle = doc.view_at(f"/{{{NS}}}svg").children[0].children[0]
     styles = inspect_styles(doc)
     style = styles.at(circle)
-    assert {name: style.value(name) for name in (
-        "stroke-dasharray", "font-family", "font-size", "font-weight", "marker-start",
-        "marker-mid", "filter", "mask", "clip-path", "opacity",
-    )} == {
-        "stroke-dasharray": "2, 3px", "font-family": '"A B", sans-serif', "font-size": "medium",
-        "font-weight": "550", "marker-start": "url(#a)", "marker-mid": "none", "filter": "url(#f)",
-        "mask": "none", "clip-path": "none", "opacity": "50%",
+    assert {
+        name: style.value(name)
+        for name in (
+            "stroke-dasharray",
+            "font-family",
+            "font-size",
+            "font-weight",
+            "marker-start",
+            "marker-mid",
+            "filter",
+            "mask",
+            "clip-path",
+            "opacity",
+        )
+    } == {
+        "stroke-dasharray": "2, 3px",
+        "font-family": '"A B", sans-serif',
+        "font-size": "medium",
+        "font-weight": "550",
+        "marker-start": "url(#a)",
+        "marker-mid": "none",
+        "filter": "url(#f)",
+        "mask": "none",
+        "clip-path": "none",
+        "opacity": "50%",
     }
     assert style.paint("fill", available=True).fragment == "server"
     assert style.paint("fill").color.coordinates == (0, 0, 1)

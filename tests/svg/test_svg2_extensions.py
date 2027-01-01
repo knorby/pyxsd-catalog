@@ -44,10 +44,13 @@ def test_explicit_grant_and_point_operation():
     node = document.view_at(selection).node
     assert node.path_data() == "M0.0 0.0 L10.0 0.0 M100.0 0.0 L110.0 0.0"
     descriptor = next(
-        operation for operation in describe_operations(document, selection=selection).operations
+        operation
+        for operation in describe_operations(document, selection=selection).operations
         if operation.name == "point_at_length"
     )
-    result = call_operation(document, descriptor.operation_id, {"distance": 11}, selection=selection)
+    result = call_operation(
+        document, descriptor.operation_id, {"distance": 11}, selection=selection
+    )
     assert result.items[0].value == [101, 0]
     assert node.point_at_length(10) == (10, 0)
 
@@ -59,5 +62,10 @@ def test_svg_collection_matrix():
         assert len(description.rules) == rules
         assert len(description.selectors) == 7
         assert {operation.name for operation in description.operations} == {
-            "area", "contains_point", "local_bounds", "path_data", "point_at_length", "total_length",
+            "area",
+            "contains_point",
+            "local_bounds",
+            "path_data",
+            "point_at_length",
+            "total_length",
         }

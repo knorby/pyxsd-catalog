@@ -300,7 +300,11 @@ def test_private_override_and_undecorated_hiding(svg_cache: Path):
     assert hrect.area() == 999.0
     ops = describe_operations(hdoc, selection=RECT_PATH).operations
     assert {spec.name for spec in ops} == {
-        "local_bounds", "contains_point", "path_data", "point_at_length", "total_length",
+        "local_bounds",
+        "contains_point",
+        "path_data",
+        "point_at_length",
+        "total_length",
     }
 
 

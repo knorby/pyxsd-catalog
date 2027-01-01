@@ -128,7 +128,9 @@ def _shape_values(node: Any) -> tuple[tuple[float, ...], float, bool, bool, list
     has_method = hasattr(node, "area")
     computed_area = node.area() if has_method else svg.area(node, profile="tiny")
     inside_hit = (
-        node.contains_point(*inside) if has_method else svg.contains_point(node, *inside, profile="tiny")
+        node.contains_point(*inside)
+        if has_method
+        else svg.contains_point(node, *inside, profile="tiny")
     )
     outside_hit = svg.contains_point(node, *outside, profile="tiny")
     return tuple(bounds), computed_area, inside_hit, outside_hit, inside

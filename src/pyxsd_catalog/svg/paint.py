@@ -60,7 +60,9 @@ def parse_paint(text: str) -> Paint:
     if match is None:
         return _literal(text)
     fallback = match["fallback"].strip(_CSS_SPACE)
-    return Paint(text, "url", fragment=match["fragment"], fallback=_literal(fallback) if fallback else None)
+    return Paint(
+        text, "url", fragment=match["fragment"], fallback=_literal(fallback) if fallback else None
+    )
 
 
 def resolve_paint(paint: Paint, *, current: SpecifiedColor, available: bool) -> Paint:

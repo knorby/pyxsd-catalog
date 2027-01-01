@@ -160,11 +160,14 @@ class Resources:
             visits.add(key)
             chain.append(current)
             if not stops:
-                stops = tuple(child for child in view.children if child.name == f"{{{SVG_NAMESPACE}}}stop")
+                stops = tuple(
+                    child for child in view.children if child.name == f"{{{SVG_NAMESPACE}}}stop"
+                )
             current = self.linked(view, kinds=_GRADIENTS)
         styles = inspect_styles(self._document)
         return Gradient(
-            first, tuple(chain),
+            first,
+            tuple(chain),
             tuple(Stop(view, lexical_attribute(view, "offset"), styles.at(view)) for view in stops),
         )
 
