@@ -1380,9 +1380,15 @@ name = "pyxsd"
 version = "1.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "cssselect2" },
     { name = "defusedxml" },
     { name = "elementpath" },
     { name = "packaging" },
+    { name = "tinycss2" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2c/7a/5438e28c34b06611e7426092347c0cf9ab5bb4201ae252bc9dca5d4b8bd5/pyxsd-1.6.0.tar.gz", hash = "sha256:e06d83ff0ee6249337badee227a2ee761eaf810957a89e29af56d48dda01c79d", size = 6631007, upload-time = "2026-12-31T04:36:28.616Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/10/04be53c3d9646e809444e9a5c25f4445324630f0aff9eb3b90e8588c0cf5/pyxsd-1.6.0-py3-none-any.whl", hash = "sha256:1803edbd971b2294ec21be008a4393fc88496bc3b0293d2f5384a7670d5f84e6", size = 2613417, upload-time = "2026-12-31T04:36:27.048Z" },
 ]
 
 [[package]]
@@ -1399,6 +1405,9 @@ html5lib = [
 ]
 reportlab = [
     { name = "reportlab" },
+]
+tinycss2 = [
+    { name = "tinycss2" },
 ]
 weasyprint = [
     { name = "weasyprint" },
@@ -1421,9 +1430,10 @@ requires-dist = [
     { name = "html5lib", marker = "extra == 'html5lib'", specifier = ">=1.1" },
     { name = "pyxsd", specifier = ">=1.6,<2" },
     { name = "reportlab", marker = "extra == 'reportlab'", specifier = ">=5,<6" },
+    { name = "tinycss2", marker = "extra == 'tinycss2'", specifier = ">=1.5.1,<2" },
     { name = "weasyprint", marker = "extra == 'weasyprint'", specifier = ">=70,<71" },
 ]
-provides-extras = ["html5lib", "reportlab", "weasyprint"]
+provides-extras = ["html5lib", "reportlab", "tinycss2", "weasyprint"]
 
 [package.metadata.requires-dev]
 dev = [

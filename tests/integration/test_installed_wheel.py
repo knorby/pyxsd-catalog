@@ -32,7 +32,7 @@ from source_inventory import (
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "pyxsd_catalog"
 NAMESPACE = "catalog:pyxsd-catalog"
-BACKENDS = ("html5lib", "reportlab", "weasyprint")
+BACKENDS = ("html5lib", "reportlab", "tinycss2", "weasyprint")
 FORBIDDEN_DISTRIBUTIONS = ("html5lib", "mcp", "pypdfium2", "reportlab", "weasyprint")
 SOURCE_MANIFESTS = tuple(data["manifest_id"] for data in manifests(PACKAGE).values())
 SOURCE_RECORDS = tuple(sorted(record_ids(PACKAGE)))
@@ -351,6 +351,6 @@ def test_installed_base_wheel_reports_missing_backends_without_installing(instal
         "-I",
         "-c",
         "import sys; from importlib.util import find_spec; "
-        f"assert all(find_spec(name) is None for name in {BACKENDS!r}); print('absent')",
+        f"assert all(find_spec(name) is None for name in {FORBIDDEN_DISTRIBUTIONS!r}); print('absent')",
     )
     assert "absent" in still_absent.stdout

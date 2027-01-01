@@ -15,6 +15,7 @@ from .curves import (
 from .extensions import svg2_extensions, svg_extensions
 from .geometry import area, contains_point, local_bounds, point_at_length, total_length
 from .measure import Measurement, measure, reverse
+from .paint import Paint, SpecifiedColor, parse_paint, resolve_paint
 from .paths import (
     Arc,
     Command,
@@ -38,12 +39,12 @@ from .viewport import Coordinates, coordinates, viewport_map
 
 __all__ = [
     "Affine", "Arc", "Box", "Command", "Coordinates", "Cubic", "Hit", "Length",
-    "LengthContext", "Line", "Measurement", "Path", "Point", "Quadratic", "Segment",
-    "Subpath", "Vector", "arc_cubics", "area", "as_path", "bounds", "centroid", "contains",
+    "LengthContext", "Line", "Measurement", "Paint", "Path", "Point", "Quadratic", "Segment",
+    "SpecifiedColor", "Subpath", "Vector", "arc_cubics", "area", "as_path", "bounds", "centroid", "contains",
     "contains_point", "coordinates", "curvature", "derivative", "elevate", "flatten",
     "format_length", "format_transform", "intersections", "local_bounds", "measure",
-    "normal", "normalize", "parse_commands", "parse_length", "parse_path", "parse_transform",
-    "path_data", "point", "point_at_length", "resolve_length", "reverse", "signed_area",
+    "normal", "normalize", "parse_commands", "parse_length", "parse_paint", "parse_path", "parse_transform",
+    "path_data", "point", "point_at_length", "resolve_length", "resolve_paint", "reverse", "signed_area",
     "split", "svg2_extensions", "svg_extensions", "total_length", "transform_path",
     "unit_tangent", "viewport_map",
 ]

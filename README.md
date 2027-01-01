@@ -82,7 +82,8 @@ $ uv pip install "$PYXSD_WHEEL" dist/pyxsd_catalog-0.1.0-py3-none-any.whl
 
 The base wheel registers records without importing optional renderers. The
 extras name installable Python backends only: `html5lib` for HTML recovery,
-`reportlab` for direct invoice PDF, and `weasyprint` for XHTML package PDF.
+`reportlab` for direct invoice PDF, `tinycss2` for SVG Color 4 paint
+interpretation, and `weasyprint` for XHTML package PDF.
 Pandoc and resvg are external executables that you provision yourself; see
 [Contributing](CONTRIBUTING.md) for candidate tests and
 [Architecture](docs/architecture.md) for the API and provisioning boundaries.

@@ -103,6 +103,7 @@ MIGRATED_SCHEMAS = (
 BACKEND_DEPENDENCIES = {
     "html5lib": ["html5lib>=1.1"],
     "reportlab": ["reportlab>=5,<6"],
+    "tinycss2": ["tinycss2>=1.5.1,<2"],
     "weasyprint": ["weasyprint>=70,<71"],
 }
 
@@ -572,11 +573,7 @@ def test_project_metadata_notice_classifiers_and_ruff_config():
     assert project["version"] == "0.1.0"
     assert project["requires-python"] == ">=3.11"
     assert project["dependencies"] == ["pyxsd>=1.6,<2"]
-    assert project["optional-dependencies"] == {
-        "html5lib": ["html5lib>=1.1"],
-        "reportlab": ["reportlab>=5,<6"],
-        "weasyprint": ["weasyprint>=70,<71"],
-    }
+    assert project["optional-dependencies"] == BACKEND_DEPENDENCIES
     assert project["license"] == "Apache-2.0"
     assert "BSD" not in project["license"] and "GPL" not in project["license"]
     assert project["license-files"] == ["LICENSE", "NOTICE"]

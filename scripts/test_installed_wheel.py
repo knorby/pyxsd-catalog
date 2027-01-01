@@ -32,7 +32,7 @@ RENDERERS = ("html5lib", "reportlab", "weasyprint", "pypdfium2")
 WEASYPRINT_VERSION_PREFIX = "WeasyPrint version 70."
 # Backend extras installed for the suite; they mirror the distribution's
 # optional dependencies and never name a vocabulary or a system executable.
-CATALOG_EXTRAS = ("html5lib", "reportlab", "weasyprint")
+CATALOG_EXTRAS = ("html5lib", "reportlab", "tinycss2", "weasyprint")
 
 # Tests that need the explicit candidate wheels or launch their own isolated
 # distribution environment. Every path exists in the test tree.
