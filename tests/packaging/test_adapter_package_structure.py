@@ -120,7 +120,7 @@ def test_pandoc_package_reexports_provider_adapters_and_conversion_types():
     assert package.PandocExportAdapter is adapter.PandocExportAdapter
     assert package.PandocJsonToXmlAdapter is adapter.PandocJsonToXmlAdapter
     assert package.PandocXmlToJsonAdapter is adapter.PandocXmlToJsonAdapter
-    assert package.PANDOC_AST_FORMAT is adapter.PANDOC_AST_FORMAT
+    assert package.PANDOC_JSON_AST_FORMAT is adapter.PANDOC_JSON_AST_FORMAT
     assert package.PANDOC_XML_AST_FORMAT is adapter.PANDOC_XML_AST_FORMAT
     assert package.PandocLimits is direct.PandocLimits
     assert package.PandocXmlValidator is adapter.PandocXmlValidator

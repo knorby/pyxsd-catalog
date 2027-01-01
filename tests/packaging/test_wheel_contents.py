@@ -238,7 +238,7 @@ def test_source_bare_formats_share_one_manifest_and_no_package_init():
                 if kind == "formats" and "/pandoc/" in path:
                     pandoc_formats.add(f"{name}@{record['revision']}")
     assert len(identities) == len(set(identities))
-    assert pandoc_formats == {"pandoc-ast@1", "pandoc-json@1"}
+    assert pandoc_formats == {"pandoc-xml-ast@1", "pandoc-json-ast@1"}
 
     package = ROOT / "src" / "pyxsd_catalog"
     assert not (package / "pdf").exists()

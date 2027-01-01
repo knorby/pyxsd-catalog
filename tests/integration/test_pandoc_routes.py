@@ -35,7 +35,7 @@ from pyxsd.xdm import as_xdm
 NS = "catalog:pyxsd-catalog"
 PANDOC_PROVIDER = f"{NS}/provider/pandoc@1"
 PANDOC_REQUIREMENT = f"{NS}/requirement/pandoc@1"
-PANDOC_JSON = f"{NS}/format/pandoc-json@1"
+PANDOC_JSON = f"{NS}/format/pandoc-json-ast@1"
 FORMULA = "catalog:pandoc-test/formula/markdown-json@1"
 ALTERNATE = "catalog:pandoc-test/provider/alternate@1"
 MARKDOWN_ID = "catalog:pandoc-test/format/markdown@1"

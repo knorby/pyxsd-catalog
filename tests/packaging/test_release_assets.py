@@ -1830,13 +1830,29 @@ ALTERNATIVE_TRANSFORMS = tuple(
 PRESERVING_TRANSFORMS = (ELIGIBLE_TRANSFORM, *ALTERNATIVE_TRANSFORMS, BLOCKED_TRANSFORM)
 OFFICIAL_SELECTIONS = [
     (
+        f"{NS}/formula/pandoc-xml-ast@1",
+        (
+            f"{NS}/transform/markdown-pandoc-json-ast@1",
+            f"{NS}/transform/pandoc-json-ast-xhtml@1",
+            f"{NS}/transform/xhtml-pandoc-xml-ast@1",
+        ),
+    ),
+    (
+        f"{NS}/formula/pandoc-xml-ast@1",
+        (
+            f"{NS}/transform/markdown-pandoc-json-ast@1",
+            f"{NS}/transform/pandoc-json-ast-pandoc-xml-ast@1",
+        ),
+    ),
+    (f"{NS}/formula/pandoc-xml-ast@1", (f"{NS}/transform/markdown-pandoc-xml-ast@1",)),
+    (
         f"{NS}/formula/svg-pdf@1",
         (f"{NS}/transform/svg-xhtml-package@1", f"{NS}/transform/xhtml-pdf@1"),
     ),
     (f"{NS}/formula/svg-png@1", (f"{NS}/transform/svg-png-resvg@1",)),
     (
         f"{NS}/formula/xhtml-docx@1",
-        (f"{NS}/transform/xhtml-pandoc-ast@1", f"{NS}/transform/pandoc-ast-docx@1"),
+        (f"{NS}/transform/xhtml-pandoc-xml-ast@1", f"{NS}/transform/pandoc-xml-ast-docx@1"),
     ),
     (
         f"{NS}/formula/xrechnung-invoice-pdf@1",
@@ -2222,7 +2238,9 @@ def test_release_selection_over_the_installed_catalog_is_complete_and_determinis
     assert locks == [transforms for _formula, transforms in OFFICIAL_SELECTIONS]
     second = builder._selected_bundles(catalog, store)
     assert project(second) == project(first)
-    assert [route.id for _formula, route in observed[5:]] == [item.route for item in second]
+    assert [route.id for _formula, route in observed[len(first) :]] == [
+        item.route for item in second
+    ]
     # Catalog-owned records keep their provenance and the core provider stays
     # out of catalog ownership while a selected invoice edge references it.
     records, resources = builder._snapshot(catalog)

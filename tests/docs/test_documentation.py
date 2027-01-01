@@ -745,8 +745,8 @@ def test_selected_bundle_notices_and_licenses_follow_their_own_resource_closure(
         bundle,
         catalog=catalog,
         transforms=(
-            "catalog:pyxsd-catalog/transform/xhtml-pandoc-ast@1",
-            "catalog:pyxsd-catalog/transform/pandoc-ast-docx@1",
+            "catalog:pyxsd-catalog/transform/xhtml-pandoc-xml-ast@1",
+            "catalog:pyxsd-catalog/transform/pandoc-xml-ast-docx@1",
         ),
         extension_policy="off",
     )

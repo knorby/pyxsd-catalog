@@ -56,7 +56,7 @@ if TYPE_CHECKING:
     from pyxsd.xdm import XdmSequence
 
 __all__ = [
-    "PANDOC_AST_FORMAT",
+    "PANDOC_JSON_AST_FORMAT",
     "PANDOC_XML_AST_FORMAT",
     "PandocExportAdapter",
     "PandocImportAdapter",
@@ -67,14 +67,14 @@ __all__ = [
     "provider",
 ]
 
-PANDOC_AST_FORMAT = FormatRef(
+PANDOC_JSON_AST_FORMAT = FormatRef(
     "application/vnd.pandoc.ast+json",
-    catalog_id="catalog:pyxsd-catalog/format/pandoc-json@1",
+    catalog_id="catalog:pyxsd-catalog/format/pandoc-json-ast@1",
     representation="xdm-map",
 )
 PANDOC_XML_AST_FORMAT = FormatRef(
     "application/vnd.pandoc.ast+xml",
-    catalog_id="catalog:pyxsd-catalog/format/pandoc-ast@1",
+    catalog_id="catalog:pyxsd-catalog/format/pandoc-xml-ast@1",
     representation="xdm-document",
 )
 _CAPABILITIES = frozenset({_CAPABILITY})
@@ -132,7 +132,7 @@ def _parse_json_output(stdout: bytes, limits: PandocLimits, expected: str | None
     try:
         ast = from_json(stdout, limits=JsonLimits(max_bytes=limits.max_stdout_bytes))
     except (JsonParseError, JsonLimitError) as error:
-        raise _error(f"Pandoc AST output is not strict JSON: {error}") from error
+        raise _error(f"Pandoc JSON AST output is not strict JSON: {error}") from error
     try:
         version = validate_ast_version(ast.value_at(""), expected)
     except PandocAstError as error:
@@ -248,8 +248,8 @@ class PandocExportAdapter:
         document = input.document
         if self._xml is not None:
             return self._export_xml(document, context, self._xml)
-        if document.format.media_type != PANDOC_AST_FORMAT.media_type:
-            raise _error("Pandoc export requires a Pandoc AST input format.")
+        if document.format.media_type != PANDOC_JSON_AST_FORMAT.media_type:
+            raise _error("Pandoc export requires a Pandoc JSON AST input format.")
         try:
             ast = xdm_to_native(document.xdm)
             validate_ast_version(ast, document.format.version)
@@ -257,7 +257,7 @@ class PandocExportAdapter:
         except PandocAstError as error:
             raise _error(str(error)) from (error.__cause__ or error)
         except (ValueError, JsonParseError) as error:
-            raise _error(f"Pandoc AST input is not encodable as JSON: {error}") from error
+            raise _error(f"Pandoc JSON AST input is not encodable as JSON: {error}") from error
         stdout, _ = self._conversion.run(self._executable, stdin)
         xdm = self._output_xdm(stdout)
         return document.replace_xdm(xdm, action_id=context.action_id, format=self._target)
@@ -334,7 +334,7 @@ class PandocJsonToXmlAdapter:
         """
         document = input.document
         source = f"{document.provenance.source.source_id}: "
-        if document.format.media_type != PANDOC_AST_FORMAT.media_type:
+        if document.format.media_type != PANDOC_JSON_AST_FORMAT.media_type:
             raise _error(source + "Pandoc XML import requires a Pandoc JSON AST input format.")
         try:
             ast = xdm_to_native(document.xdm)
@@ -343,7 +343,9 @@ class PandocJsonToXmlAdapter:
         except PandocAstError as error:
             raise _error(source + str(error)) from (error.__cause__ or error)
         except (ValueError, JsonParseError) as error:
-            raise _error(f"{source}Pandoc AST input is not encodable as JSON: {error}") from error
+            raise _error(
+                f"{source}Pandoc JSON AST input is not encodable as JSON: {error}"
+            ) from error
         stdout, observed = self._conversion.run(self._executable, stdin, source=source)
         tree, api_version, version = _parse_xml_output(
             stdout, self._xml.validator, self._target.version
@@ -482,19 +484,20 @@ class PandocProvider:
         if conversion.xml_ast:
             return self._xml_transform(resources, context, conversion, target)
         if conversion.writer == "json" and conversion.reader != "json":
-            target = PANDOC_AST_FORMAT if target is None else target
+            target = PANDOC_JSON_AST_FORMAT if target is None else target
             if (
-                target.media_type != PANDOC_AST_FORMAT.media_type
-                or target.representation != PANDOC_AST_FORMAT.representation
+                target.media_type != PANDOC_JSON_AST_FORMAT.media_type
+                or target.representation != PANDOC_JSON_AST_FORMAT.representation
             ):
-                raise _error("Pandoc import requires a Pandoc AST XDM map target.")
+                raise _error("Pandoc import requires a Pandoc JSON AST XDM map target.")
             executable = _executable(context.paths, context.environment)
             return PandocImportAdapter(executable, conversion, target)
         if conversion.reader != "json" or conversion.writer == "json":
             raise _error("A Pandoc transform requires exactly one 'json' endpoint.")
         if (
             target is None
-            or target.media_type in {PANDOC_AST_FORMAT.media_type, PANDOC_XML_AST_FORMAT.media_type}
+            or target.media_type
+            in {PANDOC_JSON_AST_FORMAT.media_type, PANDOC_XML_AST_FORMAT.media_type}
             or target.representation not in {None, "binary", "xdm-sequence", "xdm-document"}
         ):
             raise _error("Pandoc export requires an explicit text, XHTML, or binary target.")
@@ -519,15 +522,16 @@ class PandocProvider:
             ):
                 raise _error("Pandoc XML import requires a Pandoc AST XDM document target.")
         elif xml_to_json:
-            target = PANDOC_AST_FORMAT if target is None else target
+            target = PANDOC_JSON_AST_FORMAT if target is None else target
             if (
-                target.media_type != PANDOC_AST_FORMAT.media_type
-                or target.representation != PANDOC_AST_FORMAT.representation
+                target.media_type != PANDOC_JSON_AST_FORMAT.media_type
+                or target.representation != PANDOC_JSON_AST_FORMAT.representation
             ):
                 raise _error("Pandoc XML export requires a Pandoc JSON AST map target.")
         elif (
             target is None
-            or target.media_type in {PANDOC_AST_FORMAT.media_type, PANDOC_XML_AST_FORMAT.media_type}
+            or target.media_type
+            in {PANDOC_JSON_AST_FORMAT.media_type, PANDOC_XML_AST_FORMAT.media_type}
             or target.representation not in {None, "binary", "xdm-sequence", "xdm-document"}
         ):
             raise _error("Pandoc XML export requires an explicit binary, text, or document target.")

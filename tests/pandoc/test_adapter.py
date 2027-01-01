@@ -52,7 +52,7 @@ from pyxsd.xslt import XsltSerializationError
 from pyxsd.xslt.runtime.builder import build_result_tree
 
 PROVIDER_ID = "catalog:pyxsd-catalog/provider/pandoc@1"
-AST_ID = "catalog:pyxsd-catalog/format/pandoc-json@1"
+AST_ID = "catalog:pyxsd-catalog/format/pandoc-json-ast@1"
 CAPABILITY = "transform.pandoc"
 MARKDOWN = FormatRef("text/markdown", representation="xdm-sequence")
 AST_FORMAT = FormatRef(
@@ -68,7 +68,7 @@ IMPORT = {"from": "markdown", "to": "json"}
 EXPORT = {"from": "json", "to": "html"}
 XML_AST_FORMAT = FormatRef(
     "application/vnd.pandoc.ast+xml",
-    catalog_id="catalog:pyxsd-catalog/format/pandoc-ast@1",
+    catalog_id="catalog:pyxsd-catalog/format/pandoc-xml-ast@1",
     representation="xdm-document",
 )
 XML_SCHEMA_ID = PANDOC_UPSTREAM_ID
@@ -98,8 +98,8 @@ def transform_record(settings, *, exporting=False):
         "pyxsd-catalog",
         "convert",
         "1",
-        input="format/pandoc-ast@1" if exporting else "format/markdown@1",
-        output="format/converted@1" if exporting else "format/pandoc-ast@1",
+        input="format/pandoc-xml-ast@1" if exporting else "format/markdown@1",
+        output="format/converted@1" if exporting else "format/pandoc-xml-ast@1",
         provider=PROVIDER_ID,
         capability=CAPABILITY,
         settings=settings,
@@ -235,7 +235,7 @@ def test_import_rejects_incompatible_source_before_any_process(
 
 def test_import_uses_canonical_ast_format_without_runtime_target(pandoc_module, fake_pandoc):
     result = convert(build(pandoc_module, IMPORT, target=None), document(as_xdm("source")))
-    assert result.format == replace(pandoc_module.PANDOC_AST_FORMAT, version="1.23")
+    assert result.format == replace(pandoc_module.PANDOC_JSON_AST_FORMAT, version="1.23")
     assert result.format.representation == "xdm-map"
     assert result.format.media_type == AST_FORMAT.media_type
 
@@ -446,7 +446,7 @@ def test_limits_validate_all_fields(pandoc_module, field, value, error, message)
 )
 def test_import_rejects_malformed_ast(pandoc_module, fake_pandoc, payload):
     fake_pandoc.respond(conversion={"stdout": payload.hex()})
-    with pytest.raises(AdapterExecutionError, match="Pandoc AST") as caught:
+    with pytest.raises(AdapterExecutionError, match="Pandoc (?:JSON )?AST") as caught:
         convert(build(pandoc_module, IMPORT), document(as_xdm("hello")))
     assert caught.value.reason == "conversion"
 
@@ -509,8 +509,8 @@ def test_export_uses_native_json_and_declared_payload_type(
     [
         (lambda: ast_document("2.0"), r"1\.23.*2\.0"),
         (lambda: ast_document(payload=b"{}"), "Pandoc AST"),
-        (lambda: document((XdmDocument.parse(b"<a/>"),), AST_FORMAT), "Pandoc AST"),
-        (lambda: document(as_xdm("hello")), "Pandoc AST"),
+        (lambda: document((XdmDocument.parse(b"<a/>"),), AST_FORMAT), "Pandoc JSON AST"),
+        (lambda: document(as_xdm("hello")), "Pandoc JSON AST"),
     ],
 )
 def test_export_rejects_bad_input_before_any_process(pandoc_module, fake_pandoc, source, message):

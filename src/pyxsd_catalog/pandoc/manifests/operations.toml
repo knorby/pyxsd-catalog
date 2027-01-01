@@ -1,12 +1,12 @@
 catalog_version = 1
 manifest_id = "pandoc/operations"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-31"
+manifest_revision = "2027-01-01"
 
 [[extensions."pyxsd.bindings.v1".collections]]
 name = "pandoc"
 revision = "1"
-target = "format/pandoc-ast@1"
+target = "format/pandoc-xml-ast@1"
 binding = "xml"
 supplier = "pyxsd-catalog"
 implementation_revision = "1"
@@ -20,5 +20,5 @@ selectors = [{arguments = ["Pandoc", {type = "null"}], kind = "for_element"}]
 # END GENERATED EXTENSION INVENTORY
 
 [[extensions."pyxsd.bindings.v1".defaults]]
-target = "format/pandoc-ast@1"
+target = "format/pandoc-xml-ast@1"
 keys = ["pyxsd-catalog:pandoc@1"]
