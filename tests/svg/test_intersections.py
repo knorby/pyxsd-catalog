@@ -54,3 +54,17 @@ def test_closure_join_and_coincident_point():
     assert regions.intersections(parse_path("M3 -1L3 1"), line((-1, 0), (1, 0))) == ()
     hits = regions.intersections(parse_path("M0 -2C1 5 2 -5 3 2L4 2Z"), line((-1, 0), (5, 0)))
     assert len(hits) == 4
+
+
+@pytest.mark.parametrize(("data", "parameter"), [("M0 0H2", 1), ("M0 0Q4 0 0 0", .5)])
+def test_collinear_contact_with_finite_query_endpoint(data, parameter):
+    (hit,) = regions.intersections(parse_path(data), line((2, 0), (4, 0)))
+    assert hit.kind == "tangent"
+    assert hit.edge_parameter == (parameter, parameter)
+    assert hit.line_parameter == (0, 0)
+
+
+def test_collinear_curve_continues_through_internal_touch():
+    (hit,) = regions.intersections(parse_path("M0 0Q4 0 0 0"), line((0, 0), (2, 0)))
+    assert hit.kind == "overlap"
+    assert hit.edge_parameter == hit.line_parameter == (0, 1)

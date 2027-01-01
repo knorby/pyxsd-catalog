@@ -238,9 +238,18 @@ def _overlaps(segment: Segment, along: _Projection, length: float) -> Iterator[t
     enter, _ = _zeroes(segment, along)
     leave, _ = _zeroes(segment, shifted)
     breaks = sorted({0.0, *enter, *leave, 1.0})
+    intervals = [(t, t) for t in (*enter, *leave)]
     for a, b in pairwise(breaks):
         if 0 <= along.at(point(segment, (a + b) / 2)) <= length:
-            yield a, b
+            intervals.append((a, b))
+    merged: list[tuple[float, float]] = []
+    for a, b in sorted(intervals):
+        if merged and a <= merged[-1][1]:
+            start, end = merged[-1]
+            merged[-1] = (start, max(end, b))
+        else:
+            merged.append((a, b))
+    yield from merged
 
 
 def _line_parameter(along: _Projection, p: Point, length: float) -> float:
