@@ -19,6 +19,7 @@ CATALOG_PACKAGE = ROOT / "src" / "pyxsd_catalog"
 SUPPORTED_CORE_MODULES = {
     "pyxsd",
     "pyxsd.catalog",
+    "pyxsd.css",
     "pyxsd.formats.xhtml",
     "pyxsd.locations",
     "pyxsd.nodes",
@@ -95,6 +96,7 @@ def test_catalog_package_uses_only_supported_core_imports():
     [
         ("import pyxsd.xdm.nodes", "unsupported module"),
         ("from pyxsd.catalog import records", "non-public names"),
+        ("from pyxsd.css import not_a_public_helper", "non-public names"),
         ("if TYPE_CHECKING:\n    from pyxsd.xdm.nodes import XdmNode", "unsupported module"),
         ("from pyxsd.pipeline.native import NotAValidator", "non-public names"),
         ("from pyxsd.validation import NotAnIssueClass", "non-public names"),

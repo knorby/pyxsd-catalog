@@ -150,7 +150,10 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
     assert extras == {
         "html5lib": ["html5lib>=1.1"],
         "markdown-it": ["markdown-it-py>=4,<5", "linkify-it-py>=1,<3"],
+        "numpy": ["numpy>=2,<3"],
         "reportlab": ["reportlab>=5,<6"],
+        "scipy": ["scipy>=1.14,<2"],
+        "tinycss2": ["tinycss2>=1.5.1,<2"],
         "weasyprint": ["weasyprint>=70,<71"],
     }
     assert "xrechnung" not in extras
@@ -165,7 +168,9 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
             re.match(r"[A-Za-z0-9._-]+", specifier)[0] for specifier in specifiers
         }, extra
     locked = {package["name"] for package in lock["package"]}
-    assert {"html5lib", "markdown-it-py", "linkify-it-py", "reportlab", "weasyprint"} <= locked
+    assert {
+        item["name"] for dependencies in locked_extras.values() for item in dependencies
+    } <= locked
     # A system executable is provisioned by the operator; no Python
     # distribution is locked for Pandoc or resvg.
     assert not {"pandoc", "pandocfilters", "resvg"} & locked

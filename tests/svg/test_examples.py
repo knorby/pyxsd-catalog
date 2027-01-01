@@ -492,7 +492,8 @@ def test_documented_geometry_blocks_match_models_and_cycle_annotations(readme_ru
     models = report["models"]
     assert models["schemaless_area"] == pytest.approx(60.0)
     assert models["schemaless_direct_area"] == pytest.approx(60.0)
-    assert models["xsd_sibling_areas"] == [60.0, 60.0]
+    assert models["xsd_rect_area"] == 60.0
+    assert models["xsd_sibling_has_type_method"] is True
 
     edit = report["edit_revalidate"]
     assert edit["area_before"] == pytest.approx(1280.0)
@@ -886,7 +887,10 @@ def test_sdist_carries_versioned_examples_but_wheel_does_not(tmp_path: Path) -> 
     assert set(project["project"]["optional-dependencies"]) == {
         "html5lib",
         "markdown-it",
+        "numpy",
         "reportlab",
+        "scipy",
+        "tinycss2",
         "weasyprint",
     }
     assert "/examples" in project["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]

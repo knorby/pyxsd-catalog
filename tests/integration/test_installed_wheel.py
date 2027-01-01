@@ -32,14 +32,16 @@ from source_inventory import (
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "pyxsd_catalog"
 NAMESPACE = "catalog:pyxsd-catalog"
-BACKENDS = ("html5lib", "markdown-it", "reportlab", "weasyprint")
+BACKENDS = ("html5lib", "markdown-it", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint")
 FORBIDDEN_IMPORTS = (
     "html5lib",
     "linkify_it",
     "markdown_it",
     "mcp",
+    "numpy",
     "pypdfium2",
     "reportlab",
+    "scipy",
     "weasyprint",
 )
 SOURCE_MANIFESTS = tuple(data["manifest_id"] for data in manifests(PACKAGE).values())

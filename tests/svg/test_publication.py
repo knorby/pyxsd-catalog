@@ -432,6 +432,9 @@ def test_profile_policy_and_direct_resource_closure_target_svg_rng(catalog):
         "area",
         "contains_point",
         "local_bounds",
+        "path_data",
+        "point_at_length",
+        "total_length",
     }
     assert [claim.collection for claim in methods.claims] == [COLLECTION_KEY]
     assert methods.claims[0].selected is True

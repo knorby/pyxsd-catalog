@@ -28,7 +28,10 @@ ROOT = Path(__file__).resolve().parents[2]
 BACKENDS = {
     "html5lib": ["html5lib>=1.1"],
     "markdown-it": ["markdown-it-py>=4,<5", "linkify-it-py>=1,<3"],
+    "numpy": ["numpy>=2,<3"],
     "reportlab": ["reportlab>=5,<6"],
+    "scipy": ["scipy>=1.14,<2"],
+    "tinycss2": ["tinycss2>=1.5.1,<2"],
     "weasyprint": ["weasyprint>=70,<71"],
 }
 REQUIRES = [
@@ -36,7 +39,10 @@ REQUIRES = [
     "html5lib>=1.1; extra == 'html5lib'",
     "linkify-it-py<3,>=1; extra == 'markdown-it'",
     "markdown-it-py<5,>=4; extra == 'markdown-it'",
+    "numpy<3,>=2; extra == 'numpy'",
     "reportlab<6,>=5; extra == 'reportlab'",
+    "scipy<2,>=1.14; extra == 'scipy'",
+    "tinycss2<2,>=1.5.1; extra == 'tinycss2'",
     "weasyprint<71,>=70; extra == 'weasyprint'",
 ]
 

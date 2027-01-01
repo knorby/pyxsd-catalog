@@ -170,8 +170,10 @@ def test_metadata_and_preflight_need_no_process_network_or_supplier_import():
         ):
             catalog.get(identifier)
         methods = catalog.methods_for({SCHEMA_ID!r})
-        assert len(methods.operations) == 9 and len(methods.rules) == 4, (len(methods.operations), len(methods.rules))
-        assert {{spec.name for spec in methods.operations}} == {{"area", "contains_point", "local_bounds"}}
+        assert len(methods.operations) == 38 and len(methods.rules) == 4
+        assert {{spec.name for spec in methods.operations}} == {{
+            "area", "contains_point", "local_bounds", "path_data", "point_at_length", "total_length",
+        }}
         store = VerifiedResourceStore(ResourceCache("prefetch-cache"), ResourceLimits(source_bytes={SOURCE_BYTES}))
         preflight = FormulaPreflight(catalog, store)
         png_report = preflight.describe({SVG_PNG_FORMULA_ID!r})
@@ -275,7 +277,7 @@ def test_explicit_fetch_provisions_only_selected_closure_and_routes_never_fetch(
 def test_private_extension_override_family_defaults_hiding_and_revalidation(svg_cache):
     granted = _granted_catalog()
 
-    class PrivateRect(geometry.RectangleMixin):
+    class PrivateRect(geometry.TinyAreaMixin):
         __slots__ = ()
 
         @operation
@@ -284,9 +286,9 @@ def test_private_extension_override_family_defaults_hiding_and_revalidation(svg_
 
             :example: area()
             """
-            return 2.0 * svg.rectangle_area(self)
+            return 2.0 * svg.area(self, profile="tiny")
 
-    class PlainHiddenRect(geometry.RectangleMixin):
+    class PlainHiddenRect(geometry.TinyAreaMixin):
         __slots__ = ()
 
         def area(self) -> float:

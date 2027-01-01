@@ -673,7 +673,7 @@ def test_contributing_stylesheet_snippet_loads_and_describes_its_route(
     """The walkthrough's TOML snippet is a complete contribution as written."""
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     section = contributing.split("### Add a TOML-plus-stylesheet transform", 1)[1].split(
-        "### Add a fourth binding collection", 1
+        "### Add another binding collection", 1
     )[0]
     snippets = [
         body

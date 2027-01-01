@@ -432,7 +432,7 @@ def test_negative_dimensions_rule_and_policy(svg_cache: Path):
     # Independent of grammar failure: XSD grammar rejects negative positiveInteger
     # values, yet the lexical rule still runs and reports alongside base failure.
     xs = Extensions()
-    xs.for_type("RectType", mixin=geometry.RectangleMixin)
+    xs.for_type("RectType", mixin=geometry.TinyAreaMixin)
     xschema = Schema.compile(
         StringIO(TEST_XSD),
         extensions=xs,

@@ -37,12 +37,35 @@ is registered under the `pyxsd.bindings` entry-point group as `svg`
 | PDF goal | `catalog:pyxsd-catalog/formula/svg-pdf@1` (discovered chain: `transform/svg-xhtml-package@1` into `catalog:pyxsd-catalog/format/xhtml-package@1`, then the shared `transform/xhtml-pdf@1`; no chain is authored) |
 | PDF output | `catalog:pyxsd-catalog/format/pdf@1` (`application/pdf`), WeasyPrint `>=70,<71` extra or CLI/runner requirements |
 
-Geometry operations on `rect`, `circle`, and `ellipse` belong to collection
-`pyxsd-catalog:svg@1` (`area`, `local_bounds`, `contains_point`), with additive
+The Tiny collection exposes `as_path`, `total_length`, `point_at_length`,
+`local_bounds`, `contains_point`, and `path_data` on `path`, `line`, `polyline`,
+`polygon`, `rect`, `circle`, and `ellipse`. The last three also expose `area`.
+Tiny has additive
 checks `negative-dimensions` (lexical) and `circular-use` (local `use` cycles).
 The latter uses `pyxsd.xlink` to follow `xlink:href` on SVG Tiny `use` elements
 against unqualified `id` attributes. The SVG rule assigns severity and guidance
 to the resulting cycle and reference evidence.
+
+For SVG 2 geometry, select `pyxsd-catalog:svg2@1` on `format/svg@1`, or use
+the `svg2_extensions()` builder directly. This interprets lexical XML without
+the Tiny grammar or its rules. For example:
+
+```python
+from pyxsd.schemaless import parse_xml
+from pyxsd_catalog.svg import svg2_extensions
+
+doc = parse_xml(
+    b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 H10 M100 0 H110"/></svg>',
+    extensions=svg2_extensions(),
+)
+path = doc.root.children[0]
+assert path.total_length() == 20
+assert path.point_at_length(11) == (101, 0)
+```
+
+Normalized `path_data()` uses SVG 2 syntax, even when derived from a Tiny
+shape. It leaves the original attributes untouched. Local bounds exclude
+stroke, transforms, clipping, and layout; empty shapes have no bounds.
 Neither check changes the base RELAX NG report (`doc.report`), and neither is a
 full SVG conformance claim. Geometry reads local user units before stroke,
 paint, clipping, transforms, or animation.
@@ -421,6 +444,35 @@ that `location` to `pyxsd_query_document` with a workspace `schema_ref` to find
 the exact original attribute occurrence on a fresh copy.
 
 ## Direct versus view access, edit, revalidate, and private choices
+
+For lexical SVG 2, call `inspect_styles(document)` once, then use
+`snapshot.at(view).value("fill")` for the winning specified value or
+`snapshot.at(view).paint("fill")` to interpret its Color 4 paint and fallback.
+`styled_path(view, snapshot)` reads resolved basic-shape lengths;
+`as_path(view)` reads geometry directly from XML attributes. Both return new
+geometry values, and neither edits the document.
+
+The static author cascade covers presentation attributes, inline declarations,
+and embedded rules with type, universal, ID, and class selectors in compounds,
+descendant selectors, and child selectors. It tracks importance, source order,
+specificity, and inheritance. Affected queries report unresolved input for
+unsupported selectors, conditional CSS, dynamic values, and CSS geometry
+overrides. It does not fetch stylesheets or compute browser layout.
+
+Use `resources(document)` to inspect local definitions and gradient stop
+inheritance, and `instance_paths(document, use_view)` to measure a local
+`use` occurrence in the root user coordinate system. Repeated instances stay
+separate; external, ambiguous, and cyclic links cannot produce instance
+geometry. `rewrite_fragment("url(#old) red", "old", "new")` returns
+`"url(#new) red"` for editing an isolated attribute value.
+
+For ordered geometry batches, use `map_points`, `sample`, and
+`points_at_lengths`. The default is Python. Select `sample(..., backend="numpy")`
+for large parameter sequences or `points_at_lengths(..., backend="scipy")`
+for repeated distance queries on a `measure(path)` snapshot. Install the
+corresponding `pyxsd-catalog[numpy]` or `pyxsd-catalog[scipy]` extra for the
+explicit backend. Input order, duplicates, contour joins, and the scalar
+distance tolerance are preserved.
 
 On the real pinned SVG Tiny 1.2 grammar, `rect`, `circle`, and `ellipse` bind to
 stable route classes, so the bound element (or `doc.view_at(path).node`) carries
