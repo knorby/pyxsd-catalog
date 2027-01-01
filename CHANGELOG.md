@@ -5,7 +5,13 @@
 - Derive the Pandoc XML validation grammar in memory from the byte-exact
   upstream Pandoc 3.8 grammar (`resource/pandoc-xml-rnc@3.8`) and remove the
   never-published `pandoc-xml-validation-rnc` archive and `schema/pandoc-xml@1`.
-  The `pandoc` extension collection now targets `format/pandoc-ast@1`.
+  The `pandoc` extension collection now targets `format/pandoc-xml-ast@1`.
+- Prefer the validated Pandoc XML AST for the Pandoc Markdown formula and
+  retain `format/pandoc-json-ast@1` as a distinct model with direct and
+  XML↔JSON conversion routes.
+- Add CommonMark/GFM XML, an offline-compilable RELAX NG grammar, and a
+  Markdown parser exposed by the family-local `markdown-it` provider and extra.
+  The extra supplies `markdown-it-py` and `linkify-it-py`.
 
 ## 0.1.0
 

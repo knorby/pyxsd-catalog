@@ -939,6 +939,26 @@ def test_agents_file_keeps_durable_rules_and_drops_temporary_working_notes():
     assert "last release" not in lowered
 
 
+def test_docs_describe_commonmark_and_both_named_pandoc_models():
+    readme = _text("README.md")
+    for name in (
+        "`markdown-it`",
+        "markdown-it-py",
+        "linkify-it-py",
+        "format/commonmark@1",
+        "schema/commonmark-gfm@1",
+        "pyxsd_catalog.commonmark.adapters:provider",
+    ):
+        assert name in readme
+    architecture = _text("docs/architecture.md")
+    assert "format/pandoc-xml-ast@1" in architecture
+    assert "format/pandoc-json-ast@1" in architecture
+    assert "preferred" in architecture and "embedded RELAX NG" in architecture
+    assert "preferred Pandoc XML AST" in _text("AGENTS.md")
+    assert "`format/pandoc-json-ast@1`" in _text("CHANGELOG.md")
+    assert "CommonMark/GFM" in _text("CHANGELOG.md")
+
+
 def test_readme_documents_current_route_and_resource_contracts():
     text = _lower(README)
     for concept, phrases in {
