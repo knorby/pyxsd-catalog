@@ -634,6 +634,8 @@ def _family_dispatches(source: str) -> set[str]:
             values = [node.left, *node.comparators]
         elif isinstance(node, ast.Dict):
             values = node.keys
+        elif isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            values = node.elts
         elif isinstance(node, ast.MatchValue):
             values = [node.value]
         else:
@@ -656,15 +658,30 @@ def test_generator_family_check_ignores_prose_but_rejects_dispatch():
     assert _family_dispatches('handlers = {"svg": render_svg}\n') == {"svg"}
     assert _family_dispatches('if family in {"svg", "pandoc"}:\n    pass\n') == {"svg", "pandoc"}
     assert _family_dispatches('match family:\n    case "svg":\n        pass\n') == {"svg"}
+    assert _family_dispatches('handlers = [("svg", render_svg), ("pandoc", render_pandoc)]\n') == {
+        "svg",
+        "pandoc",
+    }
     assert _family_dispatches('FORMULA = "catalog:pyxsd-catalog/formula/svg-png@1"\n') == {
         "catalog:pyxsd-catalog/formula/svg-png@1"
     }
 
 
+def test_generator_import_guard_ignores_comments(tmp_path, monkeypatch):
+    source = SCRIPT.read_text(encoding="utf-8")
+    copy = tmp_path / "matrix.py"
+    copy.write_text("# Never import pyxsd_catalog providers.\n" + source, encoding="utf-8")
+    monkeypatch.setitem(
+        test_generator_names_no_family_or_registry_and_uses_public_core_only.__globals__,
+        "SCRIPT",
+        copy,
+    )
+    test_generator_names_no_family_or_registry_and_uses_public_core_only(None)
+
+
 def test_generator_names_no_family_or_registry_and_uses_public_core_only(generator):
     source = SCRIPT.read_text(encoding="utf-8")
     assert not _family_dispatches(source)
-    assert "pyxsd_catalog" not in source
     tree = ast.parse(source)
     modules = set()
     for node in ast.walk(tree):
