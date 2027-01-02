@@ -25,26 +25,6 @@ from source_inventory import root_manifests
 from xrechnung.conftest import REPORTLAB_PROVIDER
 
 ROOT = Path(__file__).resolve().parents[2]
-BACKENDS = {
-    "html5lib": ["html5lib>=1.1"],
-    "markdown-it": ["markdown-it-py>=4,<5", "linkify-it-py>=1,<3"],
-    "numpy": ["numpy>=2,<3"],
-    "reportlab": ["reportlab>=5,<6"],
-    "scipy": ["scipy>=1.14,<2"],
-    "tinycss2": ["tinycss2>=1.5.1,<2"],
-    "weasyprint": ["weasyprint>=70,<71"],
-}
-REQUIRES = [
-    "pyxsd<2,>=1.6",
-    "html5lib>=1.1; extra == 'html5lib'",
-    "linkify-it-py<3,>=1; extra == 'markdown-it'",
-    "markdown-it-py<5,>=4; extra == 'markdown-it'",
-    "numpy<3,>=2; extra == 'numpy'",
-    "reportlab<6,>=5; extra == 'reportlab'",
-    "scipy<2,>=1.14; extra == 'scipy'",
-    "tinycss2<2,>=1.5.1; extra == 'tinycss2'",
-    "weasyprint<71,>=70; extra == 'weasyprint'",
-]
 
 
 def own_points(group: str) -> dict[str, str]:
@@ -55,24 +35,11 @@ def own_points(group: str) -> dict[str, str]:
     }
 
 
-def test_extras_name_backends_only():
-    dist = metadata.distribution("pyxsd-catalog")
-    extras = dist.metadata.get_all("Provides-Extra") or []
-    requires = dist.metadata.get_all("Requires-Dist") or []
-    assert sorted(extras) == sorted(BACKENDS)
-    assert sorted(requires) == sorted(REQUIRES)
-    assert all(f"extra == '{name}'" in " ".join(requires) for name in BACKENDS)
-    assert "extra == 'xrechnung'" not in " ".join(requires)
-
-
-def test_optional_dependencies_declare_no_vocabulary_or_tool_extra():
+def test_reportlab_is_an_optional_backend_not_a_vocabulary_extra():
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert config["project"]["dependencies"] == [f"pyxsd{SUPPORTED_CORE_RANGE}"]
-    assert config["project"]["optional-dependencies"] == BACKENDS
+    assert config["project"]["optional-dependencies"]["reportlab"] == ["reportlab>=5,<6"]
     assert "xrechnung" not in config["project"]["optional-dependencies"]
-    assert not {"pandoc", "resvg", "svg", "ubl", "pdf", "xhtml"} & set(
-        config["project"]["optional-dependencies"]
-    )
 
 
 def test_provider_entry_point_targets_the_family_local_adapter(catalog: Catalog):

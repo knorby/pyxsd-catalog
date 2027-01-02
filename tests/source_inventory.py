@@ -20,6 +20,36 @@ def read_toml(path: Path) -> dict[str, Any]:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
+def backend_extras(root: Path) -> dict[str, list[str]]:
+    """Read optional backend requirements from the project's metadata."""
+    return read_toml(root / "pyproject.toml")["project"]["optional-dependencies"]
+
+
+def assert_backend_extra_names(extras: set[str], vocabulary_names: set[str]) -> None:
+    """Reject vocabulary, format, system-tool and aggregate extra names."""
+    forbidden = vocabulary_names | {"pandoc", "resvg"}
+    invalid = sorted(name for name in extras if name in forbidden or name.endswith("-bundle"))
+    assert not invalid, f"extras must name Python backends: {invalid}"
+
+
+def package_members(package: Path) -> set[str]:
+    """List actual package files without interpreter caches."""
+    return {
+        path.relative_to(package).as_posix()
+        for path in package.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    }
+
+
+def assert_package_members(package: Path, actual: set[str]) -> None:
+    """Compare an artifact's package members with its source tree."""
+    expected = package_members(package)
+    missing, unexpected = expected - actual, actual - expected
+    assert not missing and not unexpected, (
+        f"missing package members: {sorted(missing)}; unexpected package members: {sorted(unexpected)}"
+    )
+
+
 def manifests(package: Path) -> dict[str, dict[str, Any]]:
     """Read and validate the root and family manifests by logical path."""
     assert not list(package.glob("**/manifests/__init__.py")), "manifests are data-only"

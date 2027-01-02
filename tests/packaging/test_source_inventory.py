@@ -37,6 +37,53 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def test_backend_metadata_follows_project_not_fixture_lists(tmp_path):
+    from source_inventory import backend_extras
+
+    _write(
+        tmp_path / "pyproject.toml",
+        '[project.optional-dependencies]\nwidget-engine = ["widget-distribution>=2"]\n',
+    )
+    assert backend_extras(tmp_path) == {"widget-engine": ["widget-distribution>=2"]}
+
+
+@pytest.mark.parametrize("extra", ["pdf", "xrechnung", "pandoc", "resvg", "invoice-bundle"])
+def test_backend_policy_rejects_format_family_tool_and_aggregate_extras(extra):
+    from source_inventory import assert_backend_extra_names
+
+    with pytest.raises(AssertionError, match=extra):
+        assert_backend_extra_names({extra}, {"pdf", "xrechnung", "invoice"})
+
+
+def test_package_members_tracks_nested_files_without_python_caches(tmp_path):
+    from source_inventory import package_members
+
+    package = tmp_path / "pyxsd_catalog"
+    _write(package / "__init__.py", "")
+    _write(package / "widget" / "operations.py", "")
+    _write(package / "widget" / "assets" / "data.xml", "<data/>")
+    _write(package / "widget" / "__pycache__" / "operations.pyc", "cache")
+    assert package_members(package) == {
+        "__init__.py",
+        "widget/operations.py",
+        "widget/assets/data.xml",
+    }
+
+
+def test_package_member_comparison_reports_missing_and_unowned_files(tmp_path):
+    from source_inventory import assert_package_members
+
+    package = tmp_path / "pyxsd_catalog"
+    _write(package / "__init__.py", "")
+    _write(package / "widget" / "operations.py", "")
+    with pytest.raises(AssertionError, match=r"widget/operations\.py"):
+        assert_package_members(package, {"__init__.py", "widget/unowned.xml"})
+    with pytest.raises(AssertionError, match=r"widget/unowned\.xml"):
+        assert_package_members(
+            package, {"__init__.py", "widget/operations.py", "widget/unowned.xml"}
+        )
+
+
 def test_manifests_notices_examples_and_entry_points_follow_the_source_tree(tmp_path):
     package = _copy_package(tmp_path)
     original = manifests(package)
