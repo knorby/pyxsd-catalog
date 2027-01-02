@@ -5,15 +5,94 @@ from __future__ import annotations
 import ast
 import importlib
 import re
+import shutil
 import tokenize
 from pathlib import Path
 
 import pytest
 
-from source_inventory import declared_entry_points, entry_points, family_names, root_manifests
+from source_inventory import (
+    declared_entry_points,
+    entry_points,
+    family_names,
+    manifests,
+    root_manifests,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_ROOT = ROOT / "src" / "pyxsd_catalog"
+
+
+def _assert_package_layout(package: Path) -> None:
+    for item in ("svg/adapters/binding.py", "xhtml/adapters/composition.py"):
+        assert (package / item).is_file(), item
+    for item in ("adapters", "xhtml/composition.py"):
+        assert not (package / item).exists(), item
+    manifests(package)
+    for module in package.rglob("*.py"):
+        relative = module.relative_to(package)
+        assert {"assets", "manifests"}.isdisjoint(relative.parts[:-1]), (
+            f"Python module in a data directory: {relative}"
+        )
+        assert module.stem.isidentifier(), f"Invalid module name: {relative}"
+        for parent in module.parents:
+            assert parent.name.isidentifier(), f"Invalid package name: {parent}"
+            assert (parent / "__init__.py").is_file(), (
+                f"Missing package initializer for {relative}: {parent.relative_to(package)}"
+            )
+            if parent == package:
+                break
+
+
+@pytest.fixture
+def package_copy(tmp_path: Path) -> Path:
+    return shutil.copytree(
+        PACKAGE_ROOT, tmp_path / "pyxsd_catalog", ignore=shutil.ignore_patterns("__pycache__")
+    )
+
+
+def test_source_package_layout():
+    _assert_package_layout(PACKAGE_ROOT)
+
+
+def test_package_layout_accepts_data_only_and_python_families(package_copy: Path):
+    schema = package_copy / "foo/manifests/schema.toml"
+    schema.parent.mkdir(parents=True)
+    schema.write_text(
+        'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+        'manifest_id = "foo/schema"\nmanifest_revision = "1"\n',
+        encoding="utf-8",
+    )
+    _assert_package_layout(package_copy)
+    (package_copy / "foo/__init__.py").touch()
+    (package_copy / "foo/operations.py").write_text('"""Family operations."""\n', encoding="utf-8")
+    _assert_package_layout(package_copy)
+
+
+@pytest.mark.parametrize(
+    ("relative", "contents", "error"),
+    [
+        (
+            "foo/manifests/schema.toml",
+            'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+            'manifest_id = "wrong/schema"\nmanifest_revision = "1"\n',
+            "foo/manifests/schema.toml",
+        ),
+        ("manifests/nested/extra.toml", "", "manifests/nested/extra.toml"),
+        ("manifests/helper.py", "", "Python module in a data directory"),
+        ("foo/helper.py", "", "Missing package initializer"),
+        ("bad-name.py", "", "Invalid module name"),
+        ("bad-name/__init__.py", "", "Invalid package name"),
+    ],
+)
+def test_package_layout_rejects_invalid_source(
+    package_copy: Path, relative: str, contents: str, error: str
+):
+    path = package_copy / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(contents, encoding="utf-8")
+    with pytest.raises(AssertionError, match=re.escape(error)):
+        _assert_package_layout(package_copy)
 
 
 def _module(name: str):
