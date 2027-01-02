@@ -37,7 +37,7 @@ DECLARED = [
     (
         "pandoc",
         PANDOC_CHANNELS,
-        MANIFESTS / "pandoc" / "manifests" / "conversion.toml",
+        MANIFESTS / "pandoc" / "manifests" / "providers" / "pandoc.toml",
         ("pandoc", "pandoc-xml"),
     ),
 ]

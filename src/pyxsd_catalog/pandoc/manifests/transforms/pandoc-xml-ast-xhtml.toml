@@ -1,0 +1,15 @@
+catalog_version = 1
+manifest_id = "pandoc/transforms/pandoc-xml-ast-xhtml"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[transforms.pandoc-xml-ast-xhtml]
+revision = "1"
+description = "Write the validated Pandoc XML AST as a standalone XHTML document."
+input = "format/pandoc-xml-ast@1"
+output = "format/xhtml@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-rnc@3.8" }
+settings = { from = "xml", to = "html", standalone = true }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]

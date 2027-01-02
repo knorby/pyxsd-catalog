@@ -1,9 +1,7 @@
 catalog_version = 1
-manifest_id = "pandoc/xml"
+manifest_id = "pandoc/format"
 namespace = "pyxsd-catalog"
-manifest_revision = "2027-01-01"
-
-# The validation grammar is derived in memory from the pinned upstream grammar.
+manifest_revision = "1"
 
 [resources.pandoc-xml-rnc]
 revision = "3.8"
@@ -20,3 +18,9 @@ description = "Pandoc XML AST with an unnamespaced Pandoc root and an api-versio
 representation = "xdm-document"
 media_type = "application/vnd.pandoc.ast+xml"
 root_local_names = ["Pandoc"]
+
+[formats.pandoc-json-ast]
+revision = "1"
+description = "Pandoc JSON AST as an XDM map."
+representation = "xdm-map"
+media_type = "application/vnd.pandoc.ast+json"

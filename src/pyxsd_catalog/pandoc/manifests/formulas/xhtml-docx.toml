@@ -1,0 +1,10 @@
+catalog_version = 1
+manifest_id = "pandoc/formulas/xhtml-docx"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formulas.xhtml-docx]
+revision = "1"
+description = "Convert an XHTML document to DOCX through every compatible discovered Pandoc route."
+input = "format/xhtml@1"
+output = "format/docx@1"

@@ -1,0 +1,15 @@
+catalog_version = 1
+manifest_id = "pandoc/transforms/pandoc-xml-ast-docbook"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[transforms.pandoc-xml-ast-docbook]
+revision = "1"
+description = "Write the validated Pandoc XML AST as DocBook XML."
+input = "format/pandoc-xml-ast@1"
+output = "format/docbook@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-rnc@3.8" }
+settings = { from = "xml", to = "docbook" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]

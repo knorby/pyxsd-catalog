@@ -208,7 +208,7 @@ def test_real_tools_job_installs_pinned_pandoc_and_resvg_and_native_libraries():
     ):
         assert token in run, token
     manifest = tomllib.loads(
-        (ROOT / "src/pyxsd_catalog/pandoc/manifests/xml.toml").read_text(encoding="utf-8")
+        (ROOT / "src/pyxsd_catalog/pandoc/manifests/format.toml").read_text(encoding="utf-8")
     )
     resource = manifest["resources"]["pandoc-xml-rnc"]
     assert resource["sha256"] in run

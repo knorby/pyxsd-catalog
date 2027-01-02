@@ -231,7 +231,7 @@ def test_derivation_rejects_namespace_without_separating_blank_line():
 
 def test_installed_catalog_discovers_pandoc_xml_manifest_and_grammar():
     catalog = Catalog.discover()
-    for manifest_id in ("pandoc/xml", "pandoc/conversion", "pandoc/operations"):
+    for manifest_id in ("pandoc/format", "pandoc/providers/pandoc", "pandoc/operations"):
         assert f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}" in catalog.sources
 
     for retired in RETIRED_RECORDS:
@@ -266,14 +266,14 @@ def test_installed_catalog_discovers_pandoc_xml_manifest_and_grammar():
 
     for relative, identity, tables in (
         (
-            "pandoc/manifests/xml.toml",
-            "pandoc/xml",
+            "pandoc/manifests/format.toml",
+            "pandoc/format",
             {"formats", "resources"},
         ),
         (
-            "pandoc/manifests/conversion.toml",
-            "pandoc/conversion",
-            {"formats", "formulas", "providers", "requirements", "transforms"},
+            "pandoc/manifests/providers/pandoc.toml",
+            "pandoc/providers/pandoc",
+            {"providers", "requirements"},
         ),
         (
             "pandoc/manifests/operations.toml",
