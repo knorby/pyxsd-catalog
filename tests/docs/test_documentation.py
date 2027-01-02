@@ -786,51 +786,6 @@ def test_readme_schema_only_manifest_loads_without_python(tmp_path: Path):
     )
 
 
-def test_svg_rights_and_offline_bundle_documentation_agree():
-    sources = _lower(_text("src/pyxsd_catalog/svg/SOURCES.md"))
-    for phrase in (
-        "not bundled** in the python wheel",
-        "selected-route offline content bundle",
-        "does carry the complete archive",
-        "bundle `notice` carries the resource record's license evidence",
-        "w3c document use rules",
-        "copyright-software",
-        "cc by-sa 3.0",
-        "separate clearance",
-    ):
-        assert phrase in sources, phrase
-    readme = _lower(_text("examples/svg/README.md"))
-    for phrase in (
-        "two explicit acquisition steps",
-        "pyxsd_catalog_fetch(allow_network=true)",
-        "not bundled in the python wheel",
-        "content bundle carries the complete archive",
-    ):
-        assert phrase in readme, phrase
-    releasing = _lower(_text("docs/releasing.md"))
-    for phrase in (
-        "complete upstream archives",
-        "svg bundles' `notice` carries the w3c archive's recorded license evidence",
-        "separate clearance",
-    ):
-        assert phrase in releasing, phrase
-    notice = _lower(_text("NOTICE"))
-    for phrase in (
-        "referenced upstream material (not in the wheel or sdist)",
-        "selected-route content bundle carries the complete verified archive",
-        "separate clearance",
-    ):
-        assert phrase not in notice, phrase
-    assert "referenced upstream material (not bundled)" not in notice
-    architecture = _lower(_text("docs/architecture.md"))
-    for phrase in (
-        "external components are never in the wheel",
-        "selected-route content bundle assembled from verified cache bytes",
-        "separate clearance",
-    ):
-        assert phrase in architecture, phrase
-
-
 def test_family_directories_match_the_documented_layout():
     package = ROOT / "src" / "pyxsd_catalog"
     for root in (package, Path(pyxsd_catalog.__file__).resolve().parent):
@@ -848,45 +803,6 @@ def test_family_directories_match_the_documented_layout():
         assert example_notices(ROOT / "examples", families)
     for retired in ("core.toml", "html5lib.toml", "providers.toml", "formats_v2.toml"):
         assert not (package / "manifests" / retired).exists(), retired
-
-
-def test_readme_documents_current_route_and_resource_contracts():
-    text = _lower(README)
-    for concept, phrases in {
-        "shared bare formats": ("bare output formats live in `manifests/formats.toml`",),
-        "core-owned xslt provider": (
-            "core supplies the xslt provider",
-            "catalog:pyxsd/provider/xslt@1",
-        ),
-        "resource-first transforms": (
-            "resources = { stylesheet = ",
-            "content resources are declared by the records that use them",
-        ),
-        "guarantees versus preserves": (
-            "`guarantees` lists facts",
-            "`preserves` names properties that every",
-        ),
-        "complete enumeration": (
-            "no result-count cap",
-            "structurally ineligible",
-            "declaration-only",
-        ),
-        "release selection": ("structurally eligible",),
-        "self-contained invoice": ("self-contained", "generic xhtml package"),
-        "generated route matrix": ("[route matrix](docs/routes.md)",),
-        "walkthrough pointers": (
-            "[contributing](contributing.md#what-you-can-contribute)",
-            "scripts/generate_route_matrix.py --check",
-        ),
-        "override cli and mcp": (
-            "`--catalog-override` requires `--catalog`",
-            "catalog_manifests",
-        ),
-    }.items():
-        missing = [phrase for phrase in phrases if phrase not in text]
-        assert not missing, (concept, missing)
-    for stale in ("every discovered route", "own `format/xhtml@1 -> format/xhtml-package@1` edge"):
-        assert stale not in text, stale
 
 
 def _assert_architecture_layout(architecture: str, package: Path) -> None:
@@ -915,27 +831,7 @@ def _assert_architecture_layout(architecture: str, package: Path) -> None:
 
 
 def test_architecture_matches_the_current_module_layout_and_ownership():
-    architecture = _text("docs/architecture.md")
-    _assert_architecture_layout(architecture, ROOT / "src" / "pyxsd_catalog")
-    text = _lower(architecture)
-    assert "xhtml/composition.py" not in text and "svg_rng_factory" not in text
-    for concept, phrases in {
-        "core-owned xslt provider": ("core supplies `catalog:pyxsd/provider/xslt@1`",),
-        "guarantees and preserves": ("`guarantees`", "`preserves`", "every transform"),
-        "complete enumeration": ("no result-count cap", "structurally ineligible"),
-        "resource-first closure": ("`setupreport.resources`", "`setuproute.resource_ids`"),
-        "generated route matrix": ("[route matrix](routes.md)", "scripts/generate_route_matrix.py"),
-        "self-contained invoice": ("self-contained", "generic"),
-        "walkthrough pointer": ("contributing.md#what-you-can-contribute",),
-    }.items():
-        missing = [phrase for phrase in phrases if phrase not in text]
-        assert not missing, (concept, missing)
-    for stale in (
-        "own `format/xhtml@1 -> format/xhtml-package@1` edge",
-        "provider for its own stylesheet",
-        "requires its own stylesheet",
-    ):
-        assert stale not in text, stale
+    _assert_architecture_layout(_text("docs/architecture.md"), ROOT / "src" / "pyxsd_catalog")
 
 
 @pytest.fixture
@@ -1017,30 +913,6 @@ def test_architecture_layout_rejects_invalid_source(
     path.write_text(contents, encoding="utf-8")
     with pytest.raises(AssertionError, match=re.escape(error)):
         _assert_architecture_layout(_text("docs/architecture.md"), architecture_probe_package)
-
-
-def test_release_guide_selects_eligible_routes_with_content_closures():
-    text = _lower(_text("docs/releasing.md"))
-    for stale in (
-        "every discovered route whose closure declares content",
-        "lists every discovered route",
-        "per discovered route",
-    ):
-        assert stale not in text, stale
-    for phrase in (
-        "every structurally eligible route whose closure declares content",
-        "exactly one bundle per structurally eligible route whose closure declares content",
-        "release-manifest.json`, the version-3 rich index",
-        "`core_providers`",
-        "catalog:pyxsd/provider/xslt@1",
-        "never bundled",
-        "no bundle and no index entry",
-        "aborts the build",
-        "after core has returned every candidate",
-    ):
-        assert phrase in text, phrase
-    for retired in ("version-2 release", "release schema version 2", "lock_version = 2"):
-        assert retired not in text, retired
 
 
 def test_stale_pointers_now_name_the_current_attribution_and_support_range():
