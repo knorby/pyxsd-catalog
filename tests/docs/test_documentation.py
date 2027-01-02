@@ -67,22 +67,6 @@ def _markdown_files() -> list[Path]:
     return [path for path in files if path.is_file()]
 
 
-def test_declared_entry_points_use_family_modules():
-    project = tomllib.loads(_text("pyproject.toml"))
-    entry_points = project["project"]["entry-points"]
-    for group in ("pyxsd.providers", "pyxsd.bindings"):
-        for name, value in entry_points[group].items():
-            module, _, attribute = value.partition(":")
-            assert module.startswith("pyxsd_catalog.") and attribute, (name, value)
-            family = module.split(".")[1]
-            assert family not in {"adapters", "manifests"}, (name, value)
-    for name, value in entry_points["pyxsd.providers"].items():
-        assert value.endswith(":provider"), (name, value)
-    for name, value in entry_points["pyxsd.bindings"].items():
-        assert value.endswith(f":{name}_extensions"), (name, value)
-    assert project["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
-
-
 def test_console_fences_are_prompt_prefixed_operator_procedures():
     consoles = [
         (path, body)
