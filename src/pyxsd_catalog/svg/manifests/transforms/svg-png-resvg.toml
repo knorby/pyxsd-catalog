@@ -1,0 +1,17 @@
+catalog_version = 1
+manifest_id = "svg/transforms/svg-png-resvg"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[transforms.svg-png-resvg]
+revision = "1"
+description = "Render a validated static SVG drawing to binary PNG through confined resvg."
+input = "format/svg@1"
+output = "format/png@1"
+provider = "provider/resvg@1"
+capability = "render.svg.png"
+required_bindings = ["svg"]
+guarantees = ["valid-svg"]
+modes = [
+  { transport = "cli", requirements = ["requirement/resvg-cli@1"] },
+]

@@ -1,0 +1,13 @@
+catalog_version = 1
+manifest_id = "svg/formulas/svg-png"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formulas.svg-png]
+revision = "1"
+description = "Validate a self-contained static SVG Tiny 1.2 drawing and render it to PNG with resvg."
+input = "format/svg@1"
+output = "format/png@1"
+profile = "profile/svg-tiny-1.2@1"
+required_bindings = ["svg"]
+guarantees = ["valid-svg"]

@@ -51,7 +51,7 @@ XHTML_PDF_TRANSFORM_ID = f"{NS}/transform/xhtml-pdf@1"
 XHTML_RESOURCES_TRANSFORM_ID = f"{NS}/transform/xhtml-resources@1"
 SVG_PNG_FORMULA_ID = f"{NS}/formula/svg-png@1"
 SVG_PDF_FORMULA_ID = f"{NS}/formula/svg-pdf@1"
-PUBLICATION_SOURCE = "installed:pyxsd-catalog:pyxsd-catalog:svg/publication"
+PUBLICATION_SOURCE = "installed:pyxsd-catalog:pyxsd-catalog:svg/transforms/svg-xhtml-package"
 
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"

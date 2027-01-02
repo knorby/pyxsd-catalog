@@ -1,0 +1,14 @@
+catalog_version = 1
+manifest_id = "svg/formulas/svg-pdf"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formulas.svg-pdf]
+revision = "1"
+description = "Validate a self-contained static SVG Tiny 1.2 drawing and publish it to PDF through a discovered XHTML package and renderer chain."
+input = "format/svg@1"
+output = "format/pdf@1"
+profile = "profile/svg-tiny-1.2@1"
+required_bindings = ["svg"]
+guarantees = ["valid-svg"]
+preserves = ["resources"]

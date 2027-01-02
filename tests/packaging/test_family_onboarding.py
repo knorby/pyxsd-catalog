@@ -98,6 +98,7 @@ catalog = Catalog.discover(sources=[core_catalog_source(), PackageCatalogSource(
 for identity, path in (
     ("catalog:pyxsd-catalog/format/widget@1", "widget/manifests/format.toml"),
     ("catalog:pyxsd-catalog/schema/probe@1", "sample/manifests/schema.toml"),
+    ("catalog:pyxsd-catalog/profile/svg-tiny-1.2@1", "svg/manifests/profiles/svg-tiny-1.2.toml"),
 ):
     assert catalog.get(identity).provenance.manifest_path == path
 assert "pyxsd_catalog.widget" not in sys.modules
