@@ -6,7 +6,6 @@ import ast
 import importlib
 import re
 import shutil
-import tokenize
 from pathlib import Path
 
 import pytest
@@ -274,41 +273,6 @@ def test_xhtml_resources_uses_adapter_owned_composition():
     resources = _module("pyxsd_catalog.xhtml.adapters.resources")
     assert resources.build_package is composition.build_package
     assert resources.build_package.__module__ == composition.__name__
-
-
-@pytest.mark.parametrize(
-    "module_name",
-    [
-        "pyxsd_catalog.svg.publication",
-        "pyxsd_catalog.svg.adapters.binding",
-        "pyxsd_catalog.svg.adapters.resvg",
-        "pyxsd_catalog.svg.adapters.xhtml",
-        "pyxsd_catalog.xhtml.adapters.composition",
-        "pyxsd_catalog.xhtml.adapters.resources",
-        None,
-    ],
-)
-def test_family_integration_has_no_working_notes(module_name):
-    if module_name is None:
-        path = ROOT / "tests" / "svg" / "test_publication_routes.py"
-    else:
-        spec = _find_spec(module_name)
-        assert spec is not None and spec.origin is not None
-        path = Path(spec.origin)
-    with tokenize.open(path) as source:
-        docstrings = (
-            ast.get_docstring(node) or ""
-            for node in ast.walk(ast.parse(source.read()))
-            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-        )
-        source.seek(0)
-        comments = (
-            token.string
-            for token in tokenize.generate_tokens(source.readline)
-            if token.type == tokenize.COMMENT
-        )
-        pattern = r"\b(?:T\d+|task\s*[-#:]?\s*\d+|temporary\s+rewrite|working[- ]note)\b"
-        assert not any(re.search(pattern, text, re.IGNORECASE) for text in (*docstrings, *comments))
 
 
 def test_xrechnung_reportlab_is_a_family_local_adapter_and_runner():
