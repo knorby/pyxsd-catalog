@@ -1,0 +1,14 @@
+catalog_version = 1
+manifest_id = "xrechnung/formulas/xrechnung-invoice-pdf"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formulas.xrechnung-invoice-pdf]
+revision = "1"
+description = "Render a validated XRechnung invoice to PDF."
+input = "format/ubl-invoice@1"
+output = "format/pdf@1"
+profile = "profile/xrechnung-invoice@1"
+required_bindings = ["ubl"]
+guarantees = ["valid-invoice"]
+preserves = ["lexical-values"]

@@ -1,0 +1,26 @@
+catalog_version = 1
+manifest_id = "xrechnung/providers/xrechnung-reportlab"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[providers.xrechnung-reportlab]
+revision = "1"
+description = "ReportLab PDF renderer for a validated, bound UBL invoice."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "xrechnung-reportlab"
+capabilities = ["render.xrechnung.pdf"]
+
+[requirements.reportlab-python]
+revision = "1"
+layer = "python"
+kind = "extra"
+requires = { distribution = "pyxsd-catalog", extra = "reportlab" }
+setup = { summary = "Add the ReportLab extra to the environment that runs pyxsd.", extra = "reportlab", uvx = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[reportlab]' pyxsd-mcp" }
+
+[requirements.reportlab-runner]
+revision = "1"
+layer = "python"
+kind = "runner"
+requires = { distribution = "pyxsd-catalog", extra = "reportlab", module = "pyxsd_catalog.xrechnung.runners.reportlab", protocol = "1" }
+setup = { summary = "Prepare a Python environment with the ReportLab extra for the isolated runner.", extra = "reportlab", uvx = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[reportlab]' pyxsd-mcp" }

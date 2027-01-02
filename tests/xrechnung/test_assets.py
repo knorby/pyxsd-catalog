@@ -174,8 +174,8 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
         for path, expected in ASSETS.items():
             assert digest(archive.read(f"pyxsd_catalog/{path}")) == expected
         for member in (
-            "pyxsd_catalog/xrechnung/manifests/validation.toml",
-            "pyxsd_catalog/xrechnung/manifests/publication.toml",
+            "pyxsd_catalog/xrechnung/manifests/schema.toml",
+            "pyxsd_catalog/xrechnung/manifests/transforms/ubl-invoice-xhtml.toml",
             "pyxsd_catalog/xrechnung/presentation.py",
             "pyxsd_catalog/xrechnung/adapters/reportlab.py",
             "pyxsd_catalog/xrechnung/runners/reportlab.py",
@@ -269,8 +269,16 @@ def test_xslt_is_read_from_a_zip_imported_wheel_and_transforms(artifacts, tmp_pa
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout.strip().splitlines()[-1])
     assert payload["sources"] == [
-        "package:pyxsd_catalog:xrechnung/manifests/publication.toml",
-        "package:pyxsd_catalog:xrechnung/manifests/validation.toml",
+        f"package:pyxsd_catalog:xrechnung/manifests/{name}.toml"
+        for name in (
+            "formulas/xrechnung-invoice-pdf",
+            "profiles/xrechnung-invoice",
+            "providers/xrechnung-reportlab",
+            "resources/kosit-xrechnung-sample",
+            "schema",
+            "transforms/ubl-invoice-xhtml",
+            "transforms/xrechnung-reportlab-pdf",
+        )
     ]
     assert payload["source"] == f"package:pyxsd_catalog:{XSL_PATH}"
     assert payload["sha256"] == XSL_SHA256
@@ -372,7 +380,7 @@ def run_shadow(tmp_path: Path, mutate, script: str) -> dict:
 
 
 def replace_manifest(package: Path, old: str, new: str) -> None:
-    manifest = package / "xrechnung" / "manifests" / "publication.toml"
+    manifest = package / "xrechnung" / "manifests" / "transforms" / "ubl-invoice-xhtml.toml"
     text = manifest.read_text(encoding="utf-8")
     assert old in text
     manifest.write_text(text.replace(old, new), encoding="utf-8")
@@ -517,8 +525,11 @@ def test_asset_toml_outside_manifests_is_not_a_catalog_manifest(tmp_path, catalo
         print(json.dumps({"sources": cat.sources, "ids": sorted(str(r) for r in cat.records)}))
         """,
     )
-    assert "package:pyxsd_catalog:xrechnung/manifests/publication.toml" in payload["sources"]
-    assert "package:pyxsd_catalog:xrechnung/manifests/validation.toml" in payload["sources"]
+    assert (
+        "package:pyxsd_catalog:xrechnung/manifests/transforms/ubl-invoice-xhtml.toml"
+        in payload["sources"]
+    )
+    assert "package:pyxsd_catalog:xrechnung/manifests/schema.toml" in payload["sources"]
     assert not [source for source in payload["sources"] if "assets" in source]
     assert payload["ids"] == sorted(str(record_id) for record_id in catalog.records)
 

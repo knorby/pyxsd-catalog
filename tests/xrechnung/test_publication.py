@@ -307,7 +307,7 @@ def test_validation_members_are_reported_as_direct_resources(catalog, store, tmp
     for path in sorted(manifests.rglob("*.toml")):
         text = path.read_text(encoding="utf-8")
         assert 'kind = "resource"' not in text and 'kind = "data"' not in text, path
-    assert "requirements" not in tomllib.loads((manifests / "validation.toml").read_text("utf-8"))
+    assert "requirements" not in tomllib.loads((manifests / "schema.toml").read_text("utf-8"))
     formula = catalog.get(FORMULA)
     assert formula.requirements == () and dict(formula.resources) == {}
     assert resolve_formula(catalog, FORMULA).requirements == {}
@@ -880,6 +880,29 @@ def test_over_budget_resource_blocks_the_route(catalog, store, sample_xml):
 # ---------------------------------------------------------------------------
 
 
+def test_invoice_locks_exclude_the_unselected_presentation(catalog):
+    direct = CatalogLock.create(catalog, FORMULA, transforms=[REPORTLAB_TRANSFORM])
+    indirect = CatalogLock.create(
+        catalog,
+        FORMULA,
+        transforms=[XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM],
+    )
+    direct_doc, indirect_doc = (json.loads(lock.to_json()) for lock in (direct, indirect))
+    direct_manifests = {item["manifest_id"] for item in direct_doc["manifests"].values()}
+    indirect_manifests = {item["manifest_id"] for item in indirect_doc["manifests"].values()}
+    assert "xrechnung/transforms/ubl-invoice-xhtml" not in direct_manifests
+    assert "xrechnung/transforms/xrechnung-reportlab-pdf" not in indirect_manifests
+    assert "xrechnung/transforms/xrechnung-reportlab-pdf" in direct_manifests
+    assert "xrechnung/transforms/ubl-invoice-xhtml" in indirect_manifests
+    assert set(direct_doc["resources"]) == VALIDATION_RESOURCES
+    assert set(indirect_doc["resources"]) == VALIDATION_RESOURCES | {
+        XSL_RESOURCE,
+        DEFAULT_CSS_RESOURCE,
+    }
+    for lock in (direct, indirect):
+        assert CatalogLock.from_json(lock.to_json()).verify(catalog) == ()
+
+
 def test_lock_pins_the_discovered_route_and_logical_manifests(catalog, granted_catalog):
     lock = CatalogLock.create(catalog, FORMULA, transforms=[REPORTLAB_TRANSFORM])
     document = json.loads(lock.to_json())
@@ -890,8 +913,10 @@ def test_lock_pins_the_discovered_route_and_logical_manifests(catalog, granted_c
     assert f"{NS}/format/pdf@1" in document["records"]["dependencies"]
     assert "implementation" not in json.dumps(document)
     assert {item["manifest_id"] for item in document["manifests"].values()} >= {
-        "xrechnung/validation",
-        "xrechnung/publication",
+        "xrechnung/schema",
+        "xrechnung/profiles/xrechnung-invoice",
+        "xrechnung/formulas/xrechnung-invoice-pdf",
+        "xrechnung/transforms/xrechnung-reportlab-pdf",
         "ubl/schema",
         "pdf/format",
     }

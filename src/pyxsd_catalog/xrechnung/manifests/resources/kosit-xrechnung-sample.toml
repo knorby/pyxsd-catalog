@@ -1,0 +1,16 @@
+catalog_version = 1
+manifest_id = "xrechnung/resources/kosit-xrechnung-sample"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[resources.kosit-xrechnung-sample]
+revision = "v2026-08-31"
+description = "KoSIT XRechnung test suite sample invoice."
+url = "https://github.com/itplr-kosit/xrechnung-testsuite/archive/refs/tags/v2026-08-31.zip"
+sha256 = "f31ba403a93223c2862af695cf0150f0a229bfc5ab0aa41736cf972f9944b69b"
+byte_size = 5610899
+archive_entry = "xrechnung-testsuite-2026-08-31/src/test/business-cases/standard/01.01a-INVOICE_ubl.xml"
+entry_sha256 = "74fb09c609d5fba15a8c543060998d3b92858f56a81fb5b0ed244d6794e498d1"
+media_type = "application/zip"
+license = "Apache-2.0"
+role = "XRechnung test invoice"
