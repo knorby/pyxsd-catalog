@@ -19,7 +19,6 @@ from source_inventory import (
     example_notices,
     family_names,
     manifests,
-    root_manifests,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,7 +31,7 @@ def test_installed_source_is_recursive_family_manifests_only():
     expected = manifests(PACKAGE_ROOT)
     assert manifests(package) == expected
     assert family_names(package) == family_names(PACKAGE_ROOT)
-    assert root_manifests(package) == root_manifests(PACKAGE_ROOT)
+    assert not list((package / "manifests").glob("*.toml"))
     assert not (package / "adapters").exists()
     assert not list(package.glob("**/manifests/__init__.py"))
     catalog = Catalog.discover(installed=True)
@@ -49,7 +48,7 @@ def test_family_directories_and_example_notices():
         families = family_names(root)
         assert not (root / "adapters").exists()
         assert not list(root.glob("**/manifests/__init__.py"))
-        assert root_manifests(root)
+        assert not list((root / "manifests").glob("*.toml"))
         assert families == {
             path.name
             for path in root.iterdir()
@@ -114,7 +113,7 @@ def test_package_layout_accepts_data_only_and_python_families(package_copy: Path
         (
             "foo/manifests/schema.toml",
             'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
-            'manifest_id = "wrong/schema"\nmanifest_revision = "1"\n',
+            'manifest_id = "../wrong/schema"\nmanifest_revision = "1"\n',
             "foo/manifests/schema.toml",
         ),
         ("manifests/nested/extra.toml", "", "manifests/nested/extra.toml"),
@@ -153,10 +152,7 @@ def test_flat_adapter_and_manifest_packages_are_gone():
     assert manifest_module is None or manifest_module.origin is None
     assert not (package_root / "adapters").exists()
     assert not list(package_root.glob("**/manifests/__init__.py"))
-    assert root_manifests(package_root) == {
-        path.relative_to(package_root).as_posix()
-        for path in (package_root / "manifests").glob("*.toml")
-    }
+    assert not list((package_root / "manifests").glob("*.toml"))
     for retired in ("core.toml", "html5lib.toml", "providers.toml"):
         assert not (package_root / "manifests" / retired).exists()
     # The generic runner protocol stays shared by the family runners.

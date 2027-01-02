@@ -2,9 +2,7 @@
 
 These tests run against the installed ``pyxsd-catalog`` wheel and exercise the
 declarative MusicXML 4.0 schema record through the public
-:class:`~pyxsd.catalog.SchemaSource` interface. The test seeds the catalog-owned
-OASIS mapping bytes from ``components/musicxml/catalog.xml`` into the verified
-store because that external component URL is a publication gate. After explicit
+:class:`~pyxsd.catalog.SchemaSource` interface. After explicit
 acquisition the default transport is replaced with an empty fake and archive
 materialization is denied, so offline compilation proves that the absolute
 XML/XLink imports resolve through the declared OASIS resolver with zero
@@ -19,6 +17,7 @@ import inspect
 import socket
 import sys
 import tempfile
+from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -28,16 +27,17 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 import pytest
 
 import pyxsd_catalog
-from conftest import COMPONENT_ROOT
 from pyxsd import HttpClientTransport, ParseModes
 from pyxsd.catalog import (
     Catalog,
     FormatRecord,
     ManifestReader,
+    PackageLocator,
     ResolvedArchive,
     ResourceCache,
     ResourceRecord,
     ResourceUnavailable,
+    ResourceVerificationError,
     SchemaRecord,
     SchemaSource,
     VerifiedResourceStore,
@@ -61,26 +61,16 @@ from pyxsd.pipeline import (
 from pyxsd.pipeline.formats import FormatRegistry
 from pyxsd.resource_policy import ResourceData
 from pyxsd.xdm import XdmDocument, as_xdm
-from pyxsd_catalog import musicxml
 
 MANIFESTS = Path(pyxsd_catalog.__file__).resolve().parent / "musicxml" / "manifests"
 NAMESPACE = "pyxsd-catalog"
-OASIS_COMPONENT_COMMIT = "51c3133298d1e69acbd6ee38e390e087caa6c64e"
 ORIGINS = (
     "https://codeload.github.com",
     "https://release-assets.githubusercontent.com",
     "https://github.com",
-    "https://raw.githubusercontent.com",
 )
 SOURCE_BYTES = 80 * 1024 * 1024
 MODE = ParseModes.LAX_NAMESPACED
-
-
-def component_url(relative: str) -> str:
-    return (
-        f"https://raw.githubusercontent.com/knorby/pyxsd-catalog/"
-        f"{OASIS_COMPONENT_COMMIT}/components/{relative}"
-    )
 
 
 ARCHIVE_URL = "https://github.com/w3c-cg/musicxml/releases/download/v4.0/musicxml-4.0.zip"
@@ -135,12 +125,12 @@ def test_musicxml_manifest_publishes_archive_closure_and_rewrite_resources(catal
     mapped = catalog.get(cid("resource", "musicxml-oasis-catalog"))
     assert isinstance(mapped, ResourceRecord)
     assert mapped.revision == "1"
-    assert mapped.url == component_url("musicxml/catalog.xml")
-    assert mapped.path is None
+    assert mapped.url is None
+    assert mapped.path == "musicxml/assets/catalog.xml"
     assert mapped.sha256 == CATALOG_SHA
     assert mapped.media_type == "application/xml"
     assert mapped.license == "Apache-2.0"
-    data = (COMPONENT_ROOT / "musicxml" / "catalog.xml").read_bytes()
+    data = importlib.resources.files("pyxsd_catalog").joinpath(mapped.path).read_bytes()
     assert len(data) == mapped.byte_size
     assert sha256(data).hexdigest() == mapped.sha256
 
@@ -155,9 +145,38 @@ def test_musicxml_manifest_publishes_archive_closure_and_rewrite_resources(catal
     )
     assert manifest.manifest_id == "musicxml/schema"
     assert manifest.namespace == NAMESPACE
-    assert manifest.manifest_revision == "2026-12-25"
+    assert manifest.manifest_revision == "2027-01-01"
     assert manifest.extension_data == {}
     assert manifest.aliases == {}
+
+
+def test_packaged_musicxml_resolver_has_stable_base_uri(catalog):
+    record = catalog.get(cid("resource", "musicxml-oasis-catalog"))
+    schema = catalog.get(cid("schema", "musicxml-4.0"))
+    assert record.url is None
+    assert record.path == "musicxml/assets/catalog.xml"
+    assert schema.resolver.base_uri == CATALOG_URI
+
+
+def test_tampered_musicxml_mapping_never_uses_cached_remote_copy(catalog, tmp_path, monkeypatch):
+    record = catalog.get(cid("resource", "musicxml-oasis-catalog"))
+    original = importlib.resources.files("pyxsd_catalog").joinpath(record.path).read_bytes()
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    old_url = "https://example.invalid/catalog.xml"
+    store.put(
+        replace(record, path=None, url=old_url),
+        ResourceData(old_url, original),
+        provenance=record.provenance,
+    )
+    shadow = tmp_path / "shadow_musicxml"
+    member = shadow / record.path
+    member.parent.mkdir(parents=True)
+    (shadow / "__init__.py").write_text("", encoding="utf-8")
+    member.write_bytes(original + b"tampered")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    provenance = replace(record.provenance, package=PackageLocator("shadow_musicxml"))
+    with pytest.raises(ResourceVerificationError):
+        store.read_local(record, provenance=provenance).read_bytes()
 
 
 def test_musicxml_schema_and_format_records(catalog):
@@ -202,9 +221,7 @@ def test_musicxml_schema_and_format_records(catalog):
 def test_musicxml_oasis_catalog_maps_absolute_urls_to_verified_resources(catalog, tmp_path):
     record = catalog.get(cid("resource", "musicxml-oasis-catalog"))
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    _seed_oasis_component(catalog, store)
-    view = store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
-    assert view is not None
+    view = store.read_local(record, provenance=record.provenance)
     data = view.read_bytes()
     assert sha256(data).hexdigest() == CATALOG_SHA
     parsed = XmlCatalog.parse(data, uri=CATALOG_URI)
@@ -362,21 +379,6 @@ def _assert_schema_parses(schema) -> None:
     assert not document.report.issues
 
 
-def _seed_oasis_component(catalog, store) -> None:
-    record = catalog.get(OASIS_RESOURCE_ID)
-    assert record.url == component_url("musicxml/catalog.xml")
-    store.put(
-        record,
-        ResourceData(record.url, (COMPONENT_ROOT / "musicxml" / "catalog.xml").read_bytes()),
-        provenance=record.provenance,
-    )
-
-
-def _seed_local_components(cache) -> None:
-    store = VerifiedResourceStore(ResourceCache(cache))
-    _seed_oasis_component(Catalog.discover(), store)
-
-
 def test_tests_run_against_the_installed_catalog_distribution():
     package = Path(pyxsd_catalog.__file__).resolve()
     assert package.is_relative_to(Path(sys.prefix).resolve())
@@ -391,7 +393,7 @@ def test_installed_catalog_discovers_musicxml_through_recursive_source():
     assert schema.provenance is not None
     assert schema.provenance.manifest_id == "musicxml/schema"
     assert schema.provenance.manifest_path == "musicxml/manifests/schema.toml"
-    assert schema.provenance.manifest_revision == "2026-12-25"
+    assert schema.provenance.manifest_revision == "2027-01-01"
     assert schema.provenance.source_id == "installed:pyxsd-catalog:pyxsd-catalog:musicxml/schema"
     assert schema.language == "xsd"
     assert str(schema.resource.to_id()) == cid("resource", "musicxml-4.0-xsd", "4.0")
@@ -407,19 +409,16 @@ def test_installed_catalog_discovers_musicxml_through_recursive_source():
     assert schema.resolver is not None
     assert schema.resolver.kind == "oasis-xml-catalog"
     assert str(schema.resolver.resource.to_id()) == OASIS_RESOURCE_ID
-    assert schema.resolver.base_uri is None
+    assert schema.resolver.base_uri == CATALOG_URI
     assert schema.extensions is None
 
 
 def test_musicxml_schema_wrapper_and_flat_manifest_are_absent():
-    assert importlib.util.find_spec("pyxsd_catalog.musicxml.schemas") is None
-    assert not hasattr(musicxml, "compile_schema")
-    assert not hasattr(musicxml, "fetch_schema")
-    musicxml_root = Path(musicxml.__file__).resolve().parent
+    musicxml_root = Path(pyxsd_catalog.__file__).resolve().parent / "musicxml"
     assert not (musicxml_root / "schemas.py").exists()
     assert (
-        importlib.resources.files("pyxsd_catalog.musicxml")
-        .joinpath("manifests", "schema.toml")
+        importlib.resources.files("pyxsd_catalog")
+        .joinpath("musicxml", "manifests", "schema.toml")
         .is_file()
     )
     manifests_root = Path(pyxsd_catalog.__file__).resolve().parent / "manifests"
@@ -445,7 +444,7 @@ def test_schema_source_declares_closure_binding_acquisition_and_resolver(tmp_pat
     assert source.resolver is not None
     assert source.resolver.kind == "oasis-xml-catalog"
     assert str(source.resolver.resource.to_id()) == OASIS_RESOURCE_ID
-    assert source.resolver.base_uri is None
+    assert source.resolver.base_uri == CATALOG_URI
     assert source.extensions is None
     assert not cache.exists()
 
@@ -465,7 +464,6 @@ def test_musicxml_container_schema_keeps_declarative_defaults(tmp_path):
 
 def test_fetch_schema_then_compile_offline_with_oasis_mappings(tmp_path, monkeypatch):
     cache = tmp_path / "cache"
-    _seed_local_components(cache)
     catalog = Catalog.discover()
     source = catalog.schema_source(SCHEMA_ID, cache_root=cache)
     fetched = source.fetch()
@@ -498,7 +496,6 @@ def test_fetch_schema_then_compile_offline_with_oasis_mappings(tmp_path, monkeyp
 
 def test_compile_schema_allows_network_from_empty_cache(tmp_path, monkeypatch):
     cache = tmp_path / "ondemand"
-    _seed_local_components(cache)
     catalog = Catalog.discover()
     source = catalog.schema_source(SCHEMA_ID, cache_root=cache)
     schema = source.compile(allow_network=True)

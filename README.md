@@ -36,10 +36,9 @@ A lower level never requires a higher-level contribution.
 
 Each family owns its manifests, canonical references, reusable Python
 operations, concrete tests, and component sources under
-`src/pyxsd_catalog/<family>/`: `bpmn`, `citygml`, `musicxml`, `opendrive`,
-`ubl`, `xrechnung`, `pandoc`, `svg`, `xhtml`, and `html`. Shared representations
-such as `xhtml` own reusable records for that representation; bare output formats
-live in `manifests/formats.toml`. Core supplies the XSLT provider. There is no
+`src/pyxsd_catalog/<family>/`. Shared representations
+such as `xhtml` own reusable records for that representation; bare formats
+have data-only family directories. Core supplies the XSLT provider. There is no
 cross-family formula or provider bucket. Reusable behavior is ordinary Python
 over the authoritative `pyxsd` document or schema view, written against public
 core interfaces and independent of adapter contexts and renderer mappings.

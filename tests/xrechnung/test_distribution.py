@@ -21,7 +21,6 @@ from pyxsd.catalog import Catalog
 from pyxsd.providers import ProviderRegistry
 from pyxsd_catalog.release import SUPPORTED_CORE_RANGE
 from pyxsd_catalog.xrechnung.adapters import reportlab as rl
-from source_inventory import root_manifests
 from xrechnung.conftest import REPORTLAB_PROVIDER
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -82,7 +81,7 @@ def test_wheel_build_config_ships_the_whole_family_package():
     # and assets, and the flat packages are gone from the source tree.
     assert wheel == {"packages": ["src/pyxsd_catalog"]}
     source = ROOT / "src" / "pyxsd_catalog"
-    assert root_manifests(source)
+    assert not list((source / "manifests").glob("*.toml"))
     assert not list(source.glob("**/manifests/__init__.py"))
     assert not (source / "adapters").exists()
 

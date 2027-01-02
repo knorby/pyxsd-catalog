@@ -230,7 +230,7 @@ def test_installed_catalog_discovers_bpmn_through_recursive_source():
 
 
 def test_bpmn_manifest_publishes_verified_schema_and_sample_resources():
-    import pyxsd_catalog.bpmn
+    import pyxsd_catalog
 
     catalog = Catalog.discover()
     for name, (url, digest) in SCHEMA_RESOURCES.items():
@@ -267,7 +267,7 @@ def test_bpmn_manifest_publishes_verified_schema_and_sample_resources():
         assert record.role == DATA_ROLE
         assert record.byte_size is None
 
-    manifest_path = Path(pyxsd_catalog.bpmn.__file__).resolve().parent / "manifests" / "schema.toml"
+    manifest_path = Path(pyxsd_catalog.__file__).resolve().parent / "bpmn/manifests/schema.toml"
     assert manifest_path.is_file()
     manifest = ManifestReader.read(
         manifest_path.read_bytes(),
@@ -285,16 +285,12 @@ def test_bpmn_schema_wrapper_and_flat_manifest_are_absent():
     import importlib.util
 
     import pyxsd_catalog
-    import pyxsd_catalog.bpmn
 
-    assert importlib.util.find_spec("pyxsd_catalog.bpmn.schemas") is None
-    assert not hasattr(pyxsd_catalog.bpmn, "compile_schema")
-    assert not hasattr(pyxsd_catalog.bpmn, "fetch_schema")
-    bpmn_root = Path(pyxsd_catalog.bpmn.__file__).resolve().parent
+    bpmn_root = Path(pyxsd_catalog.__file__).resolve().parent / "bpmn"
     assert not (bpmn_root / "schemas.py").exists()
     assert (
-        importlib.resources.files("pyxsd_catalog.bpmn")
-        .joinpath("manifests", "schema.toml")
+        importlib.resources.files("pyxsd_catalog")
+        .joinpath("bpmn", "manifests", "schema.toml")
         .is_file()
     )
     manifests_root = Path(pyxsd_catalog.__file__).resolve().parent / "manifests"

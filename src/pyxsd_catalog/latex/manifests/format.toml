@@ -1,0 +1,11 @@
+catalog_version = 1
+manifest_id = "latex/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formats.latex]
+revision = "1"
+description = "LaTeX document source."
+representation = "xdm-sequence"
+media_type = "application/x-latex"
+extensions = ["tex", "latex"]

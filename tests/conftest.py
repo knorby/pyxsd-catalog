@@ -10,11 +10,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENT_ROOT = ROOT / "components"
 
 # Family tests import their source-tree example modules; the installed suite
 # launches pytest from a scratch working directory with isolated Python.
 if str(ROOT) not in sys.path:
     sys.path.append(str(ROOT))
 
-__all__ = ["COMPONENT_ROOT", "ROOT"]
+__all__ = ["ROOT"]

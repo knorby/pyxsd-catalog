@@ -297,13 +297,13 @@ def test_installed_catalog_discovers_bare_formats_from_shared_manifest():
         assert record.media_type == media_type
         assert record.extensions == extensions
         assert record.provenance is not None
-        assert record.provenance.manifest_id == "formats"
-        assert record.provenance.manifest_path == "manifests/formats.toml"
+        assert record.provenance.manifest_id == f"{name}/format"
+        assert record.provenance.manifest_path == f"{name}/manifests/format.toml"
         assert (
             record.provenance.manifest_revision
-            == manifest_revisions(ROOT / "src" / "pyxsd_catalog")["formats"]
+            == manifest_revisions(ROOT / "src" / "pyxsd_catalog")[f"{name}/format"]
         )
-        assert record.provenance.source_id == "installed:pyxsd-catalog:pyxsd-catalog:formats"
+        assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:{name}/format"
     assert catalog.get(XML_AST_ID).provenance.manifest_id == "pandoc/xml"
     json_ast = catalog.get(JSON_AST_ID)
     assert json_ast.provenance.manifest_id == "pandoc/conversion"
@@ -318,7 +318,7 @@ def test_installed_pandoc_svg_xhtml_format_references_resolve():
     referenced = set()
     source = ROOT / "src" / "pyxsd_catalog"
     for family in ("pandoc", "svg", "xhtml"):
-        for path in sorted((source / family / "manifests").glob("*.toml")):
+        for path in sorted((source / family / "manifests").rglob("*.toml")):
             raw = tomllib.loads(path.read_text(encoding="utf-8"))
             for value in _string_values(raw):
                 if value.startswith("format/") and "@" in value:
@@ -337,7 +337,7 @@ def test_installed_pandoc_svg_xhtml_format_references_resolve():
 def _source_transforms():
     """Every Pandoc transform declared in the source TOML, read independently."""
     transforms = {}
-    for path in sorted(PANDOC_MANIFESTS.glob("*.toml")):
+    for path in sorted(PANDOC_MANIFESTS.rglob("*.toml")):
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
         transforms.update(raw.get("transforms", {}))
     return transforms

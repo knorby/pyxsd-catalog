@@ -35,7 +35,7 @@ from pyxsd.catalog import (
     TransformRecord,
     resolve_formula,
 )
-from source_inventory import manifest_revisions, root_manifests
+from source_inventory import manifest_revisions
 from xrechnung.conftest import (
     EN16931_ORIGIN,
     EN16931_RESOURCE,
@@ -84,7 +84,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
     assert "installed:pyxsd:pyxsd:providers" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/format" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication" in catalog.sources
-    assert "installed:pyxsd-catalog:pyxsd-catalog:formats" in catalog.sources
+    assert "installed:pyxsd-catalog:pyxsd-catalog:pdf/format" in catalog.sources
 
     validation = ("xrechnung/validation", "xrechnung/manifests/validation.toml")
     publication = ("xrechnung/publication", "xrechnung/manifests/publication.toml")
@@ -112,7 +112,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
         (UBL_SCHEMA, ("ubl/schema", "ubl/manifests/schema.toml")),
         (UBL_FORMAT_ID, ("ubl/schema", "ubl/manifests/schema.toml")),
         (str(XHTML_FORMAT.catalog_id), ("xhtml/format", "xhtml/manifests/format.toml")),
-        (str(PDF_FORMAT.catalog_id), ("formats", "manifests/formats.toml")),
+        (str(PDF_FORMAT.catalog_id), ("pdf/format", "pdf/manifests/format.toml")),
     ):
         located[ref] = location
     for ref, (manifest_id, path) in located.items():
@@ -159,7 +159,7 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
             {"formulas", "providers", "requirements", "resources", "transforms"},
         ),
         ("xhtml/manifests/format.toml", "xhtml/format", {"formats"}),
-        ("manifests/formats.toml", "formats", {"formats"}),
+        ("pdf/manifests/format.toml", "pdf/format", {"formats"}),
     ],
 )
 def test_family_manifests_are_version_1_with_logical_identities(relative, identity, tables):
@@ -512,23 +512,23 @@ def test_old_xrechnung_files_and_flat_adapter_layout_are_absent():
 
 def test_xrechnung_records_live_only_in_the_family_manifests():
     package = ROOT / "src" / "pyxsd_catalog"
-    assert root_manifests(package)
+    assert not list((package / "manifests").glob("*.toml"))
     assert not list(package.glob("**/manifests/__init__.py"))
     headers = [
         (path, line)
-        for path in sorted((*package.glob("*/manifests/*.toml"), *package.glob("manifests/*.toml")))
+        for path in sorted(package.glob("**/manifests/**/*.toml"))
         for line in path.read_text(encoding="utf-8").splitlines()
         if line.startswith("[")
     ]
     assert headers
     for path, header in headers:
-        if path.parent.parent.name == "xrechnung":
+        if path.relative_to(package).parts[0] == "xrechnung":
             continue
         for token in ("xrechnung", "reportlab", "en16931", "ubl-invoice-xhtml", "kosit"):
             assert token not in header, (path.name, header)
     assert not any(
         "resource/xrechnung-invoice-css@1" in path.read_text(encoding="utf-8")
-        for path in sorted((*package.glob("*/manifests/*.toml"), *package.glob("manifests/*.toml")))
+        for path in sorted(package.glob("**/manifests/**/*.toml"))
     )
 
 

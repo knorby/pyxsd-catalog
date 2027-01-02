@@ -190,13 +190,9 @@ The standard installed suite covers the offline cases. The
 `example_resources` tests use explicit downloads: follow each application's
 source instructions before selecting them. Point `TMPDIR` at the same existing
 scratch directory when fetching and testing. The CityGML and MusicXML
-catalog-owned OASIS mappings are publication-gated until their component
-publication commit is live; seed their verified bytes offline from a local
-`pyxsd-catalog` checkout with `PYXSD_CATALOG_COMPONENT_ROOT` (or pass
-`--component-root PATH` to those two `download_sources.py` commands).
+catalog-owned OASIS mappings are packaged and verified locally.
 
 ```console
-$ export PYXSD_CATALOG_COMPONENT_ROOT=/path/to/pyxsd-catalog
 $ python -m pytest -q -rs -m example_resources
 ```
 
@@ -271,18 +267,23 @@ operator procedures in prompt-prefixed `console` fences like the ones here.
 
 ### Add a bare format
 
-A bare format is a record, not a package: a node that other families' edges
-name as a port. Add one table to the shared manifest and bump its revision:
+A bare format is a record: a node that other families' edges name as a port.
+Create its data-only family manifest:
 
-- `src/pyxsd_catalog/manifests/formats.toml`: one `[formats.<name>]` table with
+- `src/pyxsd_catalog/<name>/manifests/format.toml`: one `[formats.<name>]` table with
   `revision = "1"`, a `description`, a `representation` (`xdm-document`,
   `xdm-map`, `xdm-sequence`, `resource-package`, or `binary`), a `media_type`,
   and optionally `extensions`, `root_namespaces`, `root_local_names`,
-  `package_members`, and `suggested_schemas`; then bump `manifest_revision`.
-- `tests/formats/test_bare_formats.py`: one focused format behavior test, only
+  `package_members`, and `suggested_schemas`.
+- `tests/<name>/test_format.py`: one focused format behavior test, only
   when the declaration needs a specific regression.
 
 ```toml
+catalog_version = 1
+manifest_id = "widget/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
 [formats.widget]
 revision = "1"
 description = "Widget interchange document."
@@ -293,10 +294,10 @@ root_namespaces = ["urn:example:widget"]
 root_local_names = ["widget"]
 ```
 
-Create no package or `__init__.py`, edit no entry-point, and touch no
+Create no Python package or `__init__.py`, edit no entry-point, and touch no
 provider, adapter, release-policy, or generator file; register nothing.
-Installed discovery reads the shared manifest recursively and `docs/routes.md`
-lists the node. Regenerate the route matrix after bumping the shared manifest.
+Installed discovery reads family manifests recursively and `docs/routes.md`
+lists the node. Regenerate the route matrix after adding the manifest.
 Tests read the current revision from the source declaration. No unrelated test
 edits are required; add a focused regression only if the format needs one.
 
@@ -310,7 +311,7 @@ When the declaration needs its own regression, create the focused format test
 and run it as well:
 
 ```console
-$ "$TEST_ENV/bin/python" -m pytest -q tests/formats/test_bare_formats.py  # once created
+$ "$TEST_ENV/bin/python" -m pytest -q tests/widget/test_format.py  # once created
 ```
 
 ### Add a schema-only family

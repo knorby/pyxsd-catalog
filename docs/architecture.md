@@ -35,9 +35,9 @@ paths.
 Each vocabulary family owns its declarations and any assets, operations,
 adapters, and runners it needs under `src/pyxsd_catalog/<family>/`.
 
-`manifests/formats.toml` holds the bare output format nodes that every
-family's edges may name as a port; a family that only declares a format adds a
-table there, not a package. `svg/adapters/` owns the SVG binding and renderer
+Each bare format has its own data-only `<family>/manifests/format.toml`;
+other families' edges can name it as a port without adding Python.
+`svg/adapters/` owns the SVG binding and renderer
 integration (`binding.py`, `resvg.py`, `xhtml.py`) while `svg/publication.py`
 keeps ordinary publication operations free of pipeline
 inputs; `xhtml/adapters/` owns the XHTML package composition wrapper
@@ -242,14 +242,14 @@ alone never activates a replacement.
 
 Every schema, grammar, stylesheet, image, font, and template is a pinned
 `ResourceRecord`. **Package-embedded assets** (the XRechnung presentation
-stylesheet with its print rules, the default XHTML package stylesheet) live in
+stylesheet with its print rules, the default XHTML package stylesheet, and the
+CityGML and MusicXML resolver mappings) live in
 a family `assets/` directory, are declared with a package-root-relative `path`,
 SHA-256, byte size, media type, license, and role, are read lazily through
 `importlib.resources`, and are verified on every read. They ship deliberately in
 the wheel and source distribution and never require network access.
 **Externally managed components** (the dated W3C SVG archive, the OASIS and
-KoSIT validation archives, the upstream Pandoc XML grammar, and the catalog-owned
-OASIS catalog mappings under `components/`) remain verified external artifacts
+KoSIT validation archives, and the upstream Pandoc XML grammar) remain verified external artifacts
 with their own revision, digest, rights, and notices; private local components
 remain supported. The choice is documented per asset and does not change the
 resource ID that dependent records reference. External schemas and grammars are

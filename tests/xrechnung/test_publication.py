@@ -304,7 +304,7 @@ def test_validation_members_are_reported_as_direct_resources(catalog, store, tmp
         with pytest.raises(KeyError):
             catalog.get(removed)
     manifests = ROOT / "src" / "pyxsd_catalog" / "xrechnung" / "manifests"
-    for path in sorted(manifests.glob("*.toml")):
+    for path in sorted(manifests.rglob("*.toml")):
         text = path.read_text(encoding="utf-8")
         assert 'kind = "resource"' not in text and 'kind = "data"' not in text, path
     assert "requirements" not in tomllib.loads((manifests / "validation.toml").read_text("utf-8"))
@@ -893,7 +893,7 @@ def test_lock_pins_the_discovered_route_and_logical_manifests(catalog, granted_c
         "xrechnung/validation",
         "xrechnung/publication",
         "ubl/schema",
-        "formats",
+        "pdf/format",
     }
     assert set(document["resources"]) == VALIDATION_RESOURCES
     assert lock.verify(catalog) == ()

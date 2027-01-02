@@ -19,7 +19,7 @@ from source_inventory import (
     manifest_revisions,
     manifests,
     record_ids,
-    root_manifests,
+    record_owners,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,7 +47,28 @@ def test_backend_metadata_follows_project_not_fixture_lists(tmp_path):
     assert backend_extras(tmp_path) == {"widget-engine": ["widget-distribution>=2"]}
 
 
-@pytest.mark.parametrize("extra", ["pdf", "xrechnung", "pandoc", "resvg", "invoice-bundle"])
+def test_requirement_extra_must_be_declared(tmp_path):
+    from source_inventory import assert_requirement_extras, backend_extras
+
+    package = _copy_package(tmp_path)
+    _write(
+        package / "probe" / "manifests" / "provider.toml",
+        """catalog_version = 1
+manifest_id = "probe/provider"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+[requirements.misspelled]
+revision = "1"
+layer = "python"
+kind = "extra"
+requires = { distribution = "pyxsd-catalog", extra = "html5lb" }
+""",
+    )
+    with pytest.raises(AssertionError, match="html5lb"):
+        assert_requirement_extras(package, set(backend_extras(ROOT)))
+
+
+@pytest.mark.parametrize("extra", ["pdf", "xrechnung", "pandoc", "resvg", "invoice-bundle", "all"])
 def test_backend_policy_rejects_format_family_tool_and_aggregate_extras(extra):
     from source_inventory import assert_backend_extra_names
 
@@ -98,11 +119,96 @@ def test_unpinned_package_asset_is_rejected(tmp_path):
         assert_declared_assets(package)
 
 
+def test_root_manifest_is_rejected(tmp_path):
+    package = tmp_path / "pyxsd_catalog"
+    _write(
+        package / "manifests/format.toml",
+        'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+        'manifest_id = "format"\nmanifest_revision = "1"\n',
+    )
+    with pytest.raises(AssertionError, match=r"manifests/format\.toml"):
+        manifests(package)
+
+
+def test_nested_roles_and_logical_identity(tmp_path):
+    package = tmp_path / "pyxsd_catalog"
+    _write(
+        package / "probe/manifests/transforms/probe-out.toml",
+        'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+        'manifest_id = "probe/original"\nmanifest_revision = "1"\n'
+        '[transforms.probe-out]\nrevision = "1"\n',
+    )
+    _write(
+        package / "probe/manifests/profiles/probe-1.2.toml",
+        'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+        'manifest_id = "probe/profiles/probe-1.2"\nmanifest_revision = "1"\n'
+        '[profiles."probe-1.2"]\nrevision = "1"\n',
+    )
+    found = manifests(package)
+    assert found["probe/manifests/transforms/probe-out.toml"]["manifest_id"] == "probe/original"
+    assert found["probe/manifests/profiles/probe-1.2.toml"]["profiles"]["probe-1.2"]
+    assert record_owners(package)["catalog:pyxsd-catalog/transform/probe-out@1"] == (
+        "probe/manifests/transforms/probe-out.toml"
+    )
+
+
+def test_pure_manifest_move_retains_logical_identity(tmp_path):
+    package = tmp_path / "pyxsd_catalog"
+    original = package / "probe/manifests/provider.toml"
+    moved = package / "probe/manifests/providers/probe.toml"
+    text = (
+        'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+        'manifest_id = "probe/provider"\nmanifest_revision = "1"\n'
+        '[providers.probe]\nrevision = "1"\n'
+    )
+    _write(original, text)
+    before = manifest_revisions(package)
+    moved.parent.mkdir(parents=True)
+    original.rename(moved)
+    assert moved.read_text(encoding="utf-8") == text
+    assert manifest_revisions(package) == before == {"probe/provider": "1"}
+
+
+@pytest.mark.parametrize("duplicate", ["manifest", "record"])
+def test_duplicate_id_reports_both_paths(tmp_path, duplicate):
+    package = tmp_path / "pyxsd_catalog"
+    first = package / "widget/manifests/format.toml"
+    second = package / "other/manifests/format.toml"
+    header = 'catalog_version = 1\nnamespace = "pyxsd-catalog"\nmanifest_revision = "1"\n'
+    _write(first, header + 'manifest_id = "widget/format"\n[formats.widget]\nrevision = "1"\n')
+    identity = "widget/format" if duplicate == "manifest" else "other/format"
+    record = "other" if duplicate == "manifest" else "widget"
+    _write(second, header + f'manifest_id = "{identity}"\n[formats.{record}]\nrevision = "1"\n')
+    with pytest.raises(AssertionError) as exc:
+        record_ids(package)
+    assert str(first.relative_to(package)) in str(exc.value)
+    assert str(second.relative_to(package)) in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "tables",
+    [
+        '[transforms.wrong]\nrevision = "1"\n',
+        "",
+        '[transforms.probe-out]\nrevision = "1"\n[formulas.other]\nrevision = "1"\n',
+        '[transforms.probe-out]\nrevision = "1"\n[transforms.other]\nrevision = "1"\n',
+    ],
+)
+def test_role_rejects_wrong_or_missing_primary_record(tmp_path, tables):
+    package = tmp_path / "pyxsd_catalog"
+    _write(
+        package / "probe/manifests/transforms/probe-out.toml",
+        'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+        'manifest_id = "probe/transforms/probe-out"\nmanifest_revision = "1"\n' + tables,
+    )
+    with pytest.raises(AssertionError, match="probe-out"):
+        manifests(package)
+
+
 def test_manifests_notices_examples_and_entry_points_follow_the_source_tree(tmp_path):
     package = _copy_package(tmp_path)
     original = manifests(package)
     assert len(original) > 1
-    assert root_manifests(package)
     _write(
         package / "widget" / "manifests" / "publication.toml",
         """catalog_version = 1
@@ -142,13 +248,13 @@ entry_point = "widget"
     )
     _write(package / "widget" / "SOURCES.md", "Widget attribution.\n")
     _write(
-        package / "manifests" / "extra-bare.toml",
+        package / "extra-widget" / "manifests" / "format.toml",
         """catalog_version = 1
-manifest_id = "extra-bare"
+manifest_id = "extra-widget/format"
 namespace = "pyxsd-catalog"
 manifest_revision = "2"
 
-[formats.widget]
+[formats.extra-widget]
 revision = "1"
 description = "Shared widget."
 representation = "binary"
@@ -157,11 +263,10 @@ media_type = "application/x-widget"
     )
     source = manifests(package)
     assert set(source) - set(original) == {
-        "manifests/extra-bare.toml",
+        "extra-widget/manifests/format.toml",
         "widget/manifests/publication.toml",
     }
-    assert family_names(package) == family_names(PACKAGE) | {"widget"}
-    assert "manifests/extra-bare.toml" in root_manifests(package)
+    assert family_names(package) == family_names(PACKAGE) | {"widget", "extra-widget"}
     assert manifest_revisions(package)["widget/publication"] == "1"
     assert "catalog:pyxsd-catalog/formula/widget-pdf@1" in formula_ids(package)
     assert "catalog:pyxsd-catalog/format/widget@1" in record_ids(package)
@@ -185,7 +290,7 @@ media_type = "application/x-widget"
 @pytest.mark.parametrize(
     ("relative", "replace", "message"),
     [
-        ("manifests/formats.toml", 'namespace = "pyxsd-catalog"', "namespace"),
+        ("pdf/manifests/format.toml", 'namespace = "pyxsd-catalog"', "namespace"),
         ("widget/manifests/publication.toml", 'manifest_id = "widget/publication"', "manifest_id"),
         ("widget/manifests/publication.toml", 'manifest_revision = "1"', "manifest_revision"),
         (
@@ -220,11 +325,11 @@ media_type = "application/x-widget"
         text = text.replace("[formats.widget]", "[implementations]\n[formats.widget]", 1)
     else:
         marker = replace.split(" = ")[0]
-        replacement = (
-            marker + ' = "wrong"'
-            if message in ("namespace", "manifest_id")
-            else 'manifest_revision = " "'
-        )
+        replacement = {
+            "namespace": 'namespace = "wrong"',
+            "manifest_id": 'manifest_id = "../wrong"',
+            "manifest_revision": 'manifest_revision = " "',
+        }[message]
         lines = [
             replacement if line.startswith(marker + " =") else line for line in text.splitlines()
         ]
@@ -292,7 +397,7 @@ entry_point = "widget"
     }
 
 
-def test_shared_formats_revision_bump_passes_focused_source_tests_in_a_temp_copy(tmp_path):
+def test_format_revision_bump_passes_focused_source_tests_in_a_temp_copy(tmp_path):
     mirrored = tmp_path / "mirror"
     shutil.copytree(
         PACKAGE,
@@ -308,7 +413,7 @@ def test_shared_formats_revision_bump_passes_focused_source_tests_in_a_temp_copy
         target = mirrored / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / relative, target)
-    manifest = mirrored / "src" / "pyxsd_catalog" / "manifests" / "formats.toml"
+    manifest = mirrored / "src" / "pyxsd_catalog" / "pdf" / "manifests" / "format.toml"
     text = re.sub(
         r'^manifest_revision = "[^"]+"$',
         'manifest_revision = "9999-12-31"',
@@ -316,9 +421,14 @@ def test_shared_formats_revision_bump_passes_focused_source_tests_in_a_temp_copy
         count=1,
         flags=re.M,
     )
-    manifest.write_text(
-        text
-        + """
+    manifest.write_text(text, encoding="utf-8")
+    _write(
+        mirrored / "src/pyxsd_catalog/widget/manifests/format.toml",
+        """catalog_version = 1
+manifest_id = "widget/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
 [formats.widget]
 revision = "1"
 description = "Widget interchange document."
@@ -326,7 +436,6 @@ representation = "binary"
 media_type = "application/x-widget"
 extensions = ["wdgt"]
 """,
-        encoding="utf-8",
     )
     completed = subprocess.run(
         [
@@ -334,7 +443,7 @@ extensions = ["wdgt"]
             "-m",
             "pytest",
             "-q",
-            "tests/packaging/test_wheel_contents.py::test_source_bare_formats_share_one_manifest_and_no_package_init",
+            "tests/packaging/test_wheel_contents.py::test_bare_formats_have_independent_manifests_without_python",
         ],
         cwd=mirrored,
         capture_output=True,

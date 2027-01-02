@@ -1,0 +1,11 @@
+catalog_version = 1
+manifest_id = "docx/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formats.docx]
+revision = "1"
+description = "Office Open XML WordprocessingML document."
+representation = "binary"
+media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+extensions = ["docx"]

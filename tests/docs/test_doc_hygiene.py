@@ -123,7 +123,7 @@ def test_scanners_accept_the_final_model_examples():
         "pyxsd-catalog[reportlab], pyxsd-catalog[weasyprint]\n"
         "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1 lock_version = 1\n"
         'Catalog.schema_source(...).compile(extensions="declared")\n'
-        "src/pyxsd_catalog/manifests/formats.toml bare output formats\n"
+        "src/pyxsd_catalog/pdf/manifests/format.toml bare output format\n"
     )
     assert _retired_token_hits(clean) == []
     assert _extra_reference_errors(clean) == []

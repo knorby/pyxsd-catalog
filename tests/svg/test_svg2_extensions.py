@@ -59,6 +59,10 @@ def test_svg_collection_matrix():
     for supplier, has_rules in ((svg.svg_extensions, True), (svg.svg2_extensions, False)):
         description = supplier().describe()
         assert bool(description.rules) is has_rules
+        assert {operation.selector.arguments[0] for operation in description.operations} == {
+            f"{{{NS}}}{name}"
+            for name in ("circle", "ellipse", "line", "path", "polygon", "polyline", "rect")
+        }
         assert {operation.name for operation in description.operations} >= {
             "area",
             "contains_point",

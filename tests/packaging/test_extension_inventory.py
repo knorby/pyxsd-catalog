@@ -884,7 +884,7 @@ def test_shipped_manifests_check_clean_and_regenerate_reproducibly(tmp_path: Pat
     # Independent view: a shipped manifest is generated when it carries a marker.
     marked = {
         path
-        for path in sorted(PACKAGE.glob("**/manifests/*.toml"))
+        for path in sorted(PACKAGE.glob("**/manifests/**/*.toml"))
         if BEGIN in path.read_text(encoding="utf-8").splitlines()
     }
     assert set(selected) == marked
@@ -916,7 +916,7 @@ def test_shipped_manifests_check_clean_and_regenerate_reproducibly(tmp_path: Pat
         suffix = text[text.index(END) + len(END) :]
         header = text[text.index(BEGIN) : text.index(END)].splitlines()[1]
         assert header == f'[extensions."{NAMESPACE}".collections.inventory]'
-        copy = tmp_path / f"{path.parent.parent.name}.toml"
+        copy = tmp_path / "__".join(path.relative_to(PACKAGE).parts)
         # Custom outside text stays byte-for-byte and does not count as drift.
         custom_prefix = prefix.replace('manifest_revision = "', 'manifest_revision = "keep-', 1)
         assert custom_prefix != prefix

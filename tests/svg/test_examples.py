@@ -881,6 +881,13 @@ def test_inspect_shapes_refuses_ungranted_rule_policy(
     assert not (tmp_path / "unused").exists()
 
 
+def test_svg_paint_extra_is_a_direct_dependency() -> None:
+    extras = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "optional-dependencies"
+    ]
+    assert any(value.startswith("tinycss2") for value in extras["tinycss2"])
+
+
 def test_sdist_carries_versioned_examples_but_wheel_does_not(tmp_path: Path) -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["project"]["dependencies"] == ["pyxsd>=1.6,<2"]

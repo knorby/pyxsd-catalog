@@ -203,15 +203,7 @@ confinement platforms (`ubuntu-latest` bubblewrap and `macos-15` `sandbox-exec`)
 with `PYXSD_REQUIRE_PANDOC=1` and pinned `resvg` `0.51.0`. No release, upload,
 or tag is part of candidate verification.
 
-## External component publication gates
-
-The catalog-owned OASIS catalog component
-URLs under `raw.githubusercontent.com` pin the component publication commit and
-are not live until that commit is published. Tests exercise verified offline
-acquisition through the checkout component sources or fake transports; they
-never claim an unpublished location is available. The Python wheel and source
-distribution remain Apache-2.0 only. Actual HTTPS availability of those
-components is a post-review publication gate.
+## Release download verification
 
 Before claiming that `pyxsd catalog install --allow-network` works against a
 proposed GitHub release URL, a maintainer-authorized dry run must create the

@@ -68,6 +68,33 @@ def test_lazy_base_svg_metadata_discovery(monkeypatch: pytest.MonkeyPatch, tmp_p
 
     import pyxsd.providers.local as local_mod
 
+    isolated = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            """
+import sys
+from pyxsd.catalog import Catalog, FormulaPreflight, ResourceCache, VerifiedResourceStore
+catalog = Catalog.discover()
+catalog.methods_for("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1")
+store = VerifiedResourceStore(ResourceCache(sys.argv[1]))
+for name in ("svg-png", "svg-pdf"):
+    assert FormulaPreflight(catalog, store).describe(f"catalog:pyxsd-catalog/formula/{name}@1").candidates
+for prefix in ("pyxsd_catalog.svg.geometry", "pyxsd_catalog.svg.extensions",
+               "pyxsd_catalog.svg.publication", "pyxsd_catalog.svg.adapters",
+               "weasyprint", "reportlab", "html5lib", "mcp"):
+    assert not any(name == prefix or name.startswith(prefix + ".") for name in sys.modules), prefix
+""",
+            str(tmp_path / "isolated-cache"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert isolated.returncode == 0, isolated.stdout + isolated.stderr
+    assert not any(path.is_file() for path in (tmp_path / "isolated-cache").rglob("*"))
+
     def forbidden(*args, **kwargs):
         raise AssertionError("SVG metadata inspection spawned a process or used network")
 

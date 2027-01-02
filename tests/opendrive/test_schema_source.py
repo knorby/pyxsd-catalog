@@ -36,7 +36,6 @@ from pyxsd.catalog import (
     SchemaRecord,
     SchemaSource,
 )
-from pyxsd_catalog import opendrive
 
 NAMESPACE = "pyxsd-catalog"
 SCHEMA_COMMIT = "8baf0a5ccd8d7867427d66c874d713af1d8e3491"
@@ -341,7 +340,7 @@ def test_opendrive_manifest_publishes_verified_schema_and_sample_resources():
     assert not any("1.6" in name or "1.8" in name or "1.9" in name for name in resource_names)
 
     manifest_path = (
-        Path(pyxsd_catalog.opendrive.__file__).resolve().parent / "manifests" / "schema.toml"
+        Path(pyxsd_catalog.__file__).resolve().parent / "opendrive/manifests/schema.toml"
     )
     assert manifest_path.is_file()
     manifest = ManifestReader.read(
@@ -358,14 +357,11 @@ def test_opendrive_manifest_publishes_verified_schema_and_sample_resources():
 def test_opendrive_schema_wrapper_and_flat_manifest_are_absent():
     import pyxsd_catalog
 
-    assert importlib.util.find_spec("pyxsd_catalog.opendrive.schemas") is None
-    assert not hasattr(opendrive, "compile_schema")
-    assert not hasattr(opendrive, "fetch_schema")
-    opendrive_root = Path(opendrive.__file__).resolve().parent
+    opendrive_root = Path(pyxsd_catalog.__file__).resolve().parent / "opendrive"
     assert not (opendrive_root / "schemas.py").exists()
     assert (
-        importlib.resources.files("pyxsd_catalog.opendrive")
-        .joinpath("manifests", "schema.toml")
+        importlib.resources.files("pyxsd_catalog")
+        .joinpath("opendrive", "manifests", "schema.toml")
         .is_file()
     )
     manifests_root = Path(pyxsd_catalog.__file__).resolve().parent / "manifests"

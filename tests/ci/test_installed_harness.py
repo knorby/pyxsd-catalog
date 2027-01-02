@@ -229,6 +229,14 @@ def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
     monkeypatch.delenv("PYXSD_WHEEL_URL", raising=False)
     scope = harness["run_gates"].__globals__
     commands = []
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        '[project.optional-dependencies]\nwidget = ["widget-engine>=2"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setitem(scope, "ROOT", project)
+    monkeypatch.setitem(scope, "export_constraints", lambda work, env: work / "constraints.txt")
 
     class Installed(Exception):
         """Raised once the harness issues its install command."""
@@ -257,7 +265,7 @@ def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
         "--python",
         str(python),
         f"{work / core.name}[mcp,bundles]",
-        f"{catalog}[{','.join(harness['catalog_extras'](ROOT))}]",
+        f"{catalog}[widget]",
         "pytest",
         "pypdf",
         "pytest-cov",
