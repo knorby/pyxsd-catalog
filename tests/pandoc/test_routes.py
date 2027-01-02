@@ -385,7 +385,18 @@ def _xml_ast_edges():
 
 def test_every_xml_ast_edge_declares_only_the_schema_resource():
     edges = _xml_ast_edges()
-    assert edges
+    assert {
+        "xhtml-pandoc-xml-ast",
+        "docbook-pandoc-xml-ast",
+        "docx-pandoc-xml-ast",
+        "markdown-pandoc-xml-ast",
+        "pandoc-xml-ast-docx",
+        "pandoc-xml-ast-docbook",
+        "pandoc-xml-ast-xhtml",
+        "pandoc-xml-ast-latex",
+        "pandoc-xml-ast-pandoc-json-ast",
+        "pandoc-json-ast-pandoc-xml-ast",
+    } <= set(edges)
     assert edges["markdown-pandoc-xml-ast"]["settings"] == {"from": "markdown", "to": "xml"}
     # The remaining edges are the two JSON-only Markdown and XHTML edges.
     assert {

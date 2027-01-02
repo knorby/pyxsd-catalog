@@ -205,6 +205,38 @@ def test_real_markdown_pandoc_xml_ast_formula(real_pandoc, tmp_path, monkeypatch
     assert re.fullmatch(r"\d+(?:,\d+)+", final.provenance.details["pandoc-api-version"])
 
 
+def test_real_markdown_json_xhtml_route_is_explicit(real_pandoc, tmp_path):
+    catalog = Catalog.discover()
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    pipeline = Pipeline(
+        catalog=catalog,
+        providers=ProviderRegistry(catalog=catalog),
+        resource_policy=CatalogResourcePolicy(
+            catalog, RemoteResourcePolicy(), store=store, fetch_mode=FetchMode.OFFLINE
+        ),
+    )
+    markdown = FormatRef(
+        "text/markdown", catalog_id=f"{NS}/format/markdown@1", representation="xdm-sequence"
+    )
+    document = PipelineDocument(
+        as_xdm("# Heading"), markdown, provenance=DocumentProvenance(SourceRef("heading.md"))
+    )
+    routes = pipeline.routes(document, XHTML_FORMAT, source=markdown)
+    expected = (
+        f"{NS}/transform/markdown-pandoc-json-ast@1",
+        f"{NS}/transform/pandoc-json-ast-xhtml@1",
+    )
+    (candidate,) = [
+        route
+        for route in routes.available
+        if tuple(str(step.transform_id) for step in route.steps) == expected
+        and route.step_transports == ("cli", "cli")
+    ]
+    result = pipeline.run_route(candidate, document).final_document
+    assert result.format.catalog_id == XHTML_ID
+    assert "Heading" in result.tree.root_element.string_value
+
+
 def test_real_pandoc_direct_conversion_and_xml_validation(real_pandoc, tmp_path):
     executable, release = real_pandoc
     catalog = Catalog.discover()

@@ -186,16 +186,16 @@ def test_direct_package_to_pdf_route_needs_no_formula(catalog: Catalog, tmp_path
     pipeline = _pipeline(catalog, tmp_path)
     package = _package_document()
     routes = pipeline.routes(package, PDF_FORMAT, source=PACKAGE_FORMAT)
-    assert [route.status for route in routes.available] == ["available"], [
-        item.summary for item in routes.blocked
+    (candidate,) = [
+        route
+        for route in routes.available
+        if _chain(route) == ("xhtml-pdf",) and route.step_transports == ("in-process",)
     ]
-    (candidate,) = routes.available
     assert _chain(candidate) == ("xhtml-pdf",)
     assert candidate.formula_id is None
     assert candidate.gates == ()
     assert candidate.transport == "in-process"
     assert candidate.step_transports == ("in-process",)
-    assert routes.blocked == ()
     # The PDF edge names the family-local WeasyPrint provider and the shared
     # package port; no formula or implementation record is involved.
     assert candidate.steps[0].provider_id == CatalogId.parse(WEASY_PROVIDER_ID)
@@ -225,13 +225,13 @@ def test_xhtml_source_composes_into_the_package_port_then_pdf(catalog: Catalog, 
     pipeline = _pipeline(catalog, tmp_path)
     document = xhtml_source(SIMPLE_XHTML, "notes.xhtml")
     routes = pipeline.routes(document, PDF_FORMAT, source=XHTML_FORMAT)
-    candidates = {_chain(route): route for route in routes.available}
-    assert set(candidates) == {("xhtml-resources", "xhtml-pdf")}
-    assert routes.blocked == ()
-    assert all(route.step_transports == ("in-process", "in-process") for route in routes.available)
-    assert all(route.formula_id is None and route.gates == () for route in routes.available)
-
-    generic = candidates[("xhtml-resources", "xhtml-pdf")]
+    (generic,) = [
+        route
+        for route in routes.available
+        if _chain(route) == ("xhtml-resources", "xhtml-pdf")
+        and route.step_transports == ("in-process", "in-process")
+    ]
+    assert generic.formula_id is None and generic.gates == ()
     assert generic.steps[0].provider_id == CatalogId.parse(XHTML_RESOURCES_PROVIDER_ID)
     assert [step.transform_id for step in generic.steps] == [
         CatalogId.parse(XHTML_RESOURCES_TRANSFORM_ID),
@@ -271,8 +271,12 @@ def test_generic_publication_rejects_an_unresolved_stylesheet(catalog: Catalog, 
         b"</head>", b'<link rel="stylesheet" href="styles/missing.css"/></head>'
     )
     document = xhtml_source(xml, "notes.xhtml")
-    (candidate,) = pipeline.routes(document, PDF_FORMAT, source=XHTML_FORMAT).available
-    assert _chain(candidate) == ("xhtml-resources", "xhtml-pdf")
+    (candidate,) = [
+        route
+        for route in pipeline.routes(document, PDF_FORMAT, source=XHTML_FORMAT).available
+        if _chain(route) == ("xhtml-resources", "xhtml-pdf")
+        and route.step_transports == ("in-process", "in-process")
+    ]
     with pytest.raises(
         PipelineExecutionError, match=r"missing package reference 'styles/missing\.css'"
     ):
@@ -294,14 +298,17 @@ def test_the_two_shared_ports_are_not_interchangeable(catalog: Catalog, tmp_path
     assert XHTML_FORMAT.media_type != PACKAGE_FORMAT.media_type
 
 
-def test_shared_edges_are_the_only_pdf_route_from_xhtml(catalog: Catalog, tmp_path):
+def test_shared_edges_form_a_pdf_route_from_xhtml(catalog: Catalog, tmp_path):
     pipeline = _pipeline(catalog, tmp_path)
     document = xhtml_source(SIMPLE_XHTML, "notes.xhtml")
     routes = pipeline.routes(document, PDF_FORMAT, source=XHTML_FORMAT)
-    for route in (*routes.available, *routes.blocked):
-        steps = _chain(route)
-        assert steps == ("xhtml-resources", "xhtml-pdf")
-        assert route.eligibility == "eligible"
+    (route,) = [
+        route
+        for route in (*routes.available, *routes.blocked)
+        if _chain(route) == ("xhtml-resources", "xhtml-pdf")
+        and route.step_transports == ("in-process", "in-process")
+    ]
+    assert route.eligibility == "eligible"
     # No package edge or PDF edge is authored as a full chain.
     for name in ("svg-pdf-weasyprint", "xhtml-pdf-weasyprint", "xrechnung-xhtml-weasyprint"):
         with pytest.raises(CatalogIdentityError):

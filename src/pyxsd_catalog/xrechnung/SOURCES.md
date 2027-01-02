@@ -59,5 +59,5 @@ member name, member digest, license, and role:
 Both are Apache-2.0 under their upstream notices and are not included in the
 Python wheel or source distribution. They are acquired explicitly through
 `SchemaSource.fetch()` under their declared acquisition origins into the user's
-verified store; later runs are offline. The manifest also pins the KoSIT
-test-suite example invoice.
+verified store; later runs are offline. The KoSIT test-suite example invoice
+is pinned separately in `manifests/resources/kosit-xrechnung-sample.toml`.

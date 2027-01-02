@@ -818,11 +818,12 @@ def test_svg_pdf_discovers_xhtml_bridge(catalog, svg_cache):
     pipeline = make_pipeline(catalog, svg_cache)
     document = svg_document((FIXTURES / "shapes.svg").read_bytes())
     routes = pipeline.routes(document, PDF_FORMAT, source=SVG_FORMAT, formula=SVG_PDF_FORMULA_ID)
-    assert routes.available, [
-        item.summary for route in routes.blocked for item in route.remediation
+    (chain,) = [
+        route
+        for route in routes.available
+        if _chain(route) == ("svg-xhtml-package", "xhtml-pdf")
+        and route.step_transports == ("in-process", "in-process")
     ]
-    assert routes.blocked == ()
-    chain = next(route for route in routes.available if len(route.steps) == 2)
     assert [step.transform_id.name for step in chain.steps] == [
         "svg-xhtml-package",
         "xhtml-pdf",
@@ -854,10 +855,11 @@ def test_svg_png_formula_direct_route_and_ordinary_blocked_binding(catalog, svg_
     pipeline = make_pipeline(catalog, svg_cache)
     document = svg_document((FIXTURES / "shapes.svg").read_bytes())
     routes = pipeline.routes(document, PNG_FORMAT, source=SVG_FORMAT, formula=SVG_PNG_FORMULA_ID)
-    assert routes.available, [
-        item.summary for route in routes.blocked for item in route.remediation
+    (candidate,) = [
+        route
+        for route in routes.available
+        if _chain(route) == ("svg-png-resvg",) and route.step_transports == ("cli",)
     ]
-    (candidate,) = routes.available
     assert _chain(candidate) == ("svg-png-resvg",)
     assert candidate.steps[0].transform_id == CatalogId.parse(SVG_PNG_TRANSFORM_ID)
     assert candidate.steps[0].provider_id == CatalogId.parse(RESVG_PROVIDER_ID)

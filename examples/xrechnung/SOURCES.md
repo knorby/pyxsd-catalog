@@ -1,7 +1,7 @@
 # XRechnung example sources
 
 The KoSIT XRechnung test-suite example invoice is pinned by
-[`schema.toml`](../../src/pyxsd_catalog/xrechnung/manifests/schema.toml)
+[`kosit-xrechnung-sample.toml`](../../src/pyxsd_catalog/xrechnung/manifests/resources/kosit-xrechnung-sample.toml)
 as `catalog:pyxsd-catalog/resource/kosit-xrechnung-sample@v2026-08-31`:
 
 - Archive: <https://github.com/itplr-kosit/xrechnung-testsuite/archive/refs/tags/v2026-08-31.zip>
