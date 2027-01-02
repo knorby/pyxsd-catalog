@@ -33,7 +33,6 @@ from pathlib import Path
 
 import pytest
 
-import pyxsd_catalog
 from host_channels import PANDOC_CHANNELS, host_command
 from pandoc.fixtures import PANDOC_UPSTREAM_ID, PANDOC_UPSTREAM_URL, seed_pandoc_grammar
 from pyxsd.catalog import (
@@ -44,7 +43,6 @@ from pyxsd.catalog import (
     build_bundle,
     resolve_formula,
 )
-from source_inventory import example_notices, family_names, manifests, root_manifests
 
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -67,25 +65,6 @@ def _markdown_files() -> list[Path]:
     files.extend(sorted((ROOT / "docs").glob("*.md")))
     files.extend(sorted((ROOT / "examples").rglob("*.md")))
     return [path for path in files if path.is_file()]
-
-
-def test_installed_source_is_recursive_family_manifests_only():
-    package = Path(pyxsd_catalog.__file__).resolve().parent
-    assert package.is_relative_to(Path(sys.prefix).resolve())
-    source = ROOT / "src" / "pyxsd_catalog"
-    expected = manifests(source)
-    assert manifests(package) == expected
-    assert family_names(package) == family_names(source)
-    assert root_manifests(package) == root_manifests(source)
-    assert not (package / "adapters").exists()
-    assert not list(package.glob("**/manifests/__init__.py"))
-    catalog = Catalog.discover(installed=True)
-    catalog_sources = tuple(
-        source for source in catalog.sources if source.startswith("installed:pyxsd-catalog:")
-    )
-    assert catalog_sources == tuple(
-        f"installed:pyxsd-catalog:pyxsd-catalog:{item['manifest_id']}" for item in expected.values()
-    )
 
 
 def test_declared_entry_points_use_family_modules():
@@ -541,22 +520,3 @@ def test_readme_schema_only_manifest_loads_without_python(tmp_path: Path):
         str(catalog.get("catalog:acme/format/example@1").suggested_schemas[0].to_id())
         == "catalog:acme/schema/example-1-0@1"
     )
-
-
-def test_family_directories_match_the_documented_layout():
-    package = ROOT / "src" / "pyxsd_catalog"
-    for root in (package, Path(pyxsd_catalog.__file__).resolve().parent):
-        families = family_names(root)
-        assert not (root / "adapters").exists()
-        assert not list(root.glob("**/manifests/__init__.py"))
-        assert root_manifests(root)
-        assert families == {
-            path.name
-            for path in root.iterdir()
-            if path.is_dir() and path.name not in {"__pycache__", "manifests", "runners"}
-        }
-        for family in families:
-            assert (root / family / "manifests").is_dir(), family
-        assert example_notices(ROOT / "examples", families)
-    for retired in ("core.toml", "html5lib.toml", "providers.toml", "formats_v2.toml"):
-        assert not (package / "manifests" / retired).exists(), retired

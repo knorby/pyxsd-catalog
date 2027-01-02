@@ -6,13 +6,17 @@ import ast
 import importlib
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
 
+import pyxsd_catalog
+from pyxsd.catalog import Catalog
 from source_inventory import (
     declared_entry_points,
     entry_points,
+    example_notices,
     family_names,
     manifests,
     root_manifests,
@@ -20,6 +24,42 @@ from source_inventory import (
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_ROOT = ROOT / "src" / "pyxsd_catalog"
+
+
+def test_installed_source_is_recursive_family_manifests_only():
+    package = Path(pyxsd_catalog.__file__).resolve().parent
+    assert package.is_relative_to(Path(sys.prefix).resolve())
+    expected = manifests(PACKAGE_ROOT)
+    assert manifests(package) == expected
+    assert family_names(package) == family_names(PACKAGE_ROOT)
+    assert root_manifests(package) == root_manifests(PACKAGE_ROOT)
+    assert not (package / "adapters").exists()
+    assert not list(package.glob("**/manifests/__init__.py"))
+    catalog = Catalog.discover(installed=True)
+    catalog_sources = tuple(
+        source for source in catalog.sources if source.startswith("installed:pyxsd-catalog:")
+    )
+    assert catalog_sources == tuple(
+        f"installed:pyxsd-catalog:pyxsd-catalog:{item['manifest_id']}" for item in expected.values()
+    )
+
+
+def test_family_directories_and_example_notices():
+    for root in (PACKAGE_ROOT, Path(pyxsd_catalog.__file__).resolve().parent):
+        families = family_names(root)
+        assert not (root / "adapters").exists()
+        assert not list(root.glob("**/manifests/__init__.py"))
+        assert root_manifests(root)
+        assert families == {
+            path.name
+            for path in root.iterdir()
+            if path.is_dir() and path.name not in {"__pycache__", "manifests", "runners"}
+        }
+        for family in families:
+            assert (root / family / "manifests").is_dir(), family
+        assert example_notices(ROOT / "examples", families)
+    for retired in ("core.toml", "html5lib.toml", "providers.toml", "formats_v2.toml"):
+        assert not (PACKAGE_ROOT / "manifests" / retired).exists(), retired
 
 
 def _assert_package_layout(package: Path) -> None:
