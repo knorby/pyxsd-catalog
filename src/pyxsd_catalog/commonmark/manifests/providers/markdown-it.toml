@@ -1,5 +1,5 @@
 catalog_version = 1
-manifest_id = "commonmark/provider"
+manifest_id = "commonmark/providers/markdown-it"
 namespace = "pyxsd-catalog"
 manifest_revision = "1"
 
@@ -18,20 +18,3 @@ layer = "python"
 kind = "extra"
 requires = { distribution = "pyxsd-catalog", extra = "markdown-it" }
 setup = { summary = "Add the markdown-it extra to the environment that runs pyxsd.", extra = "markdown-it", uvx = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[markdown-it]' pyxsd-mcp" }
-
-[transforms.markdown-commonmark]
-revision = "1"
-description = "Parse Markdown into the schema-validated CommonMark/GFM XML AST."
-input = "format/markdown@1"
-output = "format/commonmark@1"
-provider = "provider/markdown-it@1"
-capability = "parse.commonmark.xdm"
-resources = { schema = "resource/commonmark-gfm-rnc@1" }
-settings = { preset = "gfm-like" }
-modes = [{ transport = "in-process", requirements = ["requirement/markdown-it-python@1"] }]
-
-[formulas.commonmark]
-revision = "1"
-description = "Parse Markdown into a validated CommonMark/GFM document."
-input = "format/markdown@1"
-output = "format/commonmark@1"

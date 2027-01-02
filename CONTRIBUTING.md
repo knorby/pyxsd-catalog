@@ -219,6 +219,32 @@ checkout with the rebuilt wheels installed in `TEST_ENV` and
 ([cross-distribution integration](#cross-distribution-integration)); rebuild and
 reinstall the catalog wheel after any change under `src/` before validating.
 
+### Scope an independent contribution
+
+The family supplying conversion semantics owns an edge; when no specialized
+owner exists, use the input family. Put independently selectable providers,
+transforms, formulas, and profiles in separate role-named manifests. Keep
+schema resources with their schema, private resources with their consumer,
+and independently reused resources in their own manifest. Reference an
+existing format or resource by ID instead of declaring it again.
+
+For a bounded assignment, specify:
+
+```text
+Owner and task: family, contribution kind, exact record IDs
+Read only: input/output identities, representations, provider and goal
+Writable: exact manifest, asset, operation and test paths
+Behavior: fixtures, expected output, preservation and rejection cases
+Dependencies: allowed resources, modes, requirements and network policy
+Proof: focused command, candidate identity and prohibited effects
+Stop: unsupported capability, colliding ID, shared edit or unresolved rights
+Return: changed paths, test evidence, graph delta and requested shared edits
+```
+
+An ordinary Python operation lives in a family module with behavioral tests; it
+does not require a provider or binding collection. Shared metadata, generated
+inventories, notices, and new provider capabilities are coordinated separately.
+
 ### Generated documentation
 
 Two documents are generated from the installed records and committed; never
@@ -358,11 +384,10 @@ XSLT provider is core-owned and referenced by its full canonical ID
 `catalog:pyxsd/provider/xslt@1`; the catalog ships no copy of it.
 
 - `src/pyxsd_catalog/foo/assets/<name>.xsl`: the stylesheet bytes.
-- `src/pyxsd_catalog/foo/manifests/publication.toml` with `catalog_version = 1`,
-  `manifest_id = "foo/publication"`, `namespace = "pyxsd-catalog"`, and
-  `manifest_revision`. Declare the input format in the same manifest with
-  `[formats.<name>]` unless an installed family record already defines it; a
-  bare format is a record, not a package. Declare the asset as a
+- `src/pyxsd_catalog/foo/manifests/format.toml` declares the input format
+  unless an installed family record already defines it.
+- `src/pyxsd_catalog/foo/manifests/transforms/foo-xhtml.toml` declares one
+  atomic edge and its stylesheet. Declare the asset as a
   package-embedded `[resources.<name>]` record with `revision`, `description`,
   `path = ` (package-root-relative), `sha256 = `, `byte_size = `,
   `media_type = `, `license = `, and `role = `; the bytes are read lazily and
@@ -371,7 +396,8 @@ XSLT provider is core-owned and referenced by its full canonical ID
   `provider = "catalog:pyxsd/provider/xslt@1"`,
   `capability = "transform.xslt"`, `resources = { stylesheet = "resource/<name>@1" }`,
   `guarantees = [...]` (facts this edge establishes), and
-  `preserves = [...]` (properties it carries through unchanged). Declare the goal
+  `preserves = [...]` (properties it carries through unchanged).
+- `src/pyxsd_catalog/foo/manifests/formulas/foo-xhtml.toml` declares the goal
   in `[formulas.<name>]`: `revision`, `description`, `input`, `output`, and
   optionally `profile`, `required_bindings`, `resources`, `guarantees = `,
   `preserves = `, and `requirements`. A formula requires a property only when
@@ -386,13 +412,13 @@ XSLT provider is core-owned and referenced by its full canonical ID
 
 Compute `sha256` and `byte_size` from the saved asset bytes (`shasum -a 256` and
 `wc -c`); the snippet below uses placeholders for them. With the installed
-catalog and core, this manifest and asset load, `format/foo@1` and
+catalog and core, these manifests and the asset load, `format/foo@1` and
 `catalog:pyxsd-catalog/formula/foo-xhtml@1` resolve, and the formula describes
 one structurally eligible route.
 
 ```toml
 catalog_version = 1
-manifest_id = "foo/publication"
+manifest_id = "foo/format"
 namespace = "pyxsd-catalog"
 manifest_revision = "1"
 
@@ -403,6 +429,13 @@ representation = "xdm-document"
 media_type = "application/vnd.example.foo+xml"
 root_namespaces = ["urn:example:foo"]
 root_local_names = ["foo"]
+```
+
+```toml
+catalog_version = 1
+manifest_id = "foo/transforms/foo-xhtml"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
 
 [resources.foo-xhtml-xsl]
 revision = "1"
@@ -424,6 +457,13 @@ capability = "transform.xslt"
 resources = { stylesheet = "resource/foo-xhtml-xsl@1" }
 guarantees = ["valid-foo"]
 preserves = ["lexical-values"]
+```
+
+```toml
+catalog_version = 1
+manifest_id = "foo/formulas/foo-xhtml"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
 
 [formulas.foo-xhtml]
 revision = "1"
@@ -508,8 +548,8 @@ Write a thin provider only where no existing provider can express the job. The
 adapter owns discovery, pipeline translation, transport, and invocation; it
 calls family operations and never owns vocabulary semantics.
 
-- `src/pyxsd_catalog/foo/manifests/provider.toml` with `catalog_version = 1`,
-  `manifest_id = "foo/provider"`, `namespace = "pyxsd-catalog"`, and
+- `src/pyxsd_catalog/foo/manifests/providers/<name>.toml` with `catalog_version = 1`,
+  `manifest_id = "foo/providers/<name>"`, `namespace = "pyxsd-catalog"`, and
   `manifest_revision`. Declare `[providers.<name>]` with `revision`,
   `description`, `kind = "python"`, `distribution = "pyxsd-catalog"`,
   `entry_point = "<name>"`, and `capabilities = ["<capability>"]`. Declare each
@@ -520,7 +560,7 @@ calls family operations and never owns vocabulary semantics.
   `requires = { ... }`, and `setup = { summary = "...", channels = { ... } }`;
   the setup text is display-only guidance and nothing evaluates it. Content
   resources are never requirements: a transform names them in `resources =`.
-  Declare the edges in `[transforms.<name>]` with
+  Declare each edge in its own `manifests/transforms/<name>.toml` with
   `provider = "provider/<name>@1"`, the capability, and `modes = [` one entry
   per transport with its `requirements` `]`.
 - `src/pyxsd_catalog/foo/adapters/__init__.py`: an import-free package whose
@@ -552,7 +592,9 @@ layer = "python"
 kind = "extra"
 requires = { distribution = "pyxsd-catalog", extra = "<name>" }
 setup = { summary = "Add the <name> extra to the environment that runs pyxsd.", extra = "<name>" }
+```
 
+```toml
 [transforms.foo-png]
 revision = "1"
 description = "Render a validated Foo document to PNG."

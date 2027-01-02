@@ -34,6 +34,11 @@ paths.
 
 Each vocabulary family owns its declarations and any assets, operations,
 adapters, and runners it needs under `src/pyxsd_catalog/<family>/`.
+Each independently selectable provider, transform, formula, or profile has a
+separate manifest under the corresponding plural role directory. The family
+supplying the conversion semantics owns an edge; otherwise its input family
+does. Independently reused resources have one owning declaration and are
+referenced by ID. A schema-only family needs no Python.
 
 Each bare format has its own data-only `<family>/manifests/format.toml`;
 other families' edges can name it as a port without adding Python.

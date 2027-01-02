@@ -147,6 +147,7 @@ declarative records or demote formulas to convenience integrations.
   output freshness; do not test prose substrings, sentences, or ASCII trees.
   Link to authoritative declarations and generated inventories instead of
   duplicating lists of formats, transforms, entry points, extras, or files.
+- Bound independent work using the [contribution assignment contract](CONTRIBUTING.md#scope-an-independent-contribution).
 - The copyable contribution procedures — a bare format, a schema-only family,
   a TOML-plus-stylesheet transform, a fourth binding collection, a reusable
   provider, and an application-local exact-ID replacement — live in
