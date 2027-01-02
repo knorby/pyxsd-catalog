@@ -1828,46 +1828,6 @@ ALTERNATIVE_TRANSFORMS = tuple(
 # One of them is eligible but declares a CLI mode that needs an executable no
 # environment here installs; it is the locally blocked eligible candidate.
 PRESERVING_TRANSFORMS = (ELIGIBLE_TRANSFORM, *ALTERNATIVE_TRANSFORMS, BLOCKED_TRANSFORM)
-OFFICIAL_SELECTIONS = [
-    (f"{NS}/formula/commonmark@1", (f"{NS}/transform/markdown-commonmark@1",)),
-    (
-        f"{NS}/formula/pandoc-xml-ast@1",
-        (
-            f"{NS}/transform/markdown-pandoc-json-ast@1",
-            f"{NS}/transform/pandoc-json-ast-xhtml@1",
-            f"{NS}/transform/xhtml-pandoc-xml-ast@1",
-        ),
-    ),
-    (
-        f"{NS}/formula/pandoc-xml-ast@1",
-        (
-            f"{NS}/transform/markdown-pandoc-json-ast@1",
-            f"{NS}/transform/pandoc-json-ast-pandoc-xml-ast@1",
-        ),
-    ),
-    (f"{NS}/formula/pandoc-xml-ast@1", (f"{NS}/transform/markdown-pandoc-xml-ast@1",)),
-    (
-        f"{NS}/formula/svg-pdf@1",
-        (f"{NS}/transform/svg-xhtml-package@1", f"{NS}/transform/xhtml-pdf@1"),
-    ),
-    (f"{NS}/formula/svg-png@1", (f"{NS}/transform/svg-png-resvg@1",)),
-    (
-        f"{NS}/formula/xhtml-docx@1",
-        (f"{NS}/transform/xhtml-pandoc-xml-ast@1", f"{NS}/transform/pandoc-xml-ast-docx@1"),
-    ),
-    (
-        f"{NS}/formula/xrechnung-invoice-pdf@1",
-        (
-            f"{NS}/transform/ubl-invoice-xhtml@1",
-            f"{NS}/transform/xhtml-resources@1",
-            f"{NS}/transform/xhtml-pdf@1",
-        ),
-    ),
-    (
-        f"{NS}/formula/xrechnung-invoice-pdf@1",
-        (f"{NS}/transform/xrechnung-reportlab-pdf@1",),
-    ),
-]
 
 
 def _eligibility_manifest(path: Path, *, malformed: str | None = None) -> Path:
@@ -1988,6 +1948,36 @@ def _eligibility_catalog(tmp_path: Path, *, malformed: str | None = None):
     record = catalog.get(DEMO_RESOURCE)
     store.put(record, ResourceData(record.url, DEMO_CONTENT), provenance=record.provenance)
     return catalog, store, cache_root
+
+
+def test_selection_distinguishes_empty_blocked_and_ineligible(builder, tmp_path):
+    manifest = _eligibility_manifest(tmp_path / "manifest.toml")
+    text = manifest.read_text(encoding="utf-8")
+    empty_edge = """\
+[transforms.empty]
+revision = "1"
+input = "format/source@1"
+output = "format/target@1"
+provider = "provider/demo@1"
+capability = "convert"
+preserves = ["lexical-values"]
+
+"""
+    manifest.write_text(text.replace("[formulas.output]", empty_edge + "[formulas.output]"))
+    catalog = Catalog.load([FileCatalogSource(manifest)])
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "empty-cache"), builder.STORE_LIMITS)
+    report = FormulaPreflight(catalog, store).describe(OUTPUT_FORMULA)
+    routes = {route.steps[0].transform_id: route for route in report.routes}
+    empty = "catalog:demo/transform/empty@1"
+    assert routes[empty].state == "declared"
+    assert routes[LEXICAL_DROP].state == "ineligible"
+    lock = json.loads(CatalogLock.create(catalog, OUTPUT_FORMULA, transforms=[empty]).to_json())
+    assert lock["resources"] == {}
+    selected = builder._selected_bundles(catalog, store)
+    selected_transforms = {item.transforms[0] for item in selected}
+    assert empty not in selected_transforms
+    assert LEXICAL_DROP not in selected_transforms
+    assert BLOCKED_TRANSFORM in selected_transforms
 
 
 def _local_readiness(catalog, store):
@@ -2224,8 +2214,28 @@ def test_release_selection_over_the_installed_catalog_is_complete_and_determinis
     builder, tmp_path, monkeypatch
 ):
     catalog = Catalog.discover()
-    observed, locks = _observe_core(monkeypatch)
     store = VerifiedResourceStore(ResourceCache(tmp_path / "unused"), builder.STORE_LIMITS)
+    preflight = FormulaPreflight(catalog, store)
+    expected = []
+    expected_locks = []
+    for formula in sorted(
+        (record for record in catalog.records.values() if record.id.kind.value == "formula"),
+        key=lambda record: str(record.id),
+    ):
+        for route in preflight.describe(formula, extension_policy="off").routes:
+            if route.state == "ineligible":
+                continue
+            transforms = tuple(step.transform_id for step in route.steps)
+            expected_locks.append(transforms)
+            lock = json.loads(
+                CatalogLock.create(
+                    catalog, formula, transforms=transforms, extension_policy="off"
+                ).to_json()
+            )
+            resources = tuple(sorted(lock["resources"]))
+            if resources:
+                expected.append((str(formula.id), route.id, transforms, resources))
+    observed, locks = _observe_core(monkeypatch)
 
     def project(items):
         return [
@@ -2233,14 +2243,16 @@ def test_release_selection_over_the_installed_catalog_is_complete_and_determinis
         ]
 
     first = builder._selected_bundles(catalog, store)
-    assert [(item[0], item[2]) for item in project(first)] == OFFICIAL_SELECTIONS
-    assert [route.id for _formula, route in observed] == [item.route for item in first]
-    assert all(route.state == "declared" for _formula, route in observed)
-    assert locks == [transforms for _formula, transforms in OFFICIAL_SELECTIONS]
+    assert project(first) == expected
+    assert locks == expected_locks
+    assert {route.id for _formula, route in observed if route.state != "ineligible"} >= {
+        item.route for item in first
+    }
+    first_observed_count = len(observed)
     second = builder._selected_bundles(catalog, store)
     assert project(second) == project(first)
-    assert [route.id for _formula, route in observed[len(first) :]] == [
-        item.route for item in second
+    assert [(formula, route.id) for formula, route in observed[first_observed_count:]] == [
+        (formula, route.id) for formula, route in observed[:first_observed_count]
     ]
     # Catalog-owned records keep their provenance and the core provider stays
     # out of catalog ownership while a selected invoice edge references it.
