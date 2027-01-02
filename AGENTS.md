@@ -143,6 +143,10 @@ declarative records or demote formulas to convenience integrations.
 
 ## Contributing and generated documentation
 
+- Documentation tests verify executable examples, valid declarations, and generated
+  output freshness; do not test prose substrings, sentences, or ASCII trees.
+  Link to authoritative declarations and generated inventories instead of
+  duplicating lists of formats, transforms, entry points, extras, or files.
 - The copyable contribution procedures — a bare format, a schema-only family,
   a TOML-plus-stylesheet transform, a fourth binding collection, a reusable
   provider, and an application-local exact-ID replacement — live in

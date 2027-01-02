@@ -48,16 +48,11 @@ from source_inventory import example_notices, family_names, manifests, root_mani
 
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
-GUIDANCE_DOCUMENTS = ("README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/architecture.md")
-BACKEND_EXTRAS = {
-    "html5lib",
-    "markdown-it",
-    "numpy",
-    "reportlab",
-    "scipy",
-    "tinycss2",
-    "weasyprint",
-}
+BACKEND_EXTRAS = set(
+    tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "optional-dependencies"
+    ]
+)
 
 RETIRED_TOKENS = (
     "pyxsd.official",
@@ -337,21 +332,9 @@ def test_readme_documents_the_declarative_contribution_model():
         assert not missing, (concept, missing)
 
 
-def test_readme_entry_point_table_names_only_declared_entry_points():
+def test_declared_entry_points_use_family_modules():
     project = tomllib.loads(_text("pyproject.toml"))
-    table = README.split("## Entry points", 1)[1].split(
-        "## Configure provider launch environment", 1
-    )[0]
-    rows = re.findall(r"^\| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \|$", table, re.M)
-    assert len(rows) == len(set(rows))
     entry_points = project["project"]["entry-points"]
-    expected = {
-        (group, name, value)
-        for group, entries in entry_points.items()
-        for name, value in entries.items()
-    }
-    assert rows and set(rows) <= expected
-    assert {group for group, *_ in rows} == set(entry_points)
     for group in ("pyxsd.providers", "pyxsd.bindings"):
         for name, value in entry_points[group].items():
             module, _, attribute = value.partition(":")
@@ -565,6 +548,12 @@ def _run_block(kind: str, body: str, work: Path, env: dict[str, str], index: int
     return subprocess.run(
         argv, cwd=work, env=env, capture_output=True, text=True, timeout=600, check=False
     )
+
+
+def test_broken_executable_block_is_rejected(tmp_path: Path):
+    result = _run_block("python", 'raise RuntimeError("broken example")', tmp_path, dict(os.environ), 0)
+    assert result.returncode != 0
+    assert "broken example" in result.stderr
 
 
 @pytest.fixture(scope="module")
@@ -842,40 +831,6 @@ def test_svg_rights_and_offline_bundle_documentation_agree():
         assert phrase in architecture, phrase
 
 
-def test_guidance_documents_share_the_family_rules():
-    for document in GUIDANCE_DOCUMENTS:
-        text = _lower(_text(document))
-        for phrase in ("manifest_id", "atomic", "display-only"):
-            assert phrase in text, (document, phrase)
-    architecture = _lower(_text("docs/architecture.md"))
-    for phrase in (
-        "recursive",
-        "manifests/**/*.toml",
-        "schema_source",
-        'extensions="declared"',
-        "never designated hubs",
-        "overrides=",
-        "package-root-relative",
-        "clean worker",
-    ):
-        assert phrase in architecture, phrase
-    contributing = _lower(_text("CONTRIBUTING.md"))
-    for phrase in (
-        "schemas and resources alone",
-        "python operations alone",
-        "any combination",
-        "manifests/",
-        "tests/svg/test_examples.py",
-        "tests/docs/test_documentation.py",
-        "outer os network-denial wrapper",
-        "network-denying confinement profile",
-    ):
-        assert phrase in contributing, phrase
-    agents = _lower(_text("AGENTS.md"))
-    assert "manifest-only" in agents or "only its family directory" in agents
-    assert "manifest_id" in agents
-
-
 def test_family_directories_match_the_documented_layout():
     package = ROOT / "src" / "pyxsd_catalog"
     for root in (package, Path(pyxsd_catalog.__file__).resolve().parent):
@@ -893,78 +848,6 @@ def test_family_directories_match_the_documented_layout():
         assert example_notices(ROOT / "examples", families)
     for retired in ("core.toml", "html5lib.toml", "providers.toml", "formats_v2.toml"):
         assert not (package / "manifests" / retired).exists(), retired
-
-
-# --- durable agent guidance --------------------------------------------------
-
-TEMPORARY_NOTE_PATTERNS = (
-    r"\btask \d+\b",
-    r"\bt\d{1,2}\b",
-    r"\bsession\b",
-    r"\bdocs/superpowers\b",
-    r"\bv1\.5\.0\b",
-    r"\b0\.1\.0 is unreleased\b",
-    r"\brelease status\b",
-    r"\bmerged prs\b",
-    r"\bstability rules begin\b",
-    r"\bstill undergoing\b",
-    r"\bunreleased and still in development\b",
-    r"\buntil the first `pyxsd-catalog` release\b",
-    r"\bspend time or money\b",
-    r"\bdo not add aliases\b",
-)
-
-
-def test_agents_file_keeps_durable_rules_and_drops_temporary_working_notes():
-    text = _text("AGENTS.md")
-    lowered = _lower(text)
-    for pattern in TEMPORARY_NOTE_PATTERNS:
-        assert not re.search(pattern, lowered), pattern
-    for durable in (
-        "## ownership and boundaries",
-        "**family ownership:**",
-        "**thin providers, adapters, and runners**",
-        "**manifest-only onboarding:**",
-        "## declarative formulas and private authoring",
-        "`catalog_version = 1`",
-        "`lock_version = 1`",
-        "## components, acquisition, and dependency scope",
-        "**never implicit**",
-        "## records, licensing, and tests",
-        "**licensing evidence is required, not assumed.**",
-        "display-only",
-        "not a package manager",
-        "pyxsd` owns the catalog record/base models",
-        "contributing.md#what-you-can-contribute",
-        "scripts/generate_route_matrix.py",
-        "docs/routes.md",
-        "scripts/generate_extension_inventory.py",
-    ):
-        assert durable in lowered, durable
-    # Durability is a rule about the grammars, not a statement about when
-    # stability begins or which tag lacks which package.
-    assert "## release status" not in lowered
-    assert "last release" not in lowered
-
-
-def test_docs_describe_commonmark_and_both_named_pandoc_models():
-    readme = _text("README.md")
-    for name in (
-        "`markdown-it`",
-        "markdown-it-py",
-        "linkify-it-py",
-        "format/commonmark@1",
-        "schema/commonmark-gfm@1",
-        "pyxsd_catalog.commonmark.adapters:provider",
-    ):
-        assert name in readme
-    architecture = _text("docs/architecture.md")
-    assert "format/pandoc-xml-ast@1" in architecture
-    assert "format/pandoc-json-ast@1" in architecture
-    assert "preferred" in architecture and "embedded RELAX NG" in architecture
-    assert "preferred Pandoc XML AST" in _text("AGENTS.md")
-    assert "`format/pandoc-json-ast@1`" in _text("CHANGELOG.md")
-    assert "CommonMark/GFM" in _text("CHANGELOG.md")
 
 
 def test_readme_documents_current_route_and_resource_contracts():
@@ -1006,47 +889,7 @@ def test_readme_documents_current_route_and_resource_contracts():
         assert stale not in text, stale
 
 
-def _layout_members(layout: str) -> set[str]:
-    """Expand the layout examples into package-relative paths.
-
-    A line lists one or more family directories (``a/ b/``) and the members
-    they hold. ``dir/`` names a directory; ``dir/{a,b}.py`` expands;
-    a trailing parenthetical is prose.
-    """
-    documented: set[str] = set()
-    for line in layout.splitlines():
-        match = re.match(r"^(.+?)/\s{2,}(.+)$", line)
-        assert match, line
-        families, members = match.groups()
-        for family in re.findall(r"\w+", families):
-            for member in members.split(", "):
-                member = re.sub(r" \([^)]*\)$", "", member)
-                brace = re.fullmatch(r"(.*?)\{([^{}]*)\}(.*)", member)
-                expanded = (
-                    [f"{brace[1]}{option}{brace[3]}" for option in brace[2].split(",")]
-                    if brace
-                    else [member]
-                )
-                for path in expanded:
-                    prefix = "" if family == "pyxsd_catalog" else f"{family}/"
-                    documented.add(f"{prefix}{path}")
-    return documented
-
-
 def _assert_architecture_layout(architecture: str, package: Path) -> None:
-    layout = architecture.split("```text\n", 1)[1].split("```", 1)[0]
-    documented = _layout_members(layout)
-    assert {
-        "catalog.py",
-        "manifests/formats.toml",
-        "release.py",
-        "runners/_protocol.py",
-        "svg/adapters/",
-        "xhtml/adapters/",
-    } <= documented
-    for item in documented:
-        path = package / item
-        assert path.is_dir() if item.endswith("/") else path.is_file(), item
     for item in (
         "svg/adapters/binding.py",
         "xhtml/adapters/composition.py",

@@ -32,23 +32,8 @@ content change still advances `manifest_revision` and the manifest digest.
 Duplicate logical IDs fail deterministically regardless of their physical
 paths.
 
-This layout shows shared modules and examples of family organization under
-`src/pyxsd_catalog/`. New family modules and manifests follow the same
-structure without requiring an update to this diagram:
-
-```text
-pyxsd_catalog/                          catalog.py, release.py
-manifests/                              formats.toml
-bpmn/ citygml/ musicxml/ opendrive/      manifests/schema.toml
-ubl/                                    manifests/{schema,operations}.toml, invoice.py, projections.py, extensions.py
-xrechnung/                              manifests/{validation,publication}.toml, assets/, adapters/, runners/, presentation.py
-pandoc/                                 manifests/{conversion,xml,operations}.toml, ast.py, conversion.py, extensions.py, adapters/
-commonmark/                             manifests/{schema,provider}.toml, ast.py, assets/, adapters/
-svg/                                    manifests/{schema,operations,publication}.toml, geometry.py, references.py, validation.py, publication.py, extensions.py, adapters/
-xhtml/                                  manifests/{format,publication}.toml, assets/, adapters/, runners/
-html/                                   manifests/{format,provider}.toml, recovery.py, adapters/
-runners/                                _protocol.py
-```
+Each vocabulary family owns its declarations and any assets, operations,
+adapters, and runners it needs under `src/pyxsd_catalog/<family>/`.
 
 `manifests/formats.toml` holds the bare output format nodes that every
 family's edges may name as a port; a family that only declares a format adds a

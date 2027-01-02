@@ -610,10 +610,35 @@ def test_command_line_in_a_fresh_interpreter_imports_no_provider():
 # --- generic generator and committed document --------------------------------
 
 
+def _family_dispatches(source: str) -> set[str]:
+    families = set(FAMILY_NAMES) | {"markdown"}
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Compare):
+            values = [node.left, *node.comparators]
+        elif isinstance(node, ast.Dict):
+            values = node.keys
+        else:
+            continue
+        found.update(
+            value.value
+            for value in values
+            if isinstance(value, ast.Constant)
+            and isinstance(value.value, str)
+            and value.value in families
+        )
+    return found
+
+
+def test_generator_family_check_ignores_prose_but_rejects_dispatch():
+    assert not _family_dispatches('"""Render Markdown output."""\n')
+    assert _family_dispatches('if family == "markdown":\n    pass\n') == {"markdown"}
+    assert _family_dispatches('handlers = {"svg": render_svg}\n') == {"svg"}
+
+
 def test_generator_names_no_family_or_registry_and_uses_public_core_only(generator):
     source = SCRIPT.read_text(encoding="utf-8")
-    for family in FAMILY_NAMES:
-        assert not re.search(rf"\b{family}\b", source.lower()), family
+    assert not _family_dispatches(source)
     assert "pyxsd_catalog" not in source
     tree = ast.parse(source)
     modules = set()

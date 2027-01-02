@@ -14,15 +14,11 @@ catalog, schema-source, pipeline, provider, and MCP interfaces this catalog
 requires. Released PyPI pyxsd `1.5.0` predates those interfaces and is
 deliberately excluded.
 
-Candidate verification uses the explicit, digest-verified `1.6.0` core wheel.
-The candidate `uv.lock` records core's version and dependencies without a
-published wheel or sdist. Full `uv sync --locked` cannot install it, and
-publishing core does not change the checked-in lock. After core publication,
-refresh and commit the lock before tagging or publishing the catalog. Check it
+Candidate verification uses an explicit, digest-verified `1.6.0` core wheel.
+The lock records the published core wheel and source distribution. Check it
 using the release environment prepared below:
 
 ```console
-$ uv lock --refresh-package pyxsd --upgrade-package pyxsd
 $ uv sync --locked --dry-run
 $ "$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py check-lock
 ```
