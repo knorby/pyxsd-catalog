@@ -26,15 +26,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = ROOT / "scripts" / "test_installed_wheel.py"
-BACKEND_EXTRAS = {
-    "html5lib",
-    "markdown-it",
-    "numpy",
-    "reportlab",
-    "scipy",
-    "tinycss2",
-    "weasyprint",
-}
 FILE_SELECTIONS = ("CROSS_FILES", "LAZY_TESTS", "CLEAN_WORKER_TESTS")
 NODE_SELECTIONS = ("CROSS_NODES", "DARWIN_SANDBOX_NODES")
 SVG_WORKFLOW_DIR = "tests/integration/svg"
@@ -194,8 +185,7 @@ def test_suite_deselections_differ_only_by_the_darwin_sandbox_proofs(harness):
 
 def test_suite_installs_the_distribution_extras_and_no_vocabulary(harness):
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert set(harness["CATALOG_EXTRAS"]) == BACKEND_EXTRAS
-    assert set(harness["CATALOG_EXTRAS"]) == set(project["project"]["optional-dependencies"])
+    assert set(harness["catalog_extras"](ROOT)) == set(project["project"]["optional-dependencies"])
     assert set(harness["RENDERERS"]) == {"html5lib", "reportlab", "weasyprint", "pypdfium2"}
     assert set(harness["PARSERS"]) == {"markdown_it", "linkify_it"}
 
@@ -215,6 +205,14 @@ def test_harness_names_no_retired_identity_or_flat_layout():
         "test_core_wheel_private_extension.py",
     ):
         assert retired not in source, retired
+
+
+def test_suite_uses_current_project_extra_names(tmp_path, harness):
+    (tmp_path / "pyproject.toml").write_text(
+        '[project.optional-dependencies]\nwidget = ["widget-engine>=2"]\n',
+        encoding="utf-8",
+    )
+    assert harness["catalog_extras"](tmp_path) == ("widget",)
 
 
 def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
@@ -259,7 +257,7 @@ def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
         "--python",
         str(python),
         f"{work / core.name}[mcp,bundles]",
-        f"{catalog}[html5lib,markdown-it,numpy,reportlab,scipy,tinycss2,weasyprint]",
+        f"{catalog}[{','.join(harness['catalog_extras'](ROOT))}]",
         "pytest",
         "pypdf",
         "pytest-cov",

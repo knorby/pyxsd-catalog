@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -31,17 +32,12 @@ PRODUCTION = "src/pyxsd_catalog/"
 RENDERERS = ("html5lib", "reportlab", "weasyprint", "pypdfium2")
 PARSERS = ("markdown_it", "linkify_it")
 WEASYPRINT_VERSION_PREFIX = "WeasyPrint version 70."
-# Backend extras installed for the suite; they mirror the distribution's
-# optional dependencies and never name a vocabulary or a system executable.
-CATALOG_EXTRAS = (
-    "html5lib",
-    "markdown-it",
-    "numpy",
-    "reportlab",
-    "scipy",
-    "tinycss2",
-    "weasyprint",
-)
+
+
+def catalog_extras(root: Path) -> tuple[str, ...]:
+    """Read the suite's backend extras from project metadata."""
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    return tuple(sorted(project["project"]["optional-dependencies"]))
 
 # Tests that need the explicit candidate wheels or launch their own isolated
 # distribution environment. Every path exists in the test tree.
@@ -535,7 +531,7 @@ def run_gates(args, work):
         configure_suite_env(env)
         packages = [
             f"{core}[mcp,bundles]",
-            f"{catalog}[{','.join(CATALOG_EXTRAS)}]",
+            f"{catalog}[{','.join(catalog_extras(ROOT))}]",
             *packages[2:],
             "pytest-cov",
             "pyyaml",
