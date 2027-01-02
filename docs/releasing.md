@@ -114,7 +114,7 @@ $ uv pip install --python "$SCRATCH/release-env/bin/python" \
 ```
 
 The standalone release asset builder (`scripts/build_release_assets.py` with
-`pyxsd_catalog.release`) works from that installed snapshot. It enumerates
+`scripts/release_metadata.py`) works from that installed snapshot. It enumerates
 every formula route discovered through core `FormulaPreflight.describe`, builds
 one deterministic selected-route bundle for each structurally eligible route
 whose closure declares content, rebuilds the wheel from the checkout, and

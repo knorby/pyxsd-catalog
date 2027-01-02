@@ -984,6 +984,79 @@ def test_patch_gate_checks_changed_statements_and_branches(
         assert expected in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("missing_lines", "missing_branches", "expected"),
+    [
+        ([1], [], ":1: uncovered statement"),
+        ([], [[1, 2]], ":1: uncovered branch to 2"),
+        ([], [], None),
+    ],
+)
+def test_patch_gate_checks_release_metadata_script(
+    tmp_path, missing_lines, missing_branches, expected
+):
+    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True)
+    script = tmp_path / "scripts" / "release_metadata.py"
+    script.parent.mkdir()
+    script.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    base = subprocess.check_output(["git", "-C", str(tmp_path), "write-tree"], text=True).strip()
+    script.write_text("value = 2\n", encoding="utf-8")
+    report = tmp_path / "coverage.json"
+    report.write_text(
+        json.dumps(
+            {
+                "meta": {"branch_coverage": True},
+                "files": {
+                    str(script): {
+                        "executed_lines": [1] if not missing_lines else [],
+                        "missing_lines": missing_lines,
+                        "executed_branches": [],
+                        "missing_branches": missing_branches,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = invoke("patch", "--base", base, "--coverage-json", report, cwd=tmp_path)
+    if expected is None:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0
+        assert f"scripts/release_metadata.py{expected}" in result.stderr
+
+
+def test_patch_gate_rejects_coverage_from_another_release_script(tmp_path):
+    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True)
+    script = tmp_path / "scripts" / "release_metadata.py"
+    script.parent.mkdir()
+    script.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    base = subprocess.check_output(["git", "-C", str(tmp_path), "write-tree"], text=True).strip()
+    script.write_text("value = 2\n", encoding="utf-8")
+    report = tmp_path / "coverage.json"
+    report.write_text(
+        json.dumps(
+            {
+                "meta": {"branch_coverage": True},
+                "files": {
+                    str(tmp_path / "other" / "scripts" / "release_metadata.py"): {
+                        "executed_lines": [1],
+                        "missing_lines": [],
+                        "executed_branches": [],
+                        "missing_branches": [],
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = invoke("patch", "--base", base, "--coverage-json", report, cwd=tmp_path)
+    assert result.returncode != 0
+    assert "missing production coverage data" in result.stderr
+
+
 def test_catalog_groups_cover_selection_once(tmp_path):
     mod = _fresh_harness("catalog_groups_cover")
     env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}

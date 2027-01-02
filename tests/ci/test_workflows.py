@@ -170,7 +170,10 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
 def test_quality_job_pins_coverage_and_pre_commit_hook_set():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert not project["tool"].get("uv", {}).get("sources")
-    assert project["tool"]["coverage"]["run"] == {"branch": True, "source": ["pyxsd_catalog"]}
+    assert project["tool"]["coverage"]["run"] == {
+        "branch": True,
+        "source": ["pyxsd_catalog", "scripts"],
+    }
     hooks = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     enabled = {hook["id"] for repo in hooks["repos"] for hook in repo["hooks"]}
     assert {

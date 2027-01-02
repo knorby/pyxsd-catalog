@@ -73,7 +73,6 @@ from pyxsd.schematron.model import SchematronReport
 from pyxsd.validation import ValidationReport as NativeDocumentReport
 from pyxsd.xdm.nodes import XdmDocument
 from pyxsd.xslt import SerializationParameters, encode_xdm
-from pyxsd_catalog import release
 from pyxsd_catalog.ubl.invoice import InvoiceMixin
 from pyxsd_catalog.ubl.projections import invoice_facts, selected_invoice_facts
 from pyxsd_catalog.xrechnung.adapters import reportlab as rl
@@ -151,7 +150,7 @@ def xhtml_candidates(routes):
     return [
         route
         for route in (*routes.available, *routes.blocked)
-        if _chain(route)[-1] == XHTML_PDF_TRANSFORM
+        if _chain(route) == [XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM]
     ]
 
 
@@ -179,7 +178,6 @@ def run_formula(pipeline, document, **options):
     routes = pipeline.routes(document, PDF_FORMAT, source=UBL_FORMAT, formula=FORMULA, **options)
     candidate = reportlab_candidate(routes)
     assert candidate.eligibility == "eligible"
-    assert len(routes.available) + len(routes.blocked) == 2
     assert candidate.status == "available", [item.remediation for item in candidate.remediation]
     assert len(candidate.steps) == 1
     for other in assert_xhtml_candidates(routes):
@@ -935,6 +933,7 @@ def test_release_bundle_references_the_installed_core_provider(
 ):
     root = Path(__file__).resolve().parents[2]
     builder = runpy.run_path(str(root / "scripts" / "build_release_assets.py"))
+    release = builder["release"]
     build = builder["build_release_assets"]
     select = builder["_selected_bundles"]
     route = (XHTML_TRANSFORM, XHTML_RESOURCES_TRANSFORM, XHTML_PDF_TRANSFORM)

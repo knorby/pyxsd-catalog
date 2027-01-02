@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import re
+import subprocess
 import sys
 import tarfile
 import tomllib
@@ -50,11 +51,22 @@ from pyxsd.pipeline import (
 from pyxsd.providers import ProviderProbe, ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.resource_policy import ResourceData
-from pyxsd_catalog import release
-from pyxsd_catalog.release import ReleaseMetadataError
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "build_release_assets.py"
+
+
+def load_builder():
+    spec = importlib.util.spec_from_file_location("build_release_assets", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+release = load_builder().release
+ReleaseMetadataError = release.ReleaseMetadataError
 VERSION = "0.1.0"
 TAG = "v0.1.0"
 FORMULA = "catalog:demo/formula/demo@1"
@@ -71,18 +83,22 @@ SITE_ASSET = "pyxsd_catalog/demo/assets/site.css"
 SITE_NOTICE = "pyxsd_catalog/demo/SOURCES.md"
 
 
-def load_builder():
-    spec = importlib.util.spec_from_file_location("build_release_assets", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture(scope="session")
 def builder():
     return load_builder()
+
+
+def test_isolated_builder_uses_its_sibling(builder, tmp_path):
+    assert builder.release is release
+    assert Path(release.__file__).resolve() == (ROOT / "scripts" / "release_metadata.py").resolve()
+    completed = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT), "check-lock"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
 
 
 def _hash_bytes(data: bytes) -> str:

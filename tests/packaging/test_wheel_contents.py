@@ -472,6 +472,17 @@ def test_sdist_ships_the_route_matrix_generator_and_document_unchanged(distribut
         assert not any(name.startswith(("docs/", "scripts/")) for name in wheel_zip.namelist())
 
 
+def test_release_tools_are_sdist_only(distributions):
+    wheel, sdist = distributions
+    with zipfile.ZipFile(wheel) as archive:
+        assert "pyxsd_catalog/release.py" not in archive.namelist()
+    with tarfile.open(sdist, "r:gz") as archive:
+        for path in ("scripts/build_release_assets.py", "scripts/release_metadata.py"):
+            member = archive.extractfile(f"pyxsd_catalog-0.1.0/{path}")
+            assert member is not None
+            assert member.read() == (ROOT / path).read_bytes()
+
+
 def test_sdist_contains_every_family_manifest_and_no_flat_layout(distributions):
     _, sdist = distributions
     prefix = "pyxsd_catalog-0.1.0/"

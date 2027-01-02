@@ -29,6 +29,7 @@ RESVG_BINARY_SHA256 = {
     "linux-x86_64": "fa6d8b1fb091c23cb1528fb42a2f747a0d406887dca199d1d31e216aed0550ce",
 }
 PRODUCTION = "src/pyxsd_catalog/"
+RELEASE_METADATA = "scripts/release_metadata.py"
 RENDERERS = ("html5lib", "reportlab", "weasyprint", "pypdfium2")
 PARSERS = ("markdown_it", "linkify_it")
 WEASYPRINT_VERSION_PREFIX = "WeasyPrint version 70."
@@ -648,8 +649,15 @@ def patch_coverage(base, coverage_json):
     files = {}
     for path, file_data in report["files"].items():
         normalized = path.replace(os.sep, "/")
-        _, marker, relative = normalized.rpartition("pyxsd_catalog/")
-        if not marker or relative in files:
+        if Path(path).resolve() == Path(RELEASE_METADATA).resolve():
+            relative = RELEASE_METADATA
+        elif "/scripts/" in f"/{normalized}" or normalized.startswith("scripts/"):
+            continue
+        else:
+            _, marker, relative = normalized.rpartition("pyxsd_catalog/")
+            if not marker:
+                raise ValueError(f"expected one coverage entry per production file: {path}")
+        if relative in files:
             raise ValueError(f"expected one coverage entry per production file: {path}")
         files[relative] = file_data
     if not files:
@@ -671,7 +679,9 @@ def patch_coverage(base, coverage_json):
             text=True,
         )
 
-    changed = git_diff("--name-only", "-z", "--diff-filter=AM", paths=(PRODUCTION,))
+    changed = git_diff(
+        "--name-only", "-z", "--diff-filter=AM", paths=(PRODUCTION, RELEASE_METADATA)
+    )
     misses = []
     lines = branches = 0
     for path in changed.rstrip("\0").split("\0"):

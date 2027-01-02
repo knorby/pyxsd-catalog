@@ -19,7 +19,6 @@ import pytest
 
 from pyxsd.catalog import Catalog
 from pyxsd.providers import ProviderRegistry
-from pyxsd_catalog.release import SUPPORTED_CORE_RANGE
 from pyxsd_catalog.xrechnung.adapters import reportlab as rl
 from xrechnung.conftest import REPORTLAB_PROVIDER
 
@@ -36,7 +35,7 @@ def own_points(group: str) -> dict[str, str]:
 
 def test_reportlab_is_an_optional_backend_not_a_vocabulary_extra():
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert config["project"]["dependencies"] == [f"pyxsd{SUPPORTED_CORE_RANGE}"]
+    assert config["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
     assert config["project"]["optional-dependencies"]["reportlab"] == ["reportlab>=5,<6"]
     assert "xrechnung" not in config["project"]["optional-dependencies"]
 
