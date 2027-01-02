@@ -718,6 +718,8 @@ def test_configure_suite_env_and_run_gates_modes(mode, example_resources, tmp_pa
         assert install_envs[0]["PYXSD_RESVG_CLI"] == os.path.abspath(real_resvg)
         assert install_envs[0]["PYXSD_REQUIRE_PANDOC"] == "1"
         (catalog_gate,) = [cmd for cmd, _ in run_records if "--junitxml=catalog-only.xml" in cmd]
+        assert "--cov=pyxsd_catalog" in catalog_gate
+        assert f"--cov={ROOT / 'scripts'}" in catalog_gate
         assert catalog_gate[-3:-1] == ["-m", "not example_resources"]
         example_gates = [
             cmd for cmd, _ in run_records if "--junitxml=family-example-resources.xml" in cmd

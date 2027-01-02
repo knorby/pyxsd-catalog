@@ -606,7 +606,12 @@ assert "pyxsd.xslt" not in sys.modules
             "-c",
             "import html5lib, reportlab, weasyprint; weasyprint.HTML(string='<p>CI</p>').write_pdf()",
         )
-        cov = ("--cov", f"--cov-config={ROOT / 'pyproject.toml'}", "--cov-report=")
+        cov = (
+            "--cov=pyxsd_catalog",
+            f"--cov={ROOT / 'scripts'}",
+            f"--cov-config={ROOT / 'pyproject.toml'}",
+            "--cov-report=",
+        )
         excluded = (
             *(f"--ignore={ROOT / path}" for path in CROSS_FILES),
             *suite_deselections(args.exclude_darwin_sandbox),
