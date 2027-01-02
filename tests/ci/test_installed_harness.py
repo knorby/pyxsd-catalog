@@ -854,6 +854,33 @@ def test_required_pytest_gate_reports_properties_and_rejects_skips(
     assert "=== proof: elapsed 2.50s ===" in capsys.readouterr().out
 
 
+def test_known_core_regression_is_the_only_accepted_expected_failure(tmp_path):
+    helpers = runpy.run_path(str(HARNESS))
+    known = (
+        '<testcase file="tests/integration/test_competing_edges.py" '
+        'name="test_indirect_xslt_route_preserves_intermediate_values">'
+        '<skipped type="pytest.xfail" message="pyxsd 1.6.0 strips constructed XSLT '
+        'intermediate trees using placeholder source bytes"/></testcase>'
+    )
+    report = tmp_path / "proof.xml"
+    report.write_text(f"<testsuite>{known}</testsuite>")
+    assert len(helpers["_junit_identities"](report)) == 1
+    helpers["pytest_gate"](lambda *_args: None, tmp_path, "proof", ())
+    report.write_text(f"<testsuite>{known.replace('pytest.xfail', 'pytest.skip')}</testsuite>")
+    with pytest.raises(ValueError, match="skipped"):
+        helpers["_junit_identities"](report)
+    with pytest.raises(ValueError, match="requires every selected test"):
+        helpers["pytest_gate"](lambda *_args: None, tmp_path, "proof", ())
+    report.write_text(f"<testsuite>{known.replace('test_indirect', 'test_other')}</testsuite>")
+    with pytest.raises(ValueError, match="skipped"):
+        helpers["_junit_identities"](report)
+    report.write_text(
+        f"<testsuite>{known.replace('placeholder source bytes', 'other')}</testsuite>"
+    )
+    with pytest.raises(ValueError, match="skipped"):
+        helpers["_junit_identities"](report)
+
+
 def test_catalog_input_cannot_be_a_checkout(tmp_path):
     result = invoke(
         "lazy-base",
