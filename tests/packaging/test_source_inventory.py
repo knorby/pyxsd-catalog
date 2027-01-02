@@ -52,11 +52,13 @@ def test_requirement_extra_must_be_declared(tmp_path):
 
     package = _copy_package(tmp_path)
     _write(
-        package / "probe" / "manifests" / "provider.toml",
+        package / "probe" / "manifests" / "providers" / "probe.toml",
         """catalog_version = 1
 manifest_id = "probe/provider"
 namespace = "pyxsd-catalog"
 manifest_revision = "1"
+[providers.probe]
+revision = "1"
 [requirements.misspelled]
 revision = "1"
 layer = "python"
@@ -130,6 +132,26 @@ def test_root_manifest_is_rejected(tmp_path):
         manifests(package)
 
 
+@pytest.mark.parametrize(
+    ("relative", "table"),
+    [
+        ("widget/manifests/publication.toml", "[formats.widget]"),
+        ("widget/manifests/providers/edge.toml", "[transforms.edge]"),
+        ("widget/manifests/transforms/nested/edge.toml", "[transforms.edge]"),
+        ("widget/manifests/format.toml", '[resources.bad]\npath = "other/assets/data.xml"'),
+    ],
+)
+def test_distribution_rejects_unowned_or_mixed_roles(tmp_path, relative, table):
+    package = tmp_path / "pyxsd_catalog"
+    _write(
+        package / relative,
+        'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+        'manifest_id = "widget/test"\nmanifest_revision = "1"\n' + table + '\nrevision = "1"\n',
+    )
+    with pytest.raises(AssertionError, match="widget/manifests"):
+        manifests(package)
+
+
 def test_nested_roles_and_logical_identity(tmp_path):
     package = tmp_path / "pyxsd_catalog"
     _write(
@@ -154,8 +176,8 @@ def test_nested_roles_and_logical_identity(tmp_path):
 
 def test_pure_manifest_move_retains_logical_identity(tmp_path):
     package = tmp_path / "pyxsd_catalog"
-    original = package / "probe/manifests/provider.toml"
-    moved = package / "probe/manifests/providers/probe.toml"
+    original = package / "probe/manifests/providers/probe.toml"
+    moved = package / "other/manifests/providers/probe.toml"
     text = (
         'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
         'manifest_id = "probe/provider"\nmanifest_revision = "1"\n'
@@ -210,9 +232,9 @@ def test_manifests_notices_examples_and_entry_points_follow_the_source_tree(tmp_
     original = manifests(package)
     assert len(original) > 1
     _write(
-        package / "widget" / "manifests" / "publication.toml",
+        package / "widget" / "manifests" / "format.toml",
         """catalog_version = 1
-manifest_id = "widget/publication"
+manifest_id = "widget/format"
 namespace = "pyxsd-catalog"
 manifest_revision = "1"
 
@@ -221,21 +243,42 @@ revision = "1"
 description = "Widget document."
 representation = "xdm-document"
 media_type = "application/vnd.example.widget+xml"
-
+""",
+    )
+    _write(
+        package / "widget" / "manifests" / "providers" / "widget.toml",
+        """catalog_version = 1
+manifest_id = "widget/providers/widget"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
 [providers.widget]
 revision = "1"
 kind = "python"
 distribution = "pyxsd-catalog"
 entry_point = "widget"
 capabilities = ["render.widget"]
-
+""",
+    )
+    _write(
+        package / "widget" / "manifests" / "formulas" / "widget-pdf.toml",
+        """catalog_version = 1
+manifest_id = "widget/formulas/widget-pdf"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
 [formulas.widget-pdf]
 revision = "1"
 description = "Widget goal."
 input = "format/widget@1"
 output = "format/pdf@1"
 guarantees = ["valid-widget"]
-
+""",
+    )
+    _write(
+        package / "widget" / "manifests" / "operations.toml",
+        """catalog_version = 1
+manifest_id = "widget/operations"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
 [[extensions."pyxsd.bindings.v1".collections]]
 name = "widget"
 revision = "1"
@@ -264,10 +307,13 @@ media_type = "application/x-widget"
     source = manifests(package)
     assert set(source) - set(original) == {
         "extra-widget/manifests/format.toml",
-        "widget/manifests/publication.toml",
+        "widget/manifests/format.toml",
+        "widget/manifests/providers/widget.toml",
+        "widget/manifests/formulas/widget-pdf.toml",
+        "widget/manifests/operations.toml",
     }
     assert family_names(package) == family_names(PACKAGE) | {"widget", "extra-widget"}
-    assert manifest_revisions(package)["widget/publication"] == "1"
+    assert manifest_revisions(package)["widget/format"] == "1"
     assert "catalog:pyxsd-catalog/formula/widget-pdf@1" in formula_ids(package)
     assert "catalog:pyxsd-catalog/format/widget@1" in record_ids(package)
     references = declared_entry_points(package)
@@ -291,10 +337,10 @@ media_type = "application/x-widget"
     ("relative", "replace", "message"),
     [
         ("pdf/manifests/format.toml", 'namespace = "pyxsd-catalog"', "namespace"),
-        ("widget/manifests/publication.toml", 'manifest_id = "widget/publication"', "manifest_id"),
-        ("widget/manifests/publication.toml", 'manifest_revision = "1"', "manifest_revision"),
+        ("widget/manifests/format.toml", 'manifest_id = "widget/format"', "manifest_id"),
+        ("widget/manifests/format.toml", 'manifest_revision = "1"', "manifest_revision"),
         (
-            "widget/manifests/publication.toml",
+            "widget/manifests/format.toml",
             "[formats.widget]",
             "implementations",
         ),
@@ -309,7 +355,7 @@ def test_generic_manifest_invariants_reject_invalid_declarations(
         _write(
             manifest,
             """catalog_version = 1
-manifest_id = "widget/publication"
+manifest_id = "widget/format"
 namespace = "pyxsd-catalog"
 manifest_revision = "1"
 
@@ -365,9 +411,9 @@ def test_pyproject_provider_and_binding_additions_are_source_derived(tmp_path):
     assert points["pyxsd.bindings"]["widget"] == "pyxsd_catalog.widget.extensions:widget_extensions"
     package = _copy_package(tmp_path / "source")
     _write(
-        package / "widget" / "manifests" / "operations.toml",
+        package / "widget" / "manifests" / "providers" / "widget.toml",
         """catalog_version = 1
-manifest_id = "widget/operations"
+manifest_id = "widget/providers/widget"
 namespace = "pyxsd-catalog"
 manifest_revision = "1"
 
@@ -377,7 +423,14 @@ kind = "python"
 distribution = "pyxsd-catalog"
 entry_point = "widget"
 capabilities = ["render.widget"]
-
+""",
+    )
+    _write(
+        package / "widget" / "manifests" / "operations.toml",
+        """catalog_version = 1
+manifest_id = "widget/operations"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
 [[extensions."pyxsd.bindings.v1".collections]]
 name = "widget"
 revision = "1"

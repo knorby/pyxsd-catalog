@@ -102,6 +102,17 @@ def manifests(package: Path) -> dict[str, dict[str, Any]]:
         identities[identity] = relative
         assert data["manifest_revision"].strip(), relative
         assert "implementations" not in data, relative
+        for resource in data.get("resources", {}).values():
+            if "path" in resource:
+                assert resource["path"].startswith(f"{parts[0]}/assets/"), relative
+        if len(parts) == 3:
+            assert path.name in {"format.toml", "schema.toml", "operations.toml"}, relative
+            allowed = {
+                "format.toml": {"formats", "resources"},
+                "schema.toml": {"formats", "resources", "schemas"},
+                "operations.toml": set(),
+            }[path.name]
+            assert not (set(data) & set(RECORD_KINDS) - allowed), relative
         if len(parts) == 4:
             role = parts[2]
             assert role in {"transforms", "formulas", "providers", "profiles", "resources"}, (
