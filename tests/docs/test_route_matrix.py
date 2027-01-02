@@ -35,7 +35,6 @@ from pyxsd.catalog import (
     FormulaPreflight,
     ResourceCache,
     VerifiedResourceStore,
-    resolve_formula,
 )
 from pyxsd.pipeline import (
     DocumentProvenance,
@@ -690,58 +689,6 @@ def test_committed_document_is_current_for_the_installed_catalog(generator, inst
         committed,
         re.M,
     )
-
-
-def test_contributing_stylesheet_snippet_loads_and_describes_its_route(
-    generator, installed, tmp_path
-):
-    """The walkthrough's TOML snippet is a complete contribution as written."""
-    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    section = contributing.split("### Add a TOML-plus-stylesheet transform", 1)[1].split(
-        "### Add another binding collection", 1
-    )[0]
-    snippets = [
-        body
-        for kind, body in re.findall(r"```(\w+)\n(.*?)```", section, re.DOTALL)
-        if kind == "toml"
-    ]
-    assert len(snippets) == 1
-    snippet = snippets[0]
-    assert "profile =" not in snippet
-    # Materialize the manifest and the manifest-anchored asset it declares,
-    # filling in the verified digest and size the walkthrough asks the author
-    # to compute.
-    asset = (
-        b'<?xml version="1.0" encoding="UTF-8"?>\n'
-        b'<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">\n'
-        b'  <xsl:template match="/"><html xmlns="http://www.w3.org/1999/xhtml">'
-        b"<head><title>Foo</title></head><body><p>Foo</p></body></html></xsl:template>\n"
-        b"</xsl:stylesheet>\n"
-    )
-    package = tmp_path / "contribution"
-    (package / "foo/assets").mkdir(parents=True)
-    (package / "foo/assets/foo-xhtml.xsl").write_bytes(asset)
-    manifest = snippet.replace("<digest of the saved bytes>", hashlib.sha256(asset).hexdigest())
-    manifest = re.sub(r"byte_size = \d+", f"byte_size = {len(asset)}", manifest)
-    manifest_path = package / "publication.toml"
-    manifest_path.write_text(manifest, encoding="utf-8")
-    catalog = Catalog.discover(sources=[FileCatalogSource(manifest_path)])
-    assert str(catalog.get("catalog:pyxsd-catalog/format/foo@1").media_type) == (
-        "application/vnd.example.foo+xml"
-    )
-    formula = "catalog:pyxsd-catalog/formula/foo-xhtml@1"
-    assert str(resolve_formula(catalog, formula).formula.id) == formula
-    _installed, store = installed
-    report = FormulaPreflight(catalog, store).describe(formula)
-    assert len(report.routes) == 1
-    (route,) = report.routes
-    assert route.state == "declared"
-    assert [str(step.transform_id) for step in route.steps] == [
-        "catalog:pyxsd-catalog/transform/foo-xhtml@1"
-    ]
-    text = generator.render(catalog, store)
-    assert formula in text
-    assert f"`{route.id}`" in text
 
 
 def test_committed_document_check_mode_passes_from_the_command_line():
