@@ -612,19 +612,40 @@ def test_command_line_in_a_fresh_interpreter_imports_no_provider():
 def _family_dispatches(source: str) -> set[str]:
     families = set(FAMILY_NAMES) | {"markdown"}
     found = set()
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+        and isinstance(node.body[0].value.value, str)
+    }
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and id(node) not in docstrings
+            and isinstance(node.value, str)
+            and node.value.startswith("catalog:pyxsd-catalog/")
+        ):
+            found.add(node.value)
         if isinstance(node, ast.Compare):
             values = [node.left, *node.comparators]
         elif isinstance(node, ast.Dict):
             values = node.keys
+        elif isinstance(node, ast.MatchValue):
+            values = [node.value]
         else:
             continue
         found.update(
-            value.value
+            item.value
             for value in values
-            if isinstance(value, ast.Constant)
-            and isinstance(value.value, str)
-            and value.value in families
+            if value is not None
+            for item in ast.walk(value)
+            if isinstance(item, ast.Constant)
+            and isinstance(item.value, str)
+            and item.value in families
         )
     return found
 
@@ -633,6 +654,11 @@ def test_generator_family_check_ignores_prose_but_rejects_dispatch():
     assert not _family_dispatches('"""Render Markdown output."""\n')
     assert _family_dispatches('if family == "markdown":\n    pass\n') == {"markdown"}
     assert _family_dispatches('handlers = {"svg": render_svg}\n') == {"svg"}
+    assert _family_dispatches('if family in {"svg", "pandoc"}:\n    pass\n') == {"svg", "pandoc"}
+    assert _family_dispatches('match family:\n    case "svg":\n        pass\n') == {"svg"}
+    assert _family_dispatches('FORMULA = "catalog:pyxsd-catalog/formula/svg-png@1"\n') == {
+        "catalog:pyxsd-catalog/formula/svg-png@1"
+    }
 
 
 def test_generator_names_no_family_or_registry_and_uses_public_core_only(generator):
