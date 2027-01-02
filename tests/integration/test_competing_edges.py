@@ -197,15 +197,6 @@ def test_competing_edges_compose_without_shared_edits(edge_project: Path, tmp_pa
         assert values == expected_values
 
 
-class _ConstructedIntermediateLost(AssertionError):
-    """The known core strip path discarded the constructed intermediate."""
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=_ConstructedIntermediateLost,
-    reason="pyxsd 1.6.0 strips constructed XSLT intermediate trees using placeholder source bytes",
-)
 def test_indirect_xslt_route_preserves_intermediate_values(edge_project: Path, tmp_path: Path):
     catalog = _catalog()
     pipeline = _pipeline(catalog, tmp_path / "cache")
@@ -222,10 +213,7 @@ def test_indirect_xslt_route_preserves_intermediate_values(edge_project: Path, t
     ]
     run = pipeline.run_route(candidate, document)
     assert run.actions["route.transform.0"].document.tree.root_element.string_value == "001.20ABAN"
-    actual = run.final_document.tree.root_element.string_value
-    if actual == "":
-        raise _ConstructedIntermediateLost("constructed XSLT intermediate lost its content")
-    assert actual == "001.20ABAN"
+    assert run.final_document.tree.root_element.string_value == "001.20ABAN"
 
 
 def test_competing_contributions_do_not_overlap(edge_project: Path, tmp_path: Path):
