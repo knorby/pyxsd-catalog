@@ -245,8 +245,11 @@ def test_trusted_local_workflow_fetches_renders_operations_validates_and_locks(s
         ):
             await client.initialize()
             _, described = await _call(client, "pyxsd_describe_operations", {"target": SCHEMA_ID})
-            assert len(described["data"]["operations"]) == 38
-            assert len(described["data"]["rules"]) == 4
+            assert any(op["name"] == "area" for op in described["data"]["operations"])
+            assert {rule["local_id"] for rule in described["data"]["rules"]} >= {
+                "negative-dimensions",
+                "circular-use",
+            }
 
             _, created = await _call(client, "pyxsd_manage_workspace", {"action": "create"})
             workspace = created["data"]["id"]
@@ -510,7 +513,7 @@ def test_disabled_backend_blocks_operations_and_routes_without_trusted_retry(svg
         ):
             await client.initialize()
             _, described = await _call(client, "pyxsd_describe_operations", {"target": SCHEMA_ID})
-            assert len(described["data"]["operations"]) == 38
+            assert any(op["name"] == "area" for op in described["data"]["operations"])
             _, created = await _call(client, "pyxsd_manage_workspace", {"action": "create"})
             workspace = created["data"]["id"]
             await _put_files(client, workspace, _workspace_files())

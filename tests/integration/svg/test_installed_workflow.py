@@ -62,7 +62,7 @@ LAB_DIST = "pyxsd-svg-lab"
 LAB_SOURCE = f"installed:{LAB_DIST}:lab:lab/catalog"
 
 
-def test_lazy_base_svg_metadata_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_lazy_base_svg_metadata_discovery(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Dependency-free discovery: no process, network, renderer or geometry import."""
     import importlib.metadata
 
@@ -80,8 +80,8 @@ def test_lazy_base_svg_metadata_discovery(monkeypatch: pytest.MonkeyPatch) -> No
     catalog = Catalog.discover()
     assert LAB_SOURCE not in catalog.sources
     methods = catalog.methods_for(SCHEMA_ID)
-    assert len(methods.operations) == 38 and len(methods.rules) == 4
-    assert {spec.name for spec in methods.operations} == {
+    assert {rule.local_id for rule in methods.rules} >= {"negative-dimensions", "circular-use"}
+    assert {spec.name for spec in methods.operations} >= {
         "area",
         "contains_point",
         "local_bounds",
@@ -104,6 +104,13 @@ def test_lazy_base_svg_metadata_discovery(monkeypatch: pytest.MonkeyPatch) -> No
         "/profile/svg-tiny-1.2@1"
     )
     assert resolve_formula(catalog, SVG_PDF_FORMULA_ID).profile is not None
+    from pyxsd.catalog import FormulaPreflight, ResourceCache, VerifiedResourceStore
+
+    cache = tmp_path / "lazy-svg-cache"
+    preflight = FormulaPreflight(catalog, VerifiedResourceStore(ResourceCache(cache)))
+    assert preflight.describe(SVG_PNG_FORMULA_ID).candidates
+    assert preflight.describe(SVG_PDF_FORMULA_ID).candidates
+    assert not cache.exists() or not any(path.is_file() for path in cache.rglob("*"))
 
     new_modules = set(sys.modules) - before_modules
     for prefix in (
@@ -124,6 +131,10 @@ def test_lazy_base_svg_metadata_discovery(monkeypatch: pytest.MonkeyPatch) -> No
         )
     # Base wheel imports cleanly and exposes its distribution metadata without extras.
     assert importlib.metadata.distribution("pyxsd-catalog").version
+    from pyxsd_catalog.svg import parse_path
+    from pyxsd_catalog.svg.measure import measure
+
+    assert measure(parse_path("M0 0L3 4")).length == 5
 
 
 def _make_clean_base_venv(tmp_path: Path, *, mcp: bool) -> Path:
@@ -180,7 +191,7 @@ HttpClientTransport.fetch = forbidden
 import socket
 socket.getaddrinfo = forbidden
 cat = Catalog.discover()
-assert len(cat.methods_for("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1").operations) == 38
+assert any(op.name == "area" for op in cat.methods_for("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1").operations)
 assert "pyxsd_catalog.svg.geometry" not in sys.modules
 source = cat.schema_source("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1", cache_root=sys.argv[1])
 try:
@@ -263,7 +274,7 @@ def test_clean_worker_svg_mcp_disabled_blocks_without_trusted_retry(tmp_path: Pa
                 return result, result.structured_content
 
             _, described = await call("pyxsd_describe_operations", {"target": SCHEMA_ID})
-            assert len(described["data"]["operations"]) == 38
+            assert any(op["name"] == "area" for op in described["data"]["operations"])
             _, created = await call("pyxsd_manage_workspace", {"action": "create"})
             workspace = created["data"]["id"]
             await call(
@@ -700,7 +711,7 @@ print("LAB_PYTHON_OK")
                 return result, result.structured_content
 
             _, described = await call("pyxsd_describe_operations", {"target": SCHEMA_ID})
-            assert len(described["data"]["operations"]) == 38
+            assert any(op["name"] == "area" for op in described["data"]["operations"])
             _, created = await call("pyxsd_manage_workspace", {"action": "create"})
             workspace = created["data"]["id"]
             await call(

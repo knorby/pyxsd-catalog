@@ -39,6 +39,7 @@ def catalog_extras(root: Path) -> tuple[str, ...]:
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     return tuple(sorted(project["project"]["optional-dependencies"]))
 
+
 # Tests that need the explicit candidate wheels or launch their own isolated
 # distribution environment. Every path exists in the test tree.
 CROSS_FILES = (
@@ -597,107 +598,6 @@ assert "pyxsd.xslt" not in sys.modules
         )
     elif mode == "lazy-base":
         pytest_gate(run, work, "lazy-base", LAZY_TESTS)
-        run(
-            "-c",
-            """
-import socket, subprocess, sys, tomllib
-from importlib.metadata import entry_points
-from importlib.util import find_spec
-from pathlib import Path
-
-def forbidden(*args, **kwargs):
-    raise AssertionError("lazy-base catalog metadata discovery spawned a process, fetched, or opened a network connection")
-
-subprocess.Popen = forbidden
-socket.socket.connect = forbidden
-for name in ("weasyprint", "reportlab", "html5lib", "pypdfium2", "mcp"):
-    assert find_spec(name) is None, (name, find_spec(name))
-
-from pyxsd import HttpClientTransport
-from pyxsd.catalog import Catalog, FormulaPreflight, ResourceCache, VerifiedResourceStore
-
-HttpClientTransport.fetch = forbidden
-root = Path(sys.argv[1])
-package = root / "src" / "pyxsd_catalog"
-expected = []
-for path in sorted(package.glob("**/manifests/*.toml")):
-    manifest = tomllib.loads(path.read_text(encoding="utf-8"))
-    assert manifest["catalog_version"] == 1 and manifest["namespace"] == "pyxsd-catalog", path
-    expected.append(manifest["manifest_id"])
-base = Path("lazy-catalog-cache")
-catalog = Catalog.discover()
-core_source = "installed:pyxsd:pyxsd:providers"
-assert set(catalog.sources) == {core_source, *(f"installed:pyxsd-catalog:pyxsd-catalog:{manifest_id}" for manifest_id in expected)}, catalog.sources
-records = {str(record_id) for record_id in catalog.records if record_id.namespace == "pyxsd-catalog"}
-assert {str(record_id) for record_id in catalog.records} - records == {"catalog:pyxsd/provider/xslt@1"}
-providers = {ep.name: ep.value for ep in entry_points(group="pyxsd.providers")}
-for record_id in sorted(record_id for record_id in records if "/provider/" in record_id):
-    record = catalog.get(record_id)
-    assert record.distribution == "pyxsd-catalog", record_id
-    module = providers[record.entry_point].partition(":")[0]
-    assert module.startswith("pyxsd_catalog.") and module.split(".")[1] not in {"adapters", "manifests"}, module
-store = VerifiedResourceStore(ResourceCache(base))
-preflight = FormulaPreflight(catalog, store)
-formulas = sorted(record_id for record_id in records if "/formula/" in record_id)
-assert formulas, "the installed catalog declares no formula"
-for formula in formulas:
-    report = preflight.describe(formula)
-    assert report.routes and all(route.state == "declared" for route in report.routes), formula
-    assert report.candidates and all(candidate.state == "declared" for candidate in report.candidates), formula
-    assert all(candidate.instructions for candidate in report.candidates), formula
-assert sorted(name for name in sys.modules if name.startswith("pyxsd_catalog")) == ["pyxsd_catalog", "pyxsd_catalog.catalog"]
-assert not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
-print(f"lazy-base catalog metadata discovery OK ({len(records)} records from {len(catalog.sources)} manifests; no extras, no processes, no network, no cache writes)")
-""",
-            str(ROOT),
-        )
-        run(
-            "-c",
-            """
-import subprocess, sys
-from importlib.util import find_spec
-from pathlib import Path
-
-def forbidden(*args, **kwargs):
-    raise AssertionError("lazy-base SVG metadata discovery spawned a process or fetched")
-
-subprocess.Popen = forbidden
-for name in ("weasyprint", "reportlab", "html5lib", "pypdfium2", "mcp"):
-    assert find_spec(name) is None, (name, find_spec(name))
-
-from pyxsd import HttpClientTransport
-from pyxsd.catalog import Catalog, FormulaPreflight, ResourceCache, VerifiedResourceStore
-
-HttpClientTransport.fetch = forbidden
-base = Path("lazy-svg-cache")
-catalog = Catalog.discover()
-assert "installed:pyxsd-catalog:pyxsd-catalog:svg/operations" in catalog.sources
-assert "installed:pyxsd-catalog:pyxsd-catalog:svg/publication" in catalog.sources
-assert "installed:pyxsd-catalog:pyxsd-catalog:svg/schema" in catalog.sources
-methods = catalog.methods_for("catalog:pyxsd-catalog/schema/svg-tiny-1.2@1")
-assert len(methods.operations) == 38 and len(methods.rules) == 4
-store = VerifiedResourceStore(ResourceCache(base))
-preflight = FormulaPreflight(catalog, store)
-assert preflight.describe("catalog:pyxsd-catalog/formula/svg-png@1").candidates
-assert preflight.describe("catalog:pyxsd-catalog/formula/svg-pdf@1").candidates
-for module in (
-    "pyxsd_catalog.svg.geometry",
-    "pyxsd_catalog.svg.extensions",
-    "pyxsd_catalog.svg.publication",
-    "pyxsd_catalog.svg.adapters",
-    "pyxsd_catalog.svg.adapters.resvg",
-    "pyxsd_catalog.svg.adapters.xhtml",
-    "weasyprint",
-):
-    assert module not in sys.modules, module
-assert not base.exists() or not [p for p in base.rglob("*") if p.is_file()], "metadata inspection wrote to cache"
-assert find_spec("numpy") is find_spec("scipy") is None
-from pyxsd_catalog.svg import parse_path
-from pyxsd_catalog.svg.measure import measure
-assert measure(parse_path("M0 0L3 4")).length == 5
-print("lazy-base SVG metadata discovery OK (no extras, no processes, no cache writes)")
-""",
-        )
     elif mode == "clean-worker":
         pytest_gate(run, work, "cross-distribution-clean-worker", CLEAN_WORKER_TESTS)
     else:
