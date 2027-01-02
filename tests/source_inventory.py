@@ -50,6 +50,20 @@ def assert_package_members(package: Path, actual: set[str]) -> None:
     )
 
 
+def assert_declared_assets(package: Path) -> None:
+    """Require asset files to have a declared package resource."""
+    declared = {
+        record["path"]
+        for manifest in manifests(package).values()
+        for record in manifest.get("resources", {}).values()
+        if "path" in record
+    }
+    assets = {path for path in package_members(package) if "/assets/" in path}
+    assert assets == declared, (
+        f"missing assets: {sorted(declared - assets)}; undeclared assets: {sorted(assets - declared)}"
+    )
+
+
 def manifests(package: Path) -> dict[str, dict[str, Any]]:
     """Read and validate the root and family manifests by logical path."""
     assert not list(package.glob("**/manifests/__init__.py")), "manifests are data-only"

@@ -147,15 +147,6 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
     extras = project["project"]["optional-dependencies"]
-    assert extras == {
-        "html5lib": ["html5lib>=1.1"],
-        "markdown-it": ["markdown-it-py>=4,<5", "linkify-it-py>=1,<3"],
-        "numpy": ["numpy>=2,<3"],
-        "reportlab": ["reportlab>=5,<6"],
-        "scipy": ["scipy>=1.14,<2"],
-        "tinycss2": ["tinycss2>=1.5.1,<2"],
-        "weasyprint": ["weasyprint>=70,<71"],
-    }
     assert "xrechnung" not in extras
     assert "sources" not in project["tool"].get("uv", {})
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))

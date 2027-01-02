@@ -21,6 +21,7 @@ import pytest
 from candidate_wheels import candidate_wheels
 from host_channels import WEASYPRINT_CLI_CHANNELS, host_instruction
 from source_inventory import (
+    backend_extras,
     declared_entry_points,
     entry_points,
     family_names,
@@ -32,7 +33,7 @@ from source_inventory import (
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "pyxsd_catalog"
 NAMESPACE = "catalog:pyxsd-catalog"
-BACKENDS = ("html5lib", "markdown-it", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint")
+BACKENDS = tuple(sorted(backend_extras(ROOT)))
 FORBIDDEN_IMPORTS = (
     "html5lib",
     "linkify_it",

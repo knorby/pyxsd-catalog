@@ -84,6 +84,20 @@ def test_package_member_comparison_reports_missing_and_unowned_files(tmp_path):
         )
 
 
+def test_unpinned_package_asset_is_rejected(tmp_path):
+    from source_inventory import assert_declared_assets
+
+    package = tmp_path / "pyxsd_catalog"
+    _write(
+        package / "widget" / "manifests" / "format.toml",
+        'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+        'manifest_id = "widget/format"\nmanifest_revision = "1"\n',
+    )
+    _write(package / "widget" / "assets" / "unowned.xml", "<data/>")
+    with pytest.raises(AssertionError, match=r"widget/assets/unowned\.xml"):
+        assert_declared_assets(package)
+
+
 def test_manifests_notices_examples_and_entry_points_follow_the_source_tree(tmp_path):
     package = _copy_package(tmp_path)
     original = manifests(package)

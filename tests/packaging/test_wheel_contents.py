@@ -16,6 +16,7 @@ import pytest
 
 from source_inventory import (
     assert_backend_extra_names,
+    assert_declared_assets,
     assert_package_members,
     backend_extras,
     entry_points,
@@ -126,6 +127,7 @@ def distributions(tmp_path_factory):
 
 def test_wheel_and_sdist_match_all_source_package_members(distributions):
     wheel, sdist = distributions
+    assert_declared_assets(PACKAGE)
     prefix = "pyxsd_catalog/"
     source_prefix = "pyxsd_catalog-0.1.0/src/pyxsd_catalog/"
     with zipfile.ZipFile(wheel) as archive:

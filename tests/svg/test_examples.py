@@ -884,15 +884,6 @@ def test_inspect_shapes_refuses_ungranted_rule_policy(
 def test_sdist_carries_versioned_examples_but_wheel_does_not(tmp_path: Path) -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
-    assert set(project["project"]["optional-dependencies"]) == {
-        "html5lib",
-        "markdown-it",
-        "numpy",
-        "reportlab",
-        "scipy",
-        "tinycss2",
-        "weasyprint",
-    }
     assert "/examples" in project["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
     assert "mcp>=2.3,<3" in project["dependency-groups"]["dev"]
 

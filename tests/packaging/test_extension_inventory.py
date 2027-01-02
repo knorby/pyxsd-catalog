@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from pyxsd import Extensions
+from source_inventory import entry_points
 from source_inventory import manifests as source_manifests
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,10 +38,8 @@ NAMESPACE = "pyxsd.bindings.v1"
 GROUP = "pyxsd.bindings"
 DIST = "fourth-test-dist"
 SUPPLIER = "fourth_supplier"
-CATALOG_SUPPLIERS = (
-    "pyxsd_catalog.pandoc.extensions",
-    "pyxsd_catalog.svg.extensions",
-    "pyxsd_catalog.ubl.extensions",
+CATALOG_SUPPLIERS = tuple(
+    target.partition(":")[0] for target in entry_points(ROOT)["pyxsd.bindings"].values()
 )
 KEY = "fourth-test:fourth@1"
 TARGET = "catalog:fourth-test/format/widget@1"

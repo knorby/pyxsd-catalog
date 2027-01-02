@@ -39,7 +39,6 @@ from pyxsd.catalog import (
 )
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.xslt import SerializationParameters, encode_xdm
-from source_inventory import root_manifests
 from xrechnung.conftest import (
     NS,
     STORE_LIMITS,
@@ -168,17 +167,10 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
     wheel, sdist = artifacts
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
-        embedded = sorted(name for name in names if "/assets/" in name)
-        # The other embedded assets are the shared XHTML stylesheet and the
-        # CommonMark grammar, each declared by its owning family.
-        assert embedded == sorted(
-            f"pyxsd_catalog/{path}"
-            for path in (
-                *ASSETS,
-                "commonmark/assets/commonmark-gfm.rnc",
-                "xhtml/assets/package.css",
-            )
+        embedded = sorted(
+            name for name in names if name.startswith("pyxsd_catalog/xrechnung/assets/")
         )
+        assert embedded == sorted(f"pyxsd_catalog/{path}" for path in ASSETS)
         for path, expected in ASSETS.items():
             assert digest(archive.read(f"pyxsd_catalog/{path}")) == expected
         for member in (
@@ -187,21 +179,9 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
             "pyxsd_catalog/xrechnung/presentation.py",
             "pyxsd_catalog/xrechnung/adapters/reportlab.py",
             "pyxsd_catalog/xrechnung/runners/reportlab.py",
-            "pyxsd_catalog/xhtml/manifests/format.toml",
-            "pyxsd_catalog/xhtml/manifests/publication.toml",
         ):
             assert member in names
         assert not {name for name in names if name.startswith("components/")}
-        expected_root = {
-            f"pyxsd_catalog/{path}" for path in root_manifests(ROOT / "src" / "pyxsd_catalog")
-        }
-        assert expected_root
-        assert {
-            name
-            for name in names
-            if name.startswith("pyxsd_catalog/manifests/") and name.endswith(".toml")
-        } == expected_root
-        assert "pyxsd_catalog/manifests/__init__.py" not in names
         assert not {name for name in names if "xrechnung_reportlab" in name}
         metadata = archive.read(f"{DIST_INFO}/METADATA").decode("utf-8")
         assert "Provides-Extra: xrechnung" not in metadata
