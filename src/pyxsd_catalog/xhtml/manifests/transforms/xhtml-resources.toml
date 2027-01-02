@@ -1,0 +1,25 @@
+catalog_version = 1
+manifest_id = "xhtml/transforms/xhtml-resources"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[resources.xhtml-package-css]
+revision = "1"
+description = "Catalog-authored default stylesheet of the shared XHTML package edge; it declares no rules."
+path = "xhtml/assets/package.css"
+sha256 = "32e7cf101b62f644a6113ae15d86ae130ff645d3e890476e3a4050e6182d0cbb"
+byte_size = 291
+media_type = "text/css"
+license = "Apache-2.0"
+role = "Default package stylesheet"
+
+[transforms.xhtml-resources]
+revision = "1"
+description = "Compose an XHTML document with the default package stylesheet into a resource package."
+input = "format/xhtml@1"
+output = "format/xhtml-package@1"
+provider = "provider/xhtml-resources@1"
+capability = "compose.xhtml.resources"
+resources = { stylesheet = "resource/xhtml-package-css@1" }
+settings = { document_uri = "document.xhtml", stylesheet_uri = "styles/package.css" }
+preserves = ["lexical-values", "resources"]

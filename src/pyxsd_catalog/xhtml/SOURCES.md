@@ -7,7 +7,7 @@ upstream content. Nothing here is fetched implicitly or over the network.
 
 The asset lives in `src/pyxsd_catalog/xhtml/assets/`, ships in the wheel and
 sdist, and is declared as a package-relative `ResourceRecord.path` resource in
-`src/pyxsd_catalog/xhtml/manifests/publication.toml`. It is read lazily through
+`src/pyxsd_catalog/xhtml/manifests/transforms/xhtml-resources.toml`. It is read lazily through
 `importlib.resources` under the `pyxsd_catalog` package anchor and verified
 against its SHA-256 and byte size on every read.
 

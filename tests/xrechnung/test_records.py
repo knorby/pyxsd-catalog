@@ -83,7 +83,9 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
     assert "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/publication" in catalog.sources
     assert "installed:pyxsd:pyxsd:providers" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/format" in catalog.sources
-    assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication" in catalog.sources
+    assert (
+        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/transforms/xhtml-resources" in catalog.sources
+    )
     assert "installed:pyxsd-catalog:pyxsd-catalog:pdf/format" in catalog.sources
 
     validation = ("xrechnung/validation", "xrechnung/manifests/validation.toml")

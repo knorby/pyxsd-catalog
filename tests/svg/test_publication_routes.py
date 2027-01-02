@@ -233,7 +233,7 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
         "installed:pyxsd-catalog:pyxsd-catalog:png/format",
         "installed:pyxsd-catalog:pyxsd-catalog:pdf/format",
         "installed:pyxsd-catalog:pyxsd-catalog:xhtml/format",
-        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication",
+        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/transforms/xhtml-resources",
     )
     for source in expected_sources:
         assert source in catalog.sources, source
@@ -252,7 +252,7 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
             PNG_FORMAT_ID: ("png/format", "png/manifests/format.toml"),
             PDF_FORMAT_ID: ("pdf/format", "pdf/manifests/format.toml"),
             XHTML_FORMAT_ID: ("xhtml/format", "xhtml/manifests/format.toml"),
-            XHTML_PACKAGE_FORMAT_ID: ("xhtml/publication", "xhtml/manifests/publication.toml"),
+            XHTML_PACKAGE_FORMAT_ID: ("xhtml/format", "xhtml/manifests/format.toml"),
         }
     )
     for record_id, (manifest_id, manifest_path) in locations.items():
@@ -587,7 +587,7 @@ def test_old_flat_svg_layout_removed_and_family_modules_present():
         "png/manifests/format.toml",
         "pdf/manifests/format.toml",
         "xhtml/manifests/format.toml",
-        "xhtml/manifests/publication.toml",
+        "xhtml/manifests/transforms/xhtml-resources.toml",
     ):
         assert (PACKAGE / relative).is_file(), relative
     assert not (PACKAGE / "png" / "__init__.py").exists()
@@ -1345,7 +1345,12 @@ def test_locks_scope_svg_formula_dependencies_and_resources(catalog):
     ]
     assert set(pdf_doc["resources"]) == {RESOURCE_ID}
     pdf_manifests = {item["manifest_id"] for item in pdf_doc["manifests"].values()}
-    assert {"svg/publication", "svg/schema", "xhtml/publication", "pdf/format"} <= pdf_manifests
+    assert {
+        "svg/publication",
+        "svg/schema",
+        "xhtml/transforms/xhtml-pdf",
+        "pdf/format",
+    } <= pdf_manifests
     serialized = pdf_lock.to_json()
     assert "resvg-cli" not in serialized
     assert "format/png@" not in serialized

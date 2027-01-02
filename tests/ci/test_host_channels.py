@@ -31,7 +31,7 @@ DECLARED = [
     (
         "weasyprint-cli",
         WEASYPRINT_CLI_CHANNELS,
-        MANIFESTS / "xhtml" / "manifests" / "publication.toml",
+        MANIFESTS / "xhtml" / "manifests" / "providers" / "weasyprint.toml",
         ("weasyprint-cli",),
     ),
     (
