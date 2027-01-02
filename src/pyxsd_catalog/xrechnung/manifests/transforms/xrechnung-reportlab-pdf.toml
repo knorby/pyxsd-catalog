@@ -1,0 +1,19 @@
+catalog_version = 1
+manifest_id = "xrechnung/transforms/xrechnung-reportlab-pdf"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[transforms.xrechnung-reportlab-pdf]
+revision = "1"
+description = "Render the validated, bound UBL invoice to PDF with ReportLab."
+input = "format/ubl-invoice@1"
+output = "format/pdf@1"
+provider = "provider/xrechnung-reportlab@1"
+capability = "render.xrechnung.pdf"
+required_bindings = ["ubl"]
+guarantees = ["valid-invoice"]
+preserves = ["lexical-values"]
+modes = [
+  { transport = "in-process", requirements = ["requirement/reportlab-python@1"] },
+  { transport = "runner", requirements = ["requirement/reportlab-runner@1"] },
+]

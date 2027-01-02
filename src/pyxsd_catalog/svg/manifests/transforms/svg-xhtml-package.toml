@@ -1,0 +1,15 @@
+catalog_version = 1
+manifest_id = "svg/transforms/svg-xhtml-package"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[transforms.svg-xhtml-package]
+revision = "1"
+description = "Compose the runtime checked SVG drawing into a minimal XHTML package with page-local print stylesheet."
+input = "format/svg@1"
+output = "format/xhtml-package@1"
+provider = "provider/svg-xhtml@1"
+capability = "compose.svg.xhtml"
+required_bindings = ["svg"]
+guarantees = ["valid-svg"]
+preserves = ["resources"]

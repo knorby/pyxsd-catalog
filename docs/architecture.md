@@ -32,27 +32,17 @@ content change still advances `manifest_revision` and the manifest digest.
 Duplicate logical IDs fail deterministically regardless of their physical
 paths.
 
-This layout shows shared modules and examples of family organization under
-`src/pyxsd_catalog/`. New family modules and manifests follow the same
-structure without requiring an update to this diagram:
+Each vocabulary family owns its declarations and any assets, operations,
+adapters, and runners it needs under `src/pyxsd_catalog/<family>/`.
+Each independently selectable provider, transform, formula, or profile has a
+separate manifest under the corresponding plural role directory. The family
+supplying the conversion semantics owns an edge; otherwise its input family
+does. Independently reused resources have one owning declaration and are
+referenced by ID. A schema-only family needs no Python.
 
-```text
-pyxsd_catalog/                          catalog.py, release.py
-manifests/                              formats.toml
-bpmn/ citygml/ musicxml/ opendrive/      manifests/schema.toml
-ubl/                                    manifests/{schema,operations}.toml, invoice.py, projections.py, extensions.py
-xrechnung/                              manifests/{validation,publication}.toml, assets/, adapters/, runners/, presentation.py
-pandoc/                                 manifests/{conversion,xml,operations}.toml, ast.py, conversion.py, extensions.py, adapters/
-commonmark/                             manifests/{schema,provider}.toml, ast.py, assets/, adapters/
-svg/                                    manifests/{schema,operations,publication}.toml, geometry.py, references.py, validation.py, publication.py, extensions.py, adapters/
-xhtml/                                  manifests/{format,publication}.toml, assets/, adapters/, runners/
-html/                                   manifests/{format,provider}.toml, recovery.py, adapters/
-runners/                                _protocol.py
-```
-
-`manifests/formats.toml` holds the bare output format nodes that every
-family's edges may name as a port; a family that only declares a format adds a
-table there, not a package. `svg/adapters/` owns the SVG binding and renderer
+Each bare format has its own data-only `<family>/manifests/format.toml`;
+other families' edges can name it as a port without adding Python.
+`svg/adapters/` owns the SVG binding and renderer
 integration (`binding.py`, `resvg.py`, `xhtml.py`) while `svg/publication.py`
 keeps ordinary publication operations free of pipeline
 inputs; `xhtml/adapters/` owns the XHTML package composition wrapper
@@ -257,14 +247,14 @@ alone never activates a replacement.
 
 Every schema, grammar, stylesheet, image, font, and template is a pinned
 `ResourceRecord`. **Package-embedded assets** (the XRechnung presentation
-stylesheet with its print rules, the default XHTML package stylesheet) live in
+stylesheet with its print rules, the default XHTML package stylesheet, and the
+CityGML and MusicXML resolver mappings) live in
 a family `assets/` directory, are declared with a package-root-relative `path`,
 SHA-256, byte size, media type, license, and role, are read lazily through
 `importlib.resources`, and are verified on every read. They ship deliberately in
 the wheel and source distribution and never require network access.
 **Externally managed components** (the dated W3C SVG archive, the OASIS and
-KoSIT validation archives, the upstream Pandoc XML grammar, and the catalog-owned
-OASIS catalog mappings under `components/`) remain verified external artifacts
+KoSIT validation archives, and the upstream Pandoc XML grammar) remain verified external artifacts
 with their own revision, digest, rights, and notices; private local components
 remain supported. The choice is documented per asset and does not change the
 resource ID that dependent records reference. External schemas and grammars are

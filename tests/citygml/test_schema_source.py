@@ -2,9 +2,7 @@
 
 These tests run against the installed ``pyxsd-catalog`` wheel and exercise the
 declarative CityGML 2.0 schema record through the public
-:class:`~pyxsd.catalog.SchemaSource` interface. The test seeds the catalog-owned
-OASIS mapping bytes from ``components/citygml/catalog.xml`` into the verified
-store because that external component URL is a publication gate. After explicit
+:class:`~pyxsd.catalog.SchemaSource` interface. After explicit
 acquisition the default transport is replaced with an empty fake and archive
 materialization is denied, so offline compilation proves that absolute legacy
 CityGML, GML, W3C XML/XLink, and OASIS xAL URLs resolve through the declared
@@ -20,6 +18,7 @@ import inspect
 import socket
 import sys
 import tempfile
+from dataclasses import replace
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
@@ -28,7 +27,6 @@ from types import SimpleNamespace
 import pytest
 
 import pyxsd_catalog
-from conftest import COMPONENT_ROOT
 from pyxsd import HttpClientTransport, ParseModes, Schema
 from pyxsd.catalog import (
     Catalog,
@@ -36,11 +34,13 @@ from pyxsd.catalog import (
     FetchMode,
     FormatRecord,
     ManifestReader,
+    PackageLocator,
     ResolvedArchive,
     ResourceCache,
     ResourceLimits,
     ResourceRecord,
     ResourceUnavailable,
+    ResourceVerificationError,
     SchemaRecord,
     SchemaSource,
     VerifiedResourceStore,
@@ -49,26 +49,16 @@ from pyxsd.catalog import (
 )
 from pyxsd.remote import RemoteLimits, RemoteResourcePolicy
 from pyxsd.resource_policy import ResourceData
-from pyxsd_catalog import citygml
 
 MANIFESTS = Path(pyxsd_catalog.__file__).resolve().parent / "citygml" / "manifests"
 NAMESPACE = "pyxsd-catalog"
-OASIS_COMPONENT_COMMIT = "51c3133298d1e69acbd6ee38e390e087caa6c64e"
 ORIGINS = (
     "https://schemas.opengis.net",
     "https://www.w3.org",
     "https://docs.oasis-open.org",
-    "https://raw.githubusercontent.com",
 )
 SOURCE_BYTES = 80 * 1024 * 1024
 MODE = ParseModes.NAMESPACED
-
-
-def component_url(relative: str) -> str:
-    return (
-        f"https://raw.githubusercontent.com/knorby/pyxsd-catalog/"
-        f"{OASIS_COMPONENT_COMMIT}/components/{relative}"
-    )
 
 
 ARCHIVE_URL = "https://schemas.opengis.net/citygml/citygml-2_0_0.zip"
@@ -688,13 +678,13 @@ def test_citygml_manifest_publishes_archive_members_and_https_locators(catalog):
     mapped = get(catalog, cid("resource", "citygml-oasis-catalog"))
     assert isinstance(mapped, ResourceRecord)
     assert mapped.revision == "1"
-    assert mapped.url == component_url("citygml/catalog.xml")
-    assert mapped.path is None
+    assert mapped.url is None
+    assert mapped.path == "citygml/assets/catalog.xml"
     assert mapped.sha256 == CATALOG_SHA
     assert mapped.media_type == "application/xml"
     assert mapped.license == "Apache-2.0"
     assert mapped.role == "OASIS XML catalog"
-    data = (COMPONENT_ROOT / "citygml" / "catalog.xml").read_bytes()
+    data = importlib.resources.files("pyxsd_catalog").joinpath(mapped.path).read_bytes()
     assert len(data) == mapped.byte_size
     assert sha256(data).hexdigest() == CATALOG_SHA
 
@@ -705,7 +695,7 @@ def test_citygml_manifest_publishes_archive_members_and_https_locators(catalog):
     )
     assert manifest.manifest_id == "citygml/schema"
     assert manifest.namespace == NAMESPACE
-    assert manifest.manifest_revision == "2026-12-25"
+    assert manifest.manifest_revision == "2027-01-01"
     assert manifest.extension_data == {}
     assert manifest.aliases == {}
 
@@ -713,9 +703,7 @@ def test_citygml_manifest_publishes_archive_members_and_https_locators(catalog):
 def test_citygml_oasis_catalog_maps_every_schema_url_both_ways(catalog, tmp_path):
     record = get(catalog, cid("resource", "citygml-oasis-catalog"))
     store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
-    _seed_oasis_component(catalog, store)
-    view = store.cached(record, provenance=record.provenance, authorize=lambda _r, _o: None)
-    assert view is not None
+    view = store.read_local(record, provenance=record.provenance)
     data = view.read_bytes()
     assert sha256(data).hexdigest() == CATALOG_SHA
     parsed = XmlCatalog.parse(data, uri=CATALOG_URI)
@@ -800,21 +788,6 @@ def _assert_schema_parses(schema):
     return document
 
 
-def _seed_oasis_component(catalog, store) -> None:
-    record = catalog.get(OASIS_RESOURCE_ID)
-    assert record.url == component_url("citygml/catalog.xml")
-    store.put(
-        record,
-        ResourceData(record.url, (COMPONENT_ROOT / "citygml" / "catalog.xml").read_bytes()),
-        provenance=record.provenance,
-    )
-
-
-def _seed_local_components(cache) -> None:
-    store = VerifiedResourceStore(ResourceCache(cache))
-    _seed_oasis_component(Catalog.discover(), store)
-
-
 def _offline_policy(cache) -> CatalogResourcePolicy:
     return CatalogResourcePolicy(
         Catalog.discover(),
@@ -844,7 +817,7 @@ def test_installed_catalog_discovers_citygml_through_recursive_source():
     assert schema.provenance is not None
     assert schema.provenance.manifest_id == "citygml/schema"
     assert schema.provenance.manifest_path == "citygml/manifests/schema.toml"
-    assert schema.provenance.manifest_revision == "2026-12-25"
+    assert schema.provenance.manifest_revision == "2027-01-01"
     assert schema.provenance.source_id == "installed:pyxsd-catalog:pyxsd-catalog:citygml/schema"
     assert schema.language == "xsd"
     assert str(schema.resource.to_id()) == SCHEMA_ENTRY_ID
@@ -863,7 +836,7 @@ def test_installed_catalog_discovers_citygml_through_recursive_source():
     assert schema.resolver is not None
     assert schema.resolver.kind == "oasis-xml-catalog"
     assert str(schema.resolver.resource.to_id()) == OASIS_RESOURCE_ID
-    assert schema.resolver.base_uri is None
+    assert schema.resolver.base_uri == CATALOG_URI
     assert schema.extensions is None
 
     format_record = catalog.get(cid("format", "citygml"))
@@ -877,14 +850,11 @@ def test_installed_catalog_discovers_citygml_through_recursive_source():
 
 
 def test_citygml_schema_wrapper_and_flat_manifest_are_absent():
-    assert importlib.util.find_spec("pyxsd_catalog.citygml.schemas") is None
-    assert not hasattr(citygml, "compile_schema")
-    assert not hasattr(citygml, "fetch_schema")
-    citygml_root = Path(citygml.__file__).resolve().parent
+    citygml_root = Path(pyxsd_catalog.__file__).resolve().parent / "citygml"
     assert not (citygml_root / "schemas.py").exists()
     assert (
-        importlib.resources.files("pyxsd_catalog.citygml")
-        .joinpath("manifests", "schema.toml")
+        importlib.resources.files("pyxsd_catalog")
+        .joinpath("citygml", "manifests", "schema.toml")
         .is_file()
     )
     manifests_root = Path(pyxsd_catalog.__file__).resolve().parent / "manifests"
@@ -892,6 +862,35 @@ def test_citygml_schema_wrapper_and_flat_manifest_are_absent():
     assert "variant" not in inspect.signature(Catalog.schema_source).parameters
     for method in (SchemaSource.fetch, SchemaSource.compile):
         assert "variant" not in inspect.signature(method).parameters
+
+
+def test_packaged_resolver_is_verified_without_checkout():
+    catalog = Catalog.discover()
+    record = catalog.get(cid("resource", "citygml-oasis-catalog"))
+    assert record.url is None
+    assert record.path == "citygml/assets/catalog.xml"
+    schema = catalog.get(SCHEMA_ID)
+    assert schema.resolver.base_uri == CATALOG_URI
+
+
+def test_tampered_mapping_never_uses_cached_remote_copy(tmp_path, monkeypatch):
+    catalog = Catalog.discover()
+    record = catalog.get(OASIS_RESOURCE_ID)
+    original = importlib.resources.files("pyxsd_catalog").joinpath(record.path).read_bytes()
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "cache"))
+    old_url = "https://example.invalid/catalog.xml"
+    old_record = replace(record, path=None, url=old_url)
+    store.put(old_record, ResourceData(old_url, original), provenance=record.provenance)
+
+    shadow = tmp_path / "shadow_citygml"
+    member = shadow / record.path
+    member.parent.mkdir(parents=True)
+    (shadow / "__init__.py").write_text("", encoding="utf-8")
+    member.write_bytes(original + b"tampered")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    provenance = replace(record.provenance, package=PackageLocator("shadow_citygml"))
+    with pytest.raises(ResourceVerificationError):
+        store.read_local(record, provenance=provenance).read_bytes()
 
 
 def test_schema_source_declares_closure_binding_acquisition_and_resolver(tmp_path):
@@ -910,14 +909,13 @@ def test_schema_source_declares_closure_binding_acquisition_and_resolver(tmp_pat
     assert source.resolver is not None
     assert source.resolver.kind == "oasis-xml-catalog"
     assert str(source.resolver.resource.to_id()) == OASIS_RESOURCE_ID
-    assert source.resolver.base_uri is None
+    assert source.resolver.base_uri == CATALOG_URI
     assert source.extensions is None
     assert not cache.exists()
 
 
 def test_fetch_schema_then_compile_offline_with_oasis_mappings(tmp_path, monkeypatch):
     cache = tmp_path / "cache"
-    _seed_local_components(cache)
     catalog = Catalog.discover()
     source = catalog.schema_source(SCHEMA_ID, cache_root=cache)
     fetched = source.fetch()
@@ -955,7 +953,6 @@ def test_fetch_schema_then_compile_offline_with_oasis_mappings(tmp_path, monkeyp
 
 def test_compile_schema_allows_network_from_empty_cache(tmp_path, monkeypatch):
     cache = tmp_path / "ondemand"
-    _seed_local_components(cache)
     catalog = Catalog.discover()
     source = catalog.schema_source(SCHEMA_ID, cache_root=cache)
     schema = source.compile(allow_network=True)

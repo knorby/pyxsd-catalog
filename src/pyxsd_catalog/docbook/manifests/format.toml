@@ -1,0 +1,11 @@
+catalog_version = 1
+manifest_id = "docbook/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formats.docbook]
+revision = "1"
+description = "DocBook XML document."
+representation = "xdm-document"
+media_type = "application/docbook+xml"
+extensions = ["dbk", "docbook"]

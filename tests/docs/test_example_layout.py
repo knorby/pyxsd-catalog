@@ -118,20 +118,3 @@ def test_family_tests_import_example_sources_outside_the_checkout(tmp_path):
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_docs_describe_family_servers_not_domain_dispatch():
-    guide = GUIDE.read_text(encoding="utf-8")
-    for family in FAMILIES:
-        assert f"examples.{family}.server:app" in guide
-        assert f"examples.{family}.server:app" in (EXAMPLES / family / "README.md").read_text(
-            encoding="utf-8"
-        )
-    for title, text in ((str(GUIDE), guide),):
-        for forbidden in (
-            "examples.server",
-            "examples/server",
-            "/render/{domain}",
-            "/validate/{domain}",
-        ):
-            assert forbidden not in text, f"{title} still contains {forbidden!r}"

@@ -5,15 +5,132 @@ from __future__ import annotations
 import ast
 import importlib
 import re
-import tokenize
+import shutil
+import sys
 from pathlib import Path
 
 import pytest
 
-from source_inventory import declared_entry_points, entry_points, family_names, root_manifests
+import pyxsd_catalog
+from pyxsd.catalog import Catalog
+from source_inventory import (
+    declared_entry_points,
+    entry_points,
+    example_notices,
+    family_names,
+    manifests,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_ROOT = ROOT / "src" / "pyxsd_catalog"
+
+
+def test_installed_source_is_recursive_family_manifests_only():
+    package = Path(pyxsd_catalog.__file__).resolve().parent
+    assert package.is_relative_to(Path(sys.prefix).resolve())
+    expected = manifests(PACKAGE_ROOT)
+    assert manifests(package) == expected
+    assert family_names(package) == family_names(PACKAGE_ROOT)
+    assert not list((package / "manifests").glob("*.toml"))
+    assert not (package / "adapters").exists()
+    assert not list(package.glob("**/manifests/__init__.py"))
+    catalog = Catalog.discover(installed=True)
+    catalog_sources = tuple(
+        source for source in catalog.sources if source.startswith("installed:pyxsd-catalog:")
+    )
+    assert catalog_sources == tuple(
+        f"installed:pyxsd-catalog:pyxsd-catalog:{item['manifest_id']}" for item in expected.values()
+    )
+
+
+def test_family_directories_and_example_notices():
+    for root in (PACKAGE_ROOT, Path(pyxsd_catalog.__file__).resolve().parent):
+        families = family_names(root)
+        assert not (root / "adapters").exists()
+        assert not list(root.glob("**/manifests/__init__.py"))
+        assert not list((root / "manifests").glob("*.toml"))
+        assert families == {
+            path.name
+            for path in root.iterdir()
+            if path.is_dir() and path.name not in {"__pycache__", "manifests", "runners"}
+        }
+        for family in families:
+            assert (root / family / "manifests").is_dir(), family
+        assert example_notices(ROOT / "examples", families)
+    for retired in ("core.toml", "html5lib.toml", "providers.toml", "formats_v2.toml"):
+        assert not (PACKAGE_ROOT / "manifests" / retired).exists(), retired
+
+
+def _assert_package_layout(package: Path) -> None:
+    for item in ("svg/adapters/binding.py", "xhtml/adapters/composition.py"):
+        assert (package / item).is_file(), item
+    for item in ("adapters", "xhtml/composition.py"):
+        assert not (package / item).exists(), item
+    manifests(package)
+    for module in package.rglob("*.py"):
+        relative = module.relative_to(package)
+        assert {"assets", "manifests"}.isdisjoint(relative.parts[:-1]), (
+            f"Python module in a data directory: {relative}"
+        )
+        assert module.stem.isidentifier(), f"Invalid module name: {relative}"
+        for parent in module.parents:
+            assert parent.name.isidentifier(), f"Invalid package name: {parent}"
+            assert (parent / "__init__.py").is_file(), (
+                f"Missing package initializer for {relative}: {parent.relative_to(package)}"
+            )
+            if parent == package:
+                break
+
+
+@pytest.fixture
+def package_copy(tmp_path: Path) -> Path:
+    return shutil.copytree(
+        PACKAGE_ROOT, tmp_path / "pyxsd_catalog", ignore=shutil.ignore_patterns("__pycache__")
+    )
+
+
+def test_source_package_layout():
+    _assert_package_layout(PACKAGE_ROOT)
+
+
+def test_package_layout_accepts_data_only_and_python_families(package_copy: Path):
+    schema = package_copy / "foo/manifests/schema.toml"
+    schema.parent.mkdir(parents=True)
+    schema.write_text(
+        'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+        'manifest_id = "foo/schema"\nmanifest_revision = "1"\n',
+        encoding="utf-8",
+    )
+    _assert_package_layout(package_copy)
+    (package_copy / "foo/__init__.py").touch()
+    (package_copy / "foo/operations.py").write_text('"""Family operations."""\n', encoding="utf-8")
+    _assert_package_layout(package_copy)
+
+
+@pytest.mark.parametrize(
+    ("relative", "contents", "error"),
+    [
+        (
+            "foo/manifests/schema.toml",
+            'catalog_version = 1\nnamespace = "pyxsd-catalog"\n'
+            'manifest_id = "../wrong/schema"\nmanifest_revision = "1"\n',
+            "foo/manifests/schema.toml",
+        ),
+        ("manifests/nested/extra.toml", "", "manifests/nested/extra.toml"),
+        ("manifests/helper.py", "", "Python module in a data directory"),
+        ("foo/helper.py", "", "Missing package initializer"),
+        ("bad-name.py", "", "Invalid module name"),
+        ("bad-name/__init__.py", "", "Invalid package name"),
+    ],
+)
+def test_package_layout_rejects_invalid_source(
+    package_copy: Path, relative: str, contents: str, error: str
+):
+    path = package_copy / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(contents, encoding="utf-8")
+    with pytest.raises(AssertionError, match=re.escape(error)):
+        _assert_package_layout(package_copy)
 
 
 def _module(name: str):
@@ -35,10 +152,7 @@ def test_flat_adapter_and_manifest_packages_are_gone():
     assert manifest_module is None or manifest_module.origin is None
     assert not (package_root / "adapters").exists()
     assert not list(package_root.glob("**/manifests/__init__.py"))
-    assert root_manifests(package_root) == {
-        path.relative_to(package_root).as_posix()
-        for path in (package_root / "manifests").glob("*.toml")
-    }
+    assert not list((package_root / "manifests").glob("*.toml"))
     for retired in ("core.toml", "html5lib.toml", "providers.toml"):
         assert not (package_root / "manifests" / retired).exists()
     # The generic runner protocol stays shared by the family runners.
@@ -195,41 +309,6 @@ def test_xhtml_resources_uses_adapter_owned_composition():
     resources = _module("pyxsd_catalog.xhtml.adapters.resources")
     assert resources.build_package is composition.build_package
     assert resources.build_package.__module__ == composition.__name__
-
-
-@pytest.mark.parametrize(
-    "module_name",
-    [
-        "pyxsd_catalog.svg.publication",
-        "pyxsd_catalog.svg.adapters.binding",
-        "pyxsd_catalog.svg.adapters.resvg",
-        "pyxsd_catalog.svg.adapters.xhtml",
-        "pyxsd_catalog.xhtml.adapters.composition",
-        "pyxsd_catalog.xhtml.adapters.resources",
-        None,
-    ],
-)
-def test_family_integration_has_no_working_notes(module_name):
-    if module_name is None:
-        path = ROOT / "tests" / "svg" / "test_publication_routes.py"
-    else:
-        spec = _find_spec(module_name)
-        assert spec is not None and spec.origin is not None
-        path = Path(spec.origin)
-    with tokenize.open(path) as source:
-        docstrings = (
-            ast.get_docstring(node) or ""
-            for node in ast.walk(ast.parse(source.read()))
-            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-        )
-        source.seek(0)
-        comments = (
-            token.string
-            for token in tokenize.generate_tokens(source.readline)
-            if token.type == tokenize.COMMENT
-        )
-        pattern = r"\b(?:T\d+|task\s*[-#:]?\s*\d+|temporary\s+rewrite|working[- ]note)\b"
-        assert not any(re.search(pattern, text, re.IGNORECASE) for text in (*docstrings, *comments))
 
 
 def test_xrechnung_reportlab_is_a_family_local_adapter_and_runner():

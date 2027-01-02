@@ -35,7 +35,6 @@ from pyxsd.catalog import (
     FormulaPreflight,
     ResourceCache,
     VerifiedResourceStore,
-    resolve_formula,
 )
 from pyxsd.pipeline import (
     DocumentProvenance,
@@ -610,11 +609,79 @@ def test_command_line_in_a_fresh_interpreter_imports_no_provider():
 # --- generic generator and committed document --------------------------------
 
 
+def _family_dispatches(source: str) -> set[str]:
+    families = set(FAMILY_NAMES) | {"markdown"}
+    found = set()
+    tree = ast.parse(source)
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+        and isinstance(node.body[0].value.value, str)
+    }
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and id(node) not in docstrings
+            and isinstance(node.value, str)
+            and node.value.startswith("catalog:pyxsd-catalog/")
+        ):
+            found.add(node.value)
+        if isinstance(node, ast.Compare):
+            values = [node.left, *node.comparators]
+        elif isinstance(node, ast.Dict):
+            values = node.keys
+        elif isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            values = node.elts
+        elif isinstance(node, ast.MatchValue):
+            values = [node.value]
+        else:
+            continue
+        found.update(
+            item.value
+            for value in values
+            if value is not None
+            for item in ast.walk(value)
+            if isinstance(item, ast.Constant)
+            and isinstance(item.value, str)
+            and item.value in families
+        )
+    return found
+
+
+def test_generator_family_check_ignores_prose_but_rejects_dispatch():
+    assert not _family_dispatches('"""Render Markdown output."""\n')
+    assert _family_dispatches('if family == "markdown":\n    pass\n') == {"markdown"}
+    assert _family_dispatches('handlers = {"svg": render_svg}\n') == {"svg"}
+    assert _family_dispatches('if family in {"svg", "pandoc"}:\n    pass\n') == {"svg", "pandoc"}
+    assert _family_dispatches('match family:\n    case "svg":\n        pass\n') == {"svg"}
+    assert _family_dispatches('handlers = [("svg", render_svg), ("pandoc", render_pandoc)]\n') == {
+        "svg",
+        "pandoc",
+    }
+    assert _family_dispatches('FORMULA = "catalog:pyxsd-catalog/formula/svg-png@1"\n') == {
+        "catalog:pyxsd-catalog/formula/svg-png@1"
+    }
+
+
+def test_generator_import_guard_ignores_comments(tmp_path, monkeypatch):
+    source = SCRIPT.read_text(encoding="utf-8")
+    copy = tmp_path / "matrix.py"
+    copy.write_text("# Never import pyxsd_catalog providers.\n" + source, encoding="utf-8")
+    monkeypatch.setitem(
+        test_generator_names_no_family_or_registry_and_uses_public_core_only.__globals__,
+        "SCRIPT",
+        copy,
+    )
+    test_generator_names_no_family_or_registry_and_uses_public_core_only(None)
+
+
 def test_generator_names_no_family_or_registry_and_uses_public_core_only(generator):
     source = SCRIPT.read_text(encoding="utf-8")
-    for family in FAMILY_NAMES:
-        assert not re.search(rf"\b{family}\b", source.lower()), family
-    assert "pyxsd_catalog" not in source
+    assert not _family_dispatches(source)
     tree = ast.parse(source)
     modules = set()
     for node in ast.walk(tree):
@@ -665,58 +732,6 @@ def test_committed_document_is_current_for_the_installed_catalog(generator, inst
         committed,
         re.M,
     )
-
-
-def test_contributing_stylesheet_snippet_loads_and_describes_its_route(
-    generator, installed, tmp_path
-):
-    """The walkthrough's TOML snippet is a complete contribution as written."""
-    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    section = contributing.split("### Add a TOML-plus-stylesheet transform", 1)[1].split(
-        "### Add another binding collection", 1
-    )[0]
-    snippets = [
-        body
-        for kind, body in re.findall(r"```(\w+)\n(.*?)```", section, re.DOTALL)
-        if kind == "toml"
-    ]
-    assert len(snippets) == 1
-    snippet = snippets[0]
-    assert "profile =" not in snippet
-    # Materialize the manifest and the manifest-anchored asset it declares,
-    # filling in the verified digest and size the walkthrough asks the author
-    # to compute.
-    asset = (
-        b'<?xml version="1.0" encoding="UTF-8"?>\n'
-        b'<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">\n'
-        b'  <xsl:template match="/"><html xmlns="http://www.w3.org/1999/xhtml">'
-        b"<head><title>Foo</title></head><body><p>Foo</p></body></html></xsl:template>\n"
-        b"</xsl:stylesheet>\n"
-    )
-    package = tmp_path / "contribution"
-    (package / "foo/assets").mkdir(parents=True)
-    (package / "foo/assets/foo-xhtml.xsl").write_bytes(asset)
-    manifest = snippet.replace("<digest of the saved bytes>", hashlib.sha256(asset).hexdigest())
-    manifest = re.sub(r"byte_size = \d+", f"byte_size = {len(asset)}", manifest)
-    manifest_path = package / "publication.toml"
-    manifest_path.write_text(manifest, encoding="utf-8")
-    catalog = Catalog.discover(sources=[FileCatalogSource(manifest_path)])
-    assert str(catalog.get("catalog:pyxsd-catalog/format/foo@1").media_type) == (
-        "application/vnd.example.foo+xml"
-    )
-    formula = "catalog:pyxsd-catalog/formula/foo-xhtml@1"
-    assert str(resolve_formula(catalog, formula).formula.id) == formula
-    _installed, store = installed
-    report = FormulaPreflight(catalog, store).describe(formula)
-    assert len(report.routes) == 1
-    (route,) = report.routes
-    assert route.state == "declared"
-    assert [str(step.transform_id) for step in route.steps] == [
-        "catalog:pyxsd-catalog/transform/foo-xhtml@1"
-    ]
-    text = generator.render(catalog, store)
-    assert formula in text
-    assert f"`{route.id}`" in text
 
 
 def test_committed_document_check_mode_passes_from_the_command_line():

@@ -56,10 +56,5 @@ resources through verified catalog resources; see their `SOURCES.md` and the
 Default artifacts go in `out/`. Keep downloaded schemas, sample corpora, and generated
 artifacts out of version control.
 
-The CityGML and MusicXML catalog-owned OASIS mappings pin component URLs that
-are publication-gated until the `pyxsd-catalog` component publication commit is
-live. Until then a fresh cache cannot fetch them over HTTPS: set
-`PYXSD_CATALOG_COMPONENT_ROOT` to a local `pyxsd-catalog` checkout (or pass
-`--component-root PATH` to the family `download_sources.py`) to seed their
-verified bytes offline, and real-schema tests skip with that publication-gate
-reason when the mapping is absent.
+CityGML and MusicXML package their catalog-owned OASIS mappings and verify
+their bytes locally.

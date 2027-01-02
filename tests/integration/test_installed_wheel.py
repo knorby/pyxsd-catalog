@@ -21,6 +21,7 @@ import pytest
 from candidate_wheels import candidate_wheels
 from host_channels import WEASYPRINT_CLI_CHANNELS, host_instruction
 from source_inventory import (
+    backend_extras,
     declared_entry_points,
     entry_points,
     family_names,
@@ -32,7 +33,7 @@ from source_inventory import (
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "pyxsd_catalog"
 NAMESPACE = "catalog:pyxsd-catalog"
-BACKENDS = ("html5lib", "markdown-it", "numpy", "reportlab", "scipy", "tinycss2", "weasyprint")
+BACKENDS = tuple(sorted(backend_extras(ROOT)))
 FORBIDDEN_IMPORTS = (
     "html5lib",
     "linkify_it",
@@ -79,12 +80,7 @@ for retired in ("pyxsd_catalog.adapters",):
     assert find_spec(retired) is None, retired
 package_root = Path(pyxsd_catalog.__file__).resolve().parent
 assert not list(package_root.glob("**/manifests/__init__.py"))
-root_manifests = sorted((package_root / "manifests").glob("*.toml"))
-assert root_manifests
-for manifest_path in root_manifests:
-    data = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
-    assert data["catalog_version"] == 1 and data["namespace"] == "pyxsd-catalog"
-    assert data["manifest_id"] == manifest_path.stem
+assert not list((package_root / "manifests").glob("*.toml"))
 
 base = Path("cache")
 catalog = Catalog.discover()
@@ -115,6 +111,11 @@ assert points["pyxsd.catalog"] == {
 assert points["pyxsd.providers"] == PROVIDERS
 assert points["pyxsd.bindings"] == BINDINGS
 assert not [value for values in points.values() for value in values.values() if value.startswith("pyxsd_catalog.adapters")]
+for record in catalog.records.values():
+    if isinstance(record, ProviderRecord) and str(record.id).startswith("catalog:pyxsd-catalog/"):
+        assert record.distribution == "pyxsd-catalog", record.id
+        module = points["pyxsd.providers"][record.entry_point].partition(":")[0]
+        assert module.startswith("pyxsd_catalog.") and module.split(".")[1] not in {"adapters", "manifests"}, record.id
 info = metadata("pyxsd-catalog")
 assert info["Version"] == version("pyxsd-catalog")
 extras = {line.removeprefix("Provides-Extra: ") for line in info.get_all("Provides-Extra")}

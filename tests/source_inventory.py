@@ -20,21 +20,111 @@ def read_toml(path: Path) -> dict[str, Any]:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
+def backend_extras(root: Path) -> dict[str, list[str]]:
+    """Read optional backend requirements from the project's metadata."""
+    return read_toml(root / "pyproject.toml")["project"]["optional-dependencies"]
+
+
+def assert_backend_extra_names(extras: set[str], vocabulary_names: set[str]) -> None:
+    """Reject vocabulary, format, system-tool and aggregate extra names."""
+    forbidden = vocabulary_names | {"pandoc", "resvg", "all", "full", "complete", "default"}
+    invalid = sorted(name for name in extras if name in forbidden or name.endswith("-bundle"))
+    assert not invalid, f"extras must name Python backends: {invalid}"
+
+
+def assert_requirement_extras(package: Path, extras: set[str]) -> None:
+    """Ensure catalog-owned prerequisite extras exist in project metadata."""
+    for path, manifest in manifests(package).items():
+        for name, requirement in manifest.get("requirements", {}).items():
+            requires = requirement.get("requires", {})
+            if requires.get("distribution") == "pyxsd-catalog" and "extra" in requires:
+                extra = requires["extra"]
+                assert extra in extras, (
+                    f"{path}: requirement {name} references unknown extra {extra}"
+                )
+
+
+def package_members(package: Path) -> set[str]:
+    """List actual package files without interpreter caches."""
+    return {
+        path.relative_to(package).as_posix()
+        for path in package.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    }
+
+
+def assert_package_members(package: Path, actual: set[str]) -> None:
+    """Compare an artifact's package members with its source tree."""
+    expected = package_members(package)
+    missing, unexpected = expected - actual, actual - expected
+    assert not missing and not unexpected, (
+        f"missing package members: {sorted(missing)}; unexpected package members: {sorted(unexpected)}"
+    )
+
+
+def assert_declared_assets(package: Path) -> None:
+    """Require asset files to have a declared package resource."""
+    declared = {
+        record["path"]
+        for manifest in manifests(package).values()
+        for record in manifest.get("resources", {}).values()
+        if "path" in record
+    }
+    assets = {path for path in package_members(package) if "/assets/" in path}
+    assert assets == declared, (
+        f"missing assets: {sorted(declared - assets)}; undeclared assets: {sorted(assets - declared)}"
+    )
+
+
 def manifests(package: Path) -> dict[str, dict[str, Any]]:
-    """Read and validate the root and family manifests by logical path."""
+    """Read manifests by physical path and validate their logical identities."""
     assert not list(package.glob("**/manifests/__init__.py")), "manifests are data-only"
     found = {}
+    identities = {}
     for path in sorted(package.glob("**/manifests/**/*.toml")):
         relative = path.relative_to(package)
         parts = relative.parts
-        assert parts[-2] == "manifests" and len(parts) in (2, 3), relative
-        identity = "/".join((*parts[:-2], path.stem))
+        assert len(parts) in (3, 4) and parts[1] == "manifests", relative
         data = read_toml(path)
         assert data["catalog_version"] == 1, relative
         assert data["namespace"] == "pyxsd-catalog", relative
-        assert data["manifest_id"] == identity, relative
+        identity = data["manifest_id"]
+        assert (
+            isinstance(identity, str)
+            and identity.strip()
+            and not identity.startswith("/")
+            and "\\" not in identity
+            and "\0" not in identity
+            and all(part not in ("", ".", "..") for part in identity.split("/"))
+        ), f"manifest_id: {relative}"
+        previous = identities.get(identity)
+        assert previous is None, f"duplicate manifest_id {identity}: {previous}, {relative}"
+        identities[identity] = relative
         assert data["manifest_revision"].strip(), relative
         assert "implementations" not in data, relative
+        for resource in data.get("resources", {}).values():
+            if "path" in resource:
+                assert resource["path"].startswith(f"{parts[0]}/assets/"), relative
+        if len(parts) == 3:
+            assert path.name in {"format.toml", "schema.toml", "operations.toml"}, relative
+            allowed = {
+                "format.toml": {"formats", "resources"},
+                "schema.toml": {"formats", "resources", "schemas"},
+                "operations.toml": set(),
+            }[path.name]
+            assert not (set(data) & set(RECORD_KINDS) - allowed), relative
+        if len(parts) == 4:
+            role = parts[2]
+            assert role in {"transforms", "formulas", "providers", "profiles", "resources"}, (
+                relative
+            )
+            assert set(data.get(role, {})) == {path.stem}, relative
+            allowed = {role}
+            if role == "providers":
+                allowed.add("requirements")
+            if role in {"transforms", "profiles"}:
+                allowed.add("resources")
+            assert not (set(data) & set(RECORD_KINDS) - allowed), relative
         found[relative.as_posix()] = data
     assert found, package
     return found
@@ -52,22 +142,23 @@ def family_names(package: Path) -> set[str]:
     }
 
 
-def root_manifests(package: Path) -> set[str]:
-    """Root-level manifests without fixing their names."""
-    return {path for path in manifests(package) if path.startswith("manifests/")}
+def record_owners(package: Path) -> dict[str, str]:
+    """Map canonical record IDs to their physical manifest paths."""
+    identities = {}
+    for path, data in manifests(package).items():
+        for table, kind in RECORD_KINDS.items():
+            for name, record in data.get(table, {}).items():
+                if isinstance(record, dict) and "revision" in record:
+                    identity = f"catalog:{data['namespace']}/{kind}/{name}@{record['revision']}"
+                    previous = identities.get(identity)
+                    assert previous is None, f"duplicate record {identity}: {previous}, {path}"
+                    identities[identity] = path
+    return identities
 
 
 def record_ids(package: Path) -> set[str]:
     """Independent canonical record IDs from raw source declarations."""
-    identities = set()
-    for data in manifests(package).values():
-        for table, kind in RECORD_KINDS.items():
-            for name, record in data.get(table, {}).items():
-                if isinstance(record, dict) and "revision" in record:
-                    identities.add(
-                        f"catalog:{data['namespace']}/{kind}/{name}@{record['revision']}"
-                    )
-    return identities
+    return set(record_owners(package))
 
 
 def formula_ids(package: Path) -> tuple[str, ...]:

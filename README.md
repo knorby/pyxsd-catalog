@@ -36,10 +36,9 @@ A lower level never requires a higher-level contribution.
 
 Each family owns its manifests, canonical references, reusable Python
 operations, concrete tests, and component sources under
-`src/pyxsd_catalog/<family>/`: `bpmn`, `citygml`, `musicxml`, `opendrive`,
-`ubl`, `xrechnung`, `pandoc`, `svg`, `xhtml`, and `html`. Shared representations
-such as `xhtml` own reusable records for that representation; bare output formats
-live in `manifests/formats.toml`. Core supplies the XSLT provider. There is no
+`src/pyxsd_catalog/<family>/`. Shared representations
+such as `xhtml` own reusable records for that representation; bare formats
+have data-only family directories. Core supplies the XSLT provider. There is no
 cross-family formula or provider bucket. Reusable behavior is ordinary Python
 over the authoritative `pyxsd` document or schema view, written against public
 core interfaces and independent of adapter contexts and renderer mappings.
@@ -606,24 +605,8 @@ nothing to the selection changes nothing.
 
 ## Entry points
 
-pyxsd discovers the installed manifests, provider factories, and extension
-builders through these entry points:
-
-| Group | Name | Value |
-| --- | --- | --- |
-| `pyxsd.catalog` | `pyxsd-catalog` | `pyxsd_catalog.catalog:source` |
-| `pyxsd.providers` | `html5lib` | `pyxsd_catalog.html.adapters.html5lib:provider` |
-| `pyxsd.providers` | `markdown-it` | `pyxsd_catalog.commonmark.adapters:provider` |
-| `pyxsd.providers` | `pandoc` | `pyxsd_catalog.pandoc.adapters:provider` |
-| `pyxsd.providers` | `resvg` | `pyxsd_catalog.svg.adapters.resvg:provider` |
-| `pyxsd.providers` | `svg-xhtml` | `pyxsd_catalog.svg.adapters.xhtml:provider` |
-| `pyxsd.providers` | `xhtml-resources` | `pyxsd_catalog.xhtml.adapters.resources:provider` |
-| `pyxsd.providers` | `weasyprint` | `pyxsd_catalog.xhtml.adapters.weasyprint:provider` |
-| `pyxsd.providers` | `xrechnung-reportlab` | `pyxsd_catalog.xrechnung.adapters.reportlab:provider` |
-| `pyxsd.bindings` | `pandoc` | `pyxsd_catalog.pandoc.extensions:pandoc_extensions` |
-| `pyxsd.bindings` | `svg` | `pyxsd_catalog.svg.extensions:svg_extensions` |
-| `pyxsd.bindings` | `svg2` | `pyxsd_catalog.svg.extensions:svg2_extensions` |
-| `pyxsd.bindings` | `ubl` | `pyxsd_catalog.ubl.extensions:ubl_extensions` |
+pyxsd discovers installed manifests, provider factories, and extension
+builders through the entry points declared in [pyproject.toml](pyproject.toml).
 
 The `pyxsd.catalog` factory takes no arguments and returns the recursive
 package source for `pyxsd_catalog`; it contains no family list and imports no

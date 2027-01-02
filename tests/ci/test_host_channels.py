@@ -31,13 +31,13 @@ DECLARED = [
     (
         "weasyprint-cli",
         WEASYPRINT_CLI_CHANNELS,
-        MANIFESTS / "xhtml" / "manifests" / "publication.toml",
+        MANIFESTS / "xhtml" / "manifests" / "providers" / "weasyprint.toml",
         ("weasyprint-cli",),
     ),
     (
         "pandoc",
         PANDOC_CHANNELS,
-        MANIFESTS / "pandoc" / "manifests" / "conversion.toml",
+        MANIFESTS / "pandoc" / "manifests" / "providers" / "pandoc.toml",
         ("pandoc", "pandoc-xml"),
     ),
 ]

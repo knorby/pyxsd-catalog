@@ -8,7 +8,7 @@ externally managed archives. Nothing here is fetched implicitly.
 
 The stylesheet lives in `src/pyxsd_catalog/xrechnung/assets/`, ships in the
 wheel and sdist, and is declared by `ResourceRecord.path` in
-`src/pyxsd_catalog/xrechnung/manifests/publication.toml`. Its bytes are read
+`src/pyxsd_catalog/xrechnung/manifests/transforms/ubl-invoice-xhtml.toml`. Its bytes are read
 lazily through `importlib.resources` under the `pyxsd_catalog` package anchor
 and verified against their SHA-256 and byte size on every read.
 
@@ -44,7 +44,7 @@ bytes is deferred to a new component revision.
 
 ## Pinned validation archives (not bundled)
 
-`src/pyxsd_catalog/xrechnung/manifests/validation.toml` declares the EN 16931
+`src/pyxsd_catalog/xrechnung/manifests/schema.toml` declares the EN 16931
 and KoSIT XRechnung Schematron archives as
 externally managed, HTTPS-pinned resources with archive digest, byte size,
 member name, member digest, license, and role:
@@ -59,5 +59,5 @@ member name, member digest, license, and role:
 Both are Apache-2.0 under their upstream notices and are not included in the
 Python wheel or source distribution. They are acquired explicitly through
 `SchemaSource.fetch()` under their declared acquisition origins into the user's
-verified store; later runs are offline. The manifest also pins the KoSIT
-test-suite example invoice.
+verified store; later runs are offline. The KoSIT test-suite example invoice
+is pinned separately in `manifests/resources/kosit-xrechnung-sample.toml`.

@@ -1,0 +1,10 @@
+catalog_version = 1
+manifest_id = "commonmark/formulas/commonmark"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formulas.commonmark]
+revision = "1"
+description = "Parse Markdown into a validated CommonMark/GFM document."
+input = "format/markdown@1"
+output = "format/commonmark@1"

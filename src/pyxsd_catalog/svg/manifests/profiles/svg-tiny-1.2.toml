@@ -1,0 +1,15 @@
+catalog_version = 1
+manifest_id = "svg/profiles/svg-tiny-1.2"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[profiles."svg-tiny-1.2"]
+revision = "1"
+description = "Validate a captured SVG drawing against SVG Tiny 1.2, bind the checked SVG document as svg, and gate on svg-rng."
+source_format = "format/svg@1"
+actions = [
+  { id = "svg-rng", kind = "validate", schema = "schema/svg-tiny-1.2@1" },
+  { id = "svg", kind = "bind", from = "svg-rng", name = "svg" },
+  { id = "svg-valid", kind = "gate", require = ["svg-rng"] },
+]
+bindings = ["svg"]

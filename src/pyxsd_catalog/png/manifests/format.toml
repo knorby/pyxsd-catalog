@@ -1,0 +1,11 @@
+catalog_version = 1
+manifest_id = "png/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formats.png]
+revision = "1"
+description = "Portable Network Graphics raster image."
+representation = "binary"
+media_type = "image/png"
+extensions = ["png"]

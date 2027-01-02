@@ -12,8 +12,8 @@ from __future__ import annotations
 import sys
 
 # (channel, command) per ``sys.platform``, copied from the requirement records:
-# ``weasyprint-cli`` in xhtml/manifests/publication.toml and ``pandoc`` and
-# ``pandoc-xml`` in pandoc/manifests/conversion.toml.
+# ``weasyprint-cli`` in xhtml/manifests/providers/weasyprint.toml and ``pandoc`` and
+# ``pandoc-xml`` in pandoc/manifests/providers/pandoc.toml.
 WEASYPRINT_CLI_CHANNELS = {
     "darwin": ("homebrew", "brew install weasyprint"),
     "linux": ("apt", "apt-get install weasyprint"),

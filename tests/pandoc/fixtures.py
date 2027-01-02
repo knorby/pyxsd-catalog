@@ -1,7 +1,7 @@
 """Shared deterministic fake Pandoc executable and grammar fixtures.
 
 The Pandoc validation grammar is derived in memory from the byte-exact
-upstream ``pandoc-xml.rnc`` pinned by ``pandoc/manifests/xml.toml``. Tests never
+upstream ``pandoc-xml.rnc`` pinned by ``pandoc/manifests/format.toml``. Tests never
 embed those bytes and never fetch the pinned URL: every run must point
 ``PYXSD_PANDOC_UPSTREAM_RNC`` at a local copy of the upstream file. Missing or
 mismatched bytes fail loudly instead of skipping.

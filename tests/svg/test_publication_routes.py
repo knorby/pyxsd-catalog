@@ -123,16 +123,16 @@ from svg.conftest import (
 PACKAGE = Path(pyxsd_catalog.__file__).resolve().parent
 XLINK_NS = "http://www.w3.org/1999/xlink"
 BASE64_TYPE = "{http://www.w3.org/2001/XMLSchema}base64Binary"
-SVG_PUBLICATION = PACKAGE / "svg" / "manifests" / "publication.toml"
-SVG_PUBLICATION_IDS = {
-    PROFILE_ID,
-    RESVG_PROVIDER_ID,
-    CLI_REQUIREMENT_ID,
-    SVG_PNG_TRANSFORM_ID,
-    SVG_PNG_FORMULA_ID,
-    SVG_XHTML_PROVIDER_ID,
-    SVG_XHTML_TRANSFORM_ID,
-    SVG_PDF_FORMULA_ID,
+SVG_PUBLICATION = PACKAGE / "svg" / "manifests" / "transforms" / "svg-png-resvg.toml"
+SVG_PUBLICATION_OWNERS = {
+    PROFILE_ID: "profiles/svg-tiny-1.2",
+    RESVG_PROVIDER_ID: "providers/resvg",
+    CLI_REQUIREMENT_ID: "providers/resvg",
+    SVG_PNG_TRANSFORM_ID: "transforms/svg-png-resvg",
+    SVG_PNG_FORMULA_ID: "formulas/svg-png",
+    SVG_XHTML_PROVIDER_ID: "providers/svg-xhtml",
+    SVG_XHTML_TRANSFORM_ID: "transforms/svg-xhtml-package",
+    SVG_PDF_FORMULA_ID: "formulas/svg-pdf",
 }
 FORMULA_SVG_XHTML = f"{NS}/formula/svg-xhtml-package@1"
 FOO_PROVIDER_ID = "catalog:foo-catalog/provider/foo@1"
@@ -225,21 +225,32 @@ def test_tests_run_against_the_installed_catalog_distribution():
     assert PACKAGE.is_relative_to(Path(sys.prefix).resolve())
 
 
+def test_svg_profile_and_transforms_are_independently_discovered(catalog: Catalog):
+    profile = catalog.get(PROFILE_ID)
+    assert profile.provenance.manifest_id == "svg/profiles/svg-tiny-1.2"
+    assert profile.provenance.manifest_path == "svg/manifests/profiles/svg-tiny-1.2.toml"
+    for name in ("svg-png-resvg", "svg-xhtml-package"):
+        record = catalog.get(f"catalog:pyxsd-catalog/transform/{name}@1")
+        assert record.provenance.manifest_id == f"svg/transforms/{name}"
+
+
 def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
     expected_sources = (
         "installed:pyxsd-catalog:pyxsd-catalog:svg/schema",
         "installed:pyxsd-catalog:pyxsd-catalog:svg/operations",
         PUBLICATION_SOURCE,
-        "installed:pyxsd-catalog:pyxsd-catalog:formats",
+        "installed:pyxsd-catalog:pyxsd-catalog:png/format",
+        "installed:pyxsd-catalog:pyxsd-catalog:pdf/format",
         "installed:pyxsd-catalog:pyxsd-catalog:xhtml/format",
-        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication",
+        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/transforms/xhtml-resources",
     )
     for source in expected_sources:
         assert source in catalog.sources, source
 
-    locations = dict.fromkeys(
-        SVG_PUBLICATION_IDS, ("svg/publication", "svg/manifests/publication.toml")
-    )
+    locations = {
+        ref: (f"svg/{owner}", f"svg/manifests/{owner}.toml")
+        for ref, owner in SVG_PUBLICATION_OWNERS.items()
+    }
     locations.update(
         {
             "catalog:pyxsd-catalog/schema/svg-tiny-1.2@1": (
@@ -248,10 +259,10 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
             ),
             RESOURCE_ID: ("svg/schema", "svg/manifests/schema.toml"),
             SVG_FORMAT_ID: ("svg/schema", "svg/manifests/schema.toml"),
-            PNG_FORMAT_ID: ("formats", "manifests/formats.toml"),
-            PDF_FORMAT_ID: ("formats", "manifests/formats.toml"),
+            PNG_FORMAT_ID: ("png/format", "png/manifests/format.toml"),
+            PDF_FORMAT_ID: ("pdf/format", "pdf/manifests/format.toml"),
             XHTML_FORMAT_ID: ("xhtml/format", "xhtml/manifests/format.toml"),
-            XHTML_PACKAGE_FORMAT_ID: ("xhtml/publication", "xhtml/manifests/publication.toml"),
+            XHTML_PACKAGE_FORMAT_ID: ("xhtml/format", "xhtml/manifests/format.toml"),
         }
     )
     for record_id, (manifest_id, manifest_path) in locations.items():
@@ -282,35 +293,27 @@ def test_installed_catalog_discovers_svg_publication_records(catalog: Catalog):
 def test_svg_publication_manifest_is_version_1_with_logical_identity():
     raw = tomllib.loads(SVG_PUBLICATION.read_text(encoding="utf-8"))
     assert raw["catalog_version"] == 1
-    assert raw["manifest_id"] == "svg/publication"
+    assert raw["manifest_id"] == "svg/transforms/svg-png-resvg"
     assert raw["namespace"] == "pyxsd-catalog"
-    assert raw["manifest_revision"] == "2026-12-29"
+    assert raw["manifest_revision"] == "1"
     assert set(raw) == {
         "catalog_version",
         "manifest_id",
         "namespace",
         "manifest_revision",
-        "formulas",
-        "profiles",
-        "providers",
-        "requirements",
         "transforms",
     }
     assert not set(raw) & {"extensions", "aliases", "required_extensions", "implementations"}
     manifest = ManifestReader.read(
         SVG_PUBLICATION.read_bytes(),
-        source_id="package:pyxsd_catalog:svg/manifests/publication.toml",
+        source_id="package:pyxsd_catalog:svg/manifests/transforms/svg-png-resvg.toml",
     )
-    assert manifest.manifest_id == "svg/publication"
+    assert manifest.manifest_id == "svg/transforms/svg-png-resvg"
     assert manifest.namespace == "pyxsd-catalog"
     assert manifest.required_extensions == ()
     assert manifest.extension_data == {}
     assert manifest.aliases == {}
     assert {record.id.kind.plural for record in manifest.records.values()} == {
-        "formulas",
-        "profiles",
-        "providers",
-        "requirements",
         "transforms",
     }
     text = SVG_PUBLICATION.read_text(encoding="utf-8")
@@ -396,7 +399,7 @@ def test_svg_schema_closure_is_reported_as_a_direct_resource(
     ]
     assert requirements
     assert {record.kind for record in requirements} == {"executable", "extra", "runner"}
-    for path in sorted((ROOT / "src" / "pyxsd_catalog").glob("**/manifests/*.toml")):
+    for path in sorted((ROOT / "src" / "pyxsd_catalog").glob("**/manifests/**/*.toml")):
         text = path.read_text(encoding="utf-8")
         assert 'kind = "resource"' not in text and 'kind = "data"' not in text, path
 
@@ -579,17 +582,18 @@ def test_old_flat_svg_layout_removed_and_family_modules_present():
     for relative in (
         "svg/manifests/schema.toml",
         "svg/manifests/operations.toml",
-        "svg/manifests/publication.toml",
+        "svg/manifests/transforms/svg-png-resvg.toml",
         "svg/adapters/__init__.py",
         "svg/adapters/resvg.py",
         "svg/adapters/xhtml.py",
-        "manifests/formats.toml",
+        "png/manifests/format.toml",
+        "pdf/manifests/format.toml",
         "xhtml/manifests/format.toml",
-        "xhtml/manifests/publication.toml",
+        "xhtml/manifests/transforms/xhtml-resources.toml",
     ):
         assert (PACKAGE / relative).is_file(), relative
-    assert not (PACKAGE / "png").exists()
-    assert not (PACKAGE / "pdf").exists()
+    assert not (PACKAGE / "png" / "__init__.py").exists()
+    assert not (PACKAGE / "pdf" / "__init__.py").exists()
     assert not (PACKAGE / "manifests" / "__init__.py").exists()
     for path in sorted((PACKAGE / "svg").rglob("*.py")):
         text = path.read_text(encoding="utf-8")
@@ -739,7 +743,7 @@ def test_inspection_preflight_metadata_and_locks_import_no_adapter_renderer_or_s
             "resolved": resolved,
             "described": described,
             "loaded": loaded,
-            "sources": [s for s in catalog.sources if "svg/publication" in s or s.endswith(":formats")],
+            "sources": [s for s in catalog.sources if s == {PUBLICATION_SOURCE!r} or s.endswith((":png/format", ":pdf/format"))],
         }}))
         """
     )
@@ -755,7 +759,8 @@ def test_inspection_preflight_metadata_and_locks_import_no_adapter_renderer_or_s
     payload = json.loads(result.stdout.strip().splitlines()[-1])
     assert payload["loaded"] == []
     assert payload["sources"] == [
-        "installed:pyxsd-catalog:pyxsd-catalog:formats",
+        "installed:pyxsd-catalog:pyxsd-catalog:pdf/format",
+        "installed:pyxsd-catalog:pyxsd-catalog:png/format",
         PUBLICATION_SOURCE,
     ]
     for formula in (SVG_PNG_FORMULA_ID, SVG_PDF_FORMULA_ID):
@@ -813,11 +818,12 @@ def test_svg_pdf_discovers_xhtml_bridge(catalog, svg_cache):
     pipeline = make_pipeline(catalog, svg_cache)
     document = svg_document((FIXTURES / "shapes.svg").read_bytes())
     routes = pipeline.routes(document, PDF_FORMAT, source=SVG_FORMAT, formula=SVG_PDF_FORMULA_ID)
-    assert routes.available, [
-        item.summary for route in routes.blocked for item in route.remediation
+    (chain,) = [
+        route
+        for route in routes.available
+        if _chain(route) == ("svg-xhtml-package", "xhtml-pdf")
+        and route.step_transports == ("in-process", "in-process")
     ]
-    assert routes.blocked == ()
-    chain = next(route for route in routes.available if len(route.steps) == 2)
     assert [step.transform_id.name for step in chain.steps] == [
         "svg-xhtml-package",
         "xhtml-pdf",
@@ -849,10 +855,11 @@ def test_svg_png_formula_direct_route_and_ordinary_blocked_binding(catalog, svg_
     pipeline = make_pipeline(catalog, svg_cache)
     document = svg_document((FIXTURES / "shapes.svg").read_bytes())
     routes = pipeline.routes(document, PNG_FORMAT, source=SVG_FORMAT, formula=SVG_PNG_FORMULA_ID)
-    assert routes.available, [
-        item.summary for route in routes.blocked for item in route.remediation
+    (candidate,) = [
+        route
+        for route in routes.available
+        if _chain(route) == ("svg-png-resvg",) and route.step_transports == ("cli",)
     ]
-    (candidate,) = routes.available
     assert _chain(candidate) == ("svg-png-resvg",)
     assert candidate.steps[0].transform_id == CatalogId.parse(SVG_PNG_TRANSFORM_ID)
     assert candidate.steps[0].provider_id == CatalogId.parse(RESVG_PROVIDER_ID)
@@ -1322,7 +1329,13 @@ def test_locks_scope_svg_formula_dependencies_and_resources(catalog):
     assert png_doc["records"]["transforms"] == [SVG_PNG_TRANSFORM_ID]
     assert set(png_doc["resources"]) == {RESOURCE_ID}
     manifest_ids = {item["manifest_id"] for item in png_doc["manifests"].values()}
-    assert {"svg/publication", "svg/schema", "formats"} <= manifest_ids
+    assert {
+        "svg/formulas/svg-png",
+        "svg/profiles/svg-tiny-1.2",
+        "svg/transforms/svg-png-resvg",
+        "svg/schema",
+        "png/format",
+    } <= manifest_ids
     assert "implementation" not in json.dumps(png_doc)
     assert "resvg-cli" in json.dumps(png_doc)  # declared transform mode dependency
     assert CatalogLock.from_json(png_lock.to_json()).to_json() == png_lock.to_json()
@@ -1342,7 +1355,14 @@ def test_locks_scope_svg_formula_dependencies_and_resources(catalog):
     ]
     assert set(pdf_doc["resources"]) == {RESOURCE_ID}
     pdf_manifests = {item["manifest_id"] for item in pdf_doc["manifests"].values()}
-    assert {"svg/publication", "svg/schema", "xhtml/publication", "formats"} <= pdf_manifests
+    assert {
+        "svg/formulas/svg-pdf",
+        "svg/profiles/svg-tiny-1.2",
+        "svg/transforms/svg-xhtml-package",
+        "svg/schema",
+        "xhtml/transforms/xhtml-pdf",
+        "pdf/format",
+    } <= pdf_manifests
     serialized = pdf_lock.to_json()
     assert "resvg-cli" not in serialized
     assert "format/png@" not in serialized

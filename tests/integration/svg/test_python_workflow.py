@@ -170,8 +170,8 @@ def test_metadata_and_preflight_need_no_process_network_or_supplier_import():
         ):
             catalog.get(identifier)
         methods = catalog.methods_for({SCHEMA_ID!r})
-        assert len(methods.operations) == 38 and len(methods.rules) == 4
-        assert {{spec.name for spec in methods.operations}} == {{
+        assert {{rule.local_id for rule in methods.rules}} >= {{"negative-dimensions", "circular-use"}}
+        assert {{spec.name for spec in methods.operations}} >= {{
             "area", "contains_point", "local_bounds", "path_data", "point_at_length", "total_length",
         }}
         store = VerifiedResourceStore(ResourceCache("prefetch-cache"), ResourceLimits(source_bytes={SOURCE_BYTES}))

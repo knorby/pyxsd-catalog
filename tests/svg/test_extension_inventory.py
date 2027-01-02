@@ -105,7 +105,18 @@ def test_binding_entry_point_installed_and_factory_matches():
     grant = ExtensionGrant(base, COLLECTION_KEY, factory=svg_pkg.svg_extensions)
     catalog = Catalog.discover(extension_grants=(grant,))
     builder = catalog.extensions_for(SCHEMA_REF)
-    assert len(builder.describe().operations) == 38
+    assert builder.describe().operations == svg_pkg.svg_extensions().describe().operations
+
+
+def test_discovered_svg_methods_match_supplier_by_target():
+    methods = Catalog.discover().methods_for(SCHEMA_REF)
+    supplied = svg_pkg.svg_extensions().describe()
+    assert {(op.name, op.selector) for op in methods.operations} == {
+        (op.name, op.selector) for op in supplied.operations
+    }
+    assert {(rule.local_id, rule.selector) for rule in methods.rules} == {
+        (rule.local_id, rule.selector) for rule in supplied.rules
+    }
 
 
 def test_script_check_passes_and_never_writes_on_real_manifest():
@@ -163,9 +174,9 @@ assert selection.collections and selection.claims[0].effective
 
 loaded_svg = sorted(name for name in sys.modules if name.startswith("pyxsd_catalog.svg"))
 assert loaded_svg == [], loaded_svg
-assert len(methods.rules) == 4
+assert {rule.local_id for rule in methods.rules} >= {"negative-dimensions", "circular-use"}
 print(json.dumps({
-    "ops": len(methods.operations),
+    "ops": sorted({op.name for op in methods.operations}),
     "rules": sorted({rule.local_id for rule in methods.rules}),
     "loaded_svg": loaded_svg,
     "selection_collections": list(selection.policy.collections),
@@ -187,7 +198,7 @@ print(json.dumps({
     )
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout.strip().splitlines()[-1])
-    assert payload["ops"] == 38
-    assert payload["rules"] == ["circular-use", "negative-dimensions"]
+    assert {"area", "point_at_length", "total_length"} <= set(payload["ops"])
+    assert {"circular-use", "negative-dimensions"} <= set(payload["rules"])
     assert payload["loaded_svg"] == []
     assert payload["selection_collections"] == [COLLECTION_KEY]

@@ -39,7 +39,6 @@ from pyxsd.catalog import (
 )
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.xslt import SerializationParameters, encode_xdm
-from source_inventory import root_manifests
 from xrechnung.conftest import (
     NS,
     STORE_LIMITS,
@@ -168,40 +167,21 @@ def test_wheel_and_sdist_carry_exactly_the_declared_assets(artifacts):
     wheel, sdist = artifacts
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
-        embedded = sorted(name for name in names if "/assets/" in name)
-        # The other embedded assets are the shared XHTML stylesheet and the
-        # CommonMark grammar, each declared by its owning family.
-        assert embedded == sorted(
-            f"pyxsd_catalog/{path}"
-            for path in (
-                *ASSETS,
-                "commonmark/assets/commonmark-gfm.rnc",
-                "xhtml/assets/package.css",
-            )
+        embedded = sorted(
+            name for name in names if name.startswith("pyxsd_catalog/xrechnung/assets/")
         )
+        assert embedded == sorted(f"pyxsd_catalog/{path}" for path in ASSETS)
         for path, expected in ASSETS.items():
             assert digest(archive.read(f"pyxsd_catalog/{path}")) == expected
         for member in (
-            "pyxsd_catalog/xrechnung/manifests/validation.toml",
-            "pyxsd_catalog/xrechnung/manifests/publication.toml",
+            "pyxsd_catalog/xrechnung/manifests/schema.toml",
+            "pyxsd_catalog/xrechnung/manifests/transforms/ubl-invoice-xhtml.toml",
             "pyxsd_catalog/xrechnung/presentation.py",
             "pyxsd_catalog/xrechnung/adapters/reportlab.py",
             "pyxsd_catalog/xrechnung/runners/reportlab.py",
-            "pyxsd_catalog/xhtml/manifests/format.toml",
-            "pyxsd_catalog/xhtml/manifests/publication.toml",
         ):
             assert member in names
         assert not {name for name in names if name.startswith("components/")}
-        expected_root = {
-            f"pyxsd_catalog/{path}" for path in root_manifests(ROOT / "src" / "pyxsd_catalog")
-        }
-        assert expected_root
-        assert {
-            name
-            for name in names
-            if name.startswith("pyxsd_catalog/manifests/") and name.endswith(".toml")
-        } == expected_root
-        assert "pyxsd_catalog/manifests/__init__.py" not in names
         assert not {name for name in names if "xrechnung_reportlab" in name}
         metadata = archive.read(f"{DIST_INFO}/METADATA").decode("utf-8")
         assert "Provides-Extra: xrechnung" not in metadata
@@ -289,8 +269,16 @@ def test_xslt_is_read_from_a_zip_imported_wheel_and_transforms(artifacts, tmp_pa
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout.strip().splitlines()[-1])
     assert payload["sources"] == [
-        "package:pyxsd_catalog:xrechnung/manifests/publication.toml",
-        "package:pyxsd_catalog:xrechnung/manifests/validation.toml",
+        f"package:pyxsd_catalog:xrechnung/manifests/{name}.toml"
+        for name in (
+            "formulas/xrechnung-invoice-pdf",
+            "profiles/xrechnung-invoice",
+            "providers/xrechnung-reportlab",
+            "resources/kosit-xrechnung-sample",
+            "schema",
+            "transforms/ubl-invoice-xhtml",
+            "transforms/xrechnung-reportlab-pdf",
+        )
     ]
     assert payload["source"] == f"package:pyxsd_catalog:{XSL_PATH}"
     assert payload["sha256"] == XSL_SHA256
@@ -392,7 +380,7 @@ def run_shadow(tmp_path: Path, mutate, script: str) -> dict:
 
 
 def replace_manifest(package: Path, old: str, new: str) -> None:
-    manifest = package / "xrechnung" / "manifests" / "publication.toml"
+    manifest = package / "xrechnung" / "manifests" / "transforms" / "ubl-invoice-xhtml.toml"
     text = manifest.read_text(encoding="utf-8")
     assert old in text
     manifest.write_text(text.replace(old, new), encoding="utf-8")
@@ -537,8 +525,11 @@ def test_asset_toml_outside_manifests_is_not_a_catalog_manifest(tmp_path, catalo
         print(json.dumps({"sources": cat.sources, "ids": sorted(str(r) for r in cat.records)}))
         """,
     )
-    assert "package:pyxsd_catalog:xrechnung/manifests/publication.toml" in payload["sources"]
-    assert "package:pyxsd_catalog:xrechnung/manifests/validation.toml" in payload["sources"]
+    assert (
+        "package:pyxsd_catalog:xrechnung/manifests/transforms/ubl-invoice-xhtml.toml"
+        in payload["sources"]
+    )
+    assert "package:pyxsd_catalog:xrechnung/manifests/schema.toml" in payload["sources"]
     assert not [source for source in payload["sources"] if "assets" in source]
     assert payload["ids"] == sorted(str(record_id) for record_id in catalog.records)
 

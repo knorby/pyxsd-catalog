@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import importlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 import shutil
@@ -50,7 +51,27 @@ from pyxsd.catalog import (
 )
 from pyxsd.pipeline import RoutePlanningError
 from pyxsd.remote import RemoteLimits, RemoteResourcePolicy
-from pyxsd_catalog import release
+
+
+def _load_release_metadata():
+    """Load the verifier beside this script, including under isolated Python."""
+    name = "_pyxsd_catalog_release_metadata"
+    path = Path(__file__).resolve().with_name("release_metadata.py")
+    existing = sys.modules.get(name)
+    if existing is not None:
+        if Path(existing.__file__).resolve() != path:
+            raise ImportError(f"release metadata already loaded from {existing.__file__}")
+        return existing
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load release metadata from {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+release = _load_release_metadata()
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_REDIRECT_ORIGINS = ("https://release-assets.githubusercontent.com",)

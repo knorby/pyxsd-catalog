@@ -26,7 +26,7 @@ from pyxsd.providers import ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
 
 NS = "catalog:pyxsd-catalog"
-PUBLICATION_SOURCE = "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication"
+PUBLICATION_SOURCE = "installed:pyxsd-catalog:pyxsd-catalog:xhtml/transforms/xhtml-resources"
 
 
 @pytest.fixture(scope="session")

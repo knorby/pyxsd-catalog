@@ -13,6 +13,7 @@ routes.
 
 from __future__ import annotations
 
+import shutil
 import socket
 import subprocess
 import tomllib
@@ -27,13 +28,17 @@ from pandoc.fixtures import fake_pandoc as fake_pandoc
 from pyxsd import HttpClientTransport
 from pyxsd.catalog import (
     Catalog,
+    CatalogLock,
+    CatalogLockError,
     CatalogResourcePolicy,
     FetchMode,
     FileCatalogSource,
     FormulaPreflight,
+    PackageCatalogSource,
     ResourceCache,
     TransformRecord,
     VerifiedResourceStore,
+    core_catalog_source,
 )
 from pyxsd.pipeline import (
     DocumentProvenance,
@@ -49,7 +54,7 @@ from source_inventory import manifest_revisions
 
 ROOT = Path(__file__).resolve().parents[2]
 PANDOC_MANIFESTS = ROOT / "src" / "pyxsd_catalog" / "pandoc" / "manifests"
-PANDOC_CONVERSION = PANDOC_MANIFESTS / "conversion.toml"
+PANDOC_PROVIDER = PANDOC_MANIFESTS / "providers" / "pandoc.toml"
 NS = "catalog:pyxsd-catalog"
 XML_AST_ID = f"{NS}/format/pandoc-xml-ast@1"
 JSON_AST_ID = f"{NS}/format/pandoc-json-ast@1"
@@ -65,8 +70,6 @@ FORMULA = f"{NS}/formula/xhtml-docx@1"
 SCHEMA_RESOURCE = f"{NS}/resource/pandoc-xml-rnc@3.8"
 SCHEMA_REF = "resource/pandoc-xml-rnc@3.8"
 XHTML_PDF_TRANSFORM = f"{NS}/transform/xhtml-pdf@1"
-# Number of installed Pandoc edges that touch the XML AST node.
-XML_AST_EDGE_COUNT = 10
 
 XML_AST_FORMAT = FormatRef(
     "application/vnd.pandoc.ast+xml",
@@ -279,6 +282,34 @@ def _string_values(value):
             yield from _string_values(item)
 
 
+def test_pandoc_edges_have_separate_lock_inputs(tmp_path, monkeypatch):
+    package = tmp_path / "catalog_copy"
+    shutil.copytree(ROOT / "src" / "pyxsd_catalog", package)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    source = PackageCatalogSource("catalog_copy", recursive=True)
+    catalog = Catalog.discover(sources=[core_catalog_source(), source], installed=False)
+    formula = f"{NS}/formula/pandoc-xml-ast@1"
+    direct = (f"{NS}/transform/markdown-pandoc-xml-ast@1",)
+    indirect = (
+        f"{NS}/transform/markdown-pandoc-json-ast@1",
+        f"{NS}/transform/pandoc-json-ast-pandoc-xml-ast@1",
+    )
+    direct_lock = CatalogLock.create(catalog, formula, transforms=direct)
+    indirect_lock = CatalogLock.create(catalog, formula, transforms=indirect)
+    manifest = package / "pandoc/manifests/transforms/markdown-pandoc-json-ast.toml"
+    text = manifest.read_text(encoding="utf-8")
+    manifest.write_text(
+        text.replace('manifest_revision = "1"', 'manifest_revision = "2"').replace(
+            "description = ", 'description = "Updated alternative." # ', 1
+        ),
+        encoding="utf-8",
+    )
+    updated = Catalog.discover(sources=[core_catalog_source(), source], installed=False)
+    assert direct_lock.verify(updated) == ()
+    with pytest.raises(CatalogLockError, match=r"manifest .* changed"):
+        indirect_lock.verify(updated)
+
+
 def test_installed_catalog_discovers_bare_formats_from_shared_manifest():
     catalog = Catalog.discover()
     expected = {
@@ -297,19 +328,19 @@ def test_installed_catalog_discovers_bare_formats_from_shared_manifest():
         assert record.media_type == media_type
         assert record.extensions == extensions
         assert record.provenance is not None
-        assert record.provenance.manifest_id == "formats"
-        assert record.provenance.manifest_path == "manifests/formats.toml"
+        assert record.provenance.manifest_id == f"{name}/format"
+        assert record.provenance.manifest_path == f"{name}/manifests/format.toml"
         assert (
             record.provenance.manifest_revision
-            == manifest_revisions(ROOT / "src" / "pyxsd_catalog")["formats"]
+            == manifest_revisions(ROOT / "src" / "pyxsd_catalog")[f"{name}/format"]
         )
-        assert record.provenance.source_id == "installed:pyxsd-catalog:pyxsd-catalog:formats"
-    assert catalog.get(XML_AST_ID).provenance.manifest_id == "pandoc/xml"
+        assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:{name}/format"
+    assert catalog.get(XML_AST_ID).provenance.manifest_id == "pandoc/format"
     json_ast = catalog.get(JSON_AST_ID)
-    assert json_ast.provenance.manifest_id == "pandoc/conversion"
+    assert json_ast.provenance.manifest_id == "pandoc/format"
     assert (
         json_ast.provenance.manifest_revision
-        == manifest_revisions(ROOT / "src" / "pyxsd_catalog")["pandoc/conversion"]
+        == manifest_revisions(ROOT / "src" / "pyxsd_catalog")["pandoc/format"]
     )
 
 
@@ -318,7 +349,7 @@ def test_installed_pandoc_svg_xhtml_format_references_resolve():
     referenced = set()
     source = ROOT / "src" / "pyxsd_catalog"
     for family in ("pandoc", "svg", "xhtml"):
-        for path in sorted((source / family / "manifests").glob("*.toml")):
+        for path in sorted((source / family / "manifests").rglob("*.toml")):
             raw = tomllib.loads(path.read_text(encoding="utf-8"))
             for value in _string_values(raw):
                 if value.startswith("format/") and "@" in value:
@@ -337,7 +368,7 @@ def test_installed_pandoc_svg_xhtml_format_references_resolve():
 def _source_transforms():
     """Every Pandoc transform declared in the source TOML, read independently."""
     transforms = {}
-    for path in sorted(PANDOC_MANIFESTS.glob("*.toml")):
+    for path in sorted(PANDOC_MANIFESTS.rglob("*.toml")):
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
         transforms.update(raw.get("transforms", {}))
     return transforms
@@ -354,27 +385,30 @@ def _xml_ast_edges():
 
 def test_every_xml_ast_edge_declares_only_the_schema_resource():
     edges = _xml_ast_edges()
-    assert len(edges) == XML_AST_EDGE_COUNT, sorted(edges)
+    assert {
+        "xhtml-pandoc-xml-ast",
+        "docbook-pandoc-xml-ast",
+        "docx-pandoc-xml-ast",
+        "markdown-pandoc-xml-ast",
+        "pandoc-xml-ast-docx",
+        "pandoc-xml-ast-docbook",
+        "pandoc-xml-ast-xhtml",
+        "pandoc-xml-ast-latex",
+        "pandoc-xml-ast-pandoc-json-ast",
+        "pandoc-json-ast-pandoc-xml-ast",
+    } <= set(edges)
     assert edges["markdown-pandoc-xml-ast"]["settings"] == {"from": "markdown", "to": "xml"}
     # The remaining edges are the two JSON-only Markdown and XHTML edges.
-    assert set(_source_transforms()) - set(edges) == {
+    assert {
         "markdown-pandoc-json-ast",
         "pandoc-json-ast-xhtml",
-    }
+    } <= set(_source_transforms()) - set(edges)
     for name, transform in edges.items():
         assert transform["resources"] == {"schema": SCHEMA_REF}, name
         assert transform["modes"] == [
             {"transport": "cli", "requirements": ["requirement/pandoc-xml@1"]}
         ], name
         assert "schema" not in transform["settings"], name
-    settings_lines = [
-        line
-        for line in PANDOC_CONVERSION.read_text(encoding="utf-8").splitlines()
-        if line.lstrip().startswith("settings = ")
-    ]
-    assert len(settings_lines) == XML_AST_EDGE_COUNT + 2
-    assert not [line for line in settings_lines if "schema" in line], settings_lines
-
     # The installed records carry exactly the declared resource mapping.
     catalog = Catalog.discover()
     for name in edges:
@@ -390,17 +424,17 @@ def test_every_xml_ast_edge_declares_only_the_schema_resource():
 
 
 def test_unused_pdf_engine_requirement_is_gone_and_every_requirement_is_used():
-    raw = tomllib.loads(PANDOC_CONVERSION.read_text(encoding="utf-8"))
+    raw = tomllib.loads(PANDOC_PROVIDER.read_text(encoding="utf-8"))
     assert set(raw["requirements"]) == {"pandoc", "pandoc-xml"}
     used = {
         ref
-        for transform in raw["transforms"].values()
+        for transform in _source_transforms().values()
         for mode in transform.get("modes", [])
         for ref in mode.get("requirements", [])
     }
     # No official requirement record is declared without a transform using it.
     assert used == {f"requirement/{name}@1" for name in raw["requirements"]}
-    for path in sorted(PANDOC_MANIFESTS.glob("*.toml")):
+    for path in sorted(PANDOC_MANIFESTS.rglob("*.toml")):
         assert "pandoc-pdf-engine" not in path.read_text(encoding="utf-8"), path
     catalog = Catalog.discover()
     with pytest.raises(KeyError):

@@ -1,0 +1,39 @@
+catalog_version = 1
+manifest_id = "xhtml/providers/weasyprint"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[providers.weasyprint]
+revision = "1"
+description = "WeasyPrint renderer for self-contained XHTML resource packages."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "weasyprint"
+capabilities = ["render.xhtml.pdf"]
+
+# Runtime requirements of the three WeasyPrint transports. Their setup tables
+# are display-only guidance for operators and agents; nothing evaluates them.
+
+[requirements.weasyprint-python]
+revision = "1"
+description = "WeasyPrint extra in the interpreter that runs the in-process transport."
+layer = "python"
+kind = "extra"
+requires = { distribution = "pyxsd-catalog", extra = "weasyprint" }
+setup = { summary = "Add the WeasyPrint extra to the environment that runs pyxsd.", extra = "weasyprint", uvx = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[weasyprint]' pyxsd-mcp" }
+
+[requirements.weasyprint-runner]
+revision = "1"
+description = "Prepared interpreter with the WeasyPrint extra for the isolated runner transport."
+layer = "python"
+kind = "runner"
+requires = { distribution = "pyxsd-catalog", extra = "weasyprint", module = "pyxsd_catalog.xhtml.runners.weasyprint", protocol = "1" }
+setup = { summary = "Prepare a Python environment with the WeasyPrint extra for the isolated runner.", extra = "weasyprint", uvx = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[weasyprint]' pyxsd-mcp" }
+
+[requirements.weasyprint-cli]
+revision = "1"
+description = "WeasyPrint CLI executable and a host confinement profile for the confined CLI transport."
+layer = "non-python"
+kind = "executable"
+requires = { executable = "weasyprint", version = ">=70,<71" }
+setup = { summary = "Install the WeasyPrint CLI where the executor can find it; a confinement profile is required before it can be used.", package = "weasyprint", channels = { homebrew = "brew install weasyprint", apt = "apt-get install weasyprint", manual = "https://doc.courtbouillon.org/weasyprint/stable/first_steps.html" } }

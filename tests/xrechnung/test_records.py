@@ -35,7 +35,7 @@ from pyxsd.catalog import (
     TransformRecord,
     resolve_formula,
 )
-from source_inventory import manifest_revisions, root_manifests
+from source_inventory import manifest_revisions
 from xrechnung.conftest import (
     EN16931_ORIGIN,
     EN16931_RESOURCE,
@@ -79,40 +79,42 @@ def test_tests_run_against_the_installed_catalog_distribution():
 
 
 def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: Catalog):
-    assert "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/validation" in catalog.sources
-    assert "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/publication" in catalog.sources
+    assert "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/schema" in catalog.sources
+    assert (
+        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/formulas/xrechnung-invoice-pdf"
+        in catalog.sources
+    )
     assert "installed:pyxsd:pyxsd:providers" in catalog.sources
     assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/format" in catalog.sources
-    assert "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication" in catalog.sources
-    assert "installed:pyxsd-catalog:pyxsd-catalog:formats" in catalog.sources
+    assert (
+        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/transforms/xhtml-resources" in catalog.sources
+    )
+    assert "installed:pyxsd-catalog:pyxsd-catalog:pdf/format" in catalog.sources
 
-    validation = ("xrechnung/validation", "xrechnung/manifests/validation.toml")
-    publication = ("xrechnung/publication", "xrechnung/manifests/publication.toml")
-    located = {}
-    for ref in (
-        EN16931_RESOURCE,
-        XRECHNUNG_RESOURCE,
-        SAMPLE_RESOURCE,
-        EN16931_SCHEMA,
-        XRECHNUNG_SCHEMA,
-        PROFILE,
-    ):
-        located[ref] = validation
-    for ref in (
-        XSL_RESOURCE,
-        REPORTLAB_PROVIDER,
-        REPORTLAB_TRANSFORM,
-        XHTML_TRANSFORM,
-        FORMULA,
-        f"{NS}/requirement/reportlab-python@1",
-        f"{NS}/requirement/reportlab-runner@1",
-    ):
-        located[ref] = publication
+    owners = {
+        EN16931_RESOURCE: "schema",
+        XRECHNUNG_RESOURCE: "schema",
+        EN16931_SCHEMA: "schema",
+        XRECHNUNG_SCHEMA: "schema",
+        SAMPLE_RESOURCE: "resources/kosit-xrechnung-sample",
+        PROFILE: "profiles/xrechnung-invoice",
+        XSL_RESOURCE: "transforms/ubl-invoice-xhtml",
+        XHTML_TRANSFORM: "transforms/ubl-invoice-xhtml",
+        REPORTLAB_PROVIDER: "providers/xrechnung-reportlab",
+        f"{NS}/requirement/reportlab-python@1": "providers/xrechnung-reportlab",
+        f"{NS}/requirement/reportlab-runner@1": "providers/xrechnung-reportlab",
+        REPORTLAB_TRANSFORM: "transforms/xrechnung-reportlab-pdf",
+        FORMULA: "formulas/xrechnung-invoice-pdf",
+    }
+    located = {
+        ref: (f"xrechnung/{owner}", f"xrechnung/manifests/{owner}.toml")
+        for ref, owner in owners.items()
+    }
     for ref, location in (
         (UBL_SCHEMA, ("ubl/schema", "ubl/manifests/schema.toml")),
         (UBL_FORMAT_ID, ("ubl/schema", "ubl/manifests/schema.toml")),
         (str(XHTML_FORMAT.catalog_id), ("xhtml/format", "xhtml/manifests/format.toml")),
-        (str(PDF_FORMAT.catalog_id), ("formats", "manifests/formats.toml")),
+        (str(PDF_FORMAT.catalog_id), ("pdf/format", "pdf/manifests/format.toml")),
     ):
         located[ref] = location
     for ref, (manifest_id, path) in located.items():
@@ -149,17 +151,17 @@ def test_installed_catalog_discovers_the_family_and_shared_graph_nodes(catalog: 
     ("relative", "identity", "tables"),
     [
         (
-            "xrechnung/manifests/validation.toml",
-            "xrechnung/validation",
-            {"profiles", "resources", "schemas"},
+            "xrechnung/manifests/schema.toml",
+            "xrechnung/schema",
+            {"resources", "schemas"},
         ),
         (
-            "xrechnung/manifests/publication.toml",
-            "xrechnung/publication",
-            {"formulas", "providers", "requirements", "resources", "transforms"},
+            "xrechnung/manifests/providers/xrechnung-reportlab.toml",
+            "xrechnung/providers/xrechnung-reportlab",
+            {"providers", "requirements"},
         ),
         ("xhtml/manifests/format.toml", "xhtml/format", {"formats"}),
-        ("manifests/formats.toml", "formats", {"formats"}),
+        ("pdf/manifests/format.toml", "pdf/format", {"formats"}),
     ],
 )
 def test_family_manifests_are_version_1_with_logical_identities(relative, identity, tables):
@@ -512,23 +514,23 @@ def test_old_xrechnung_files_and_flat_adapter_layout_are_absent():
 
 def test_xrechnung_records_live_only_in_the_family_manifests():
     package = ROOT / "src" / "pyxsd_catalog"
-    assert root_manifests(package)
+    assert not list((package / "manifests").glob("*.toml"))
     assert not list(package.glob("**/manifests/__init__.py"))
     headers = [
         (path, line)
-        for path in sorted((*package.glob("*/manifests/*.toml"), *package.glob("manifests/*.toml")))
+        for path in sorted(package.glob("**/manifests/**/*.toml"))
         for line in path.read_text(encoding="utf-8").splitlines()
         if line.startswith("[")
     ]
     assert headers
     for path, header in headers:
-        if path.parent.parent.name == "xrechnung":
+        if path.relative_to(package).parts[0] == "xrechnung":
             continue
         for token in ("xrechnung", "reportlab", "en16931", "ubl-invoice-xhtml", "kosit"):
             assert token not in header, (path.name, header)
     assert not any(
         "resource/xrechnung-invoice-css@1" in path.read_text(encoding="utf-8")
-        for path in sorted((*package.glob("*/manifests/*.toml"), *package.glob("manifests/*.toml")))
+        for path in sorted(package.glob("**/manifests/**/*.toml"))
     )
 
 
@@ -592,8 +594,13 @@ def test_record_inspection_imports_no_adapter_or_renderer():
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout.strip().splitlines()[-1])
     assert payload["sources"] == [
-        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/publication",
-        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/validation",
+        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/formulas/xrechnung-invoice-pdf",
+        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/profiles/xrechnung-invoice",
+        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/providers/xrechnung-reportlab",
+        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/resources/kosit-xrechnung-sample",
+        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/schema",
+        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/transforms/ubl-invoice-xhtml",
+        "installed:pyxsd-catalog:pyxsd-catalog:xrechnung/transforms/xrechnung-reportlab-pdf",
     ]
     assert payload["profile"] == PROFILE
     assert payload["requirements"] == []
@@ -618,7 +625,7 @@ def test_record_inspection_imports_no_adapter_or_renderer():
     }
 
 
-@pytest.mark.parametrize("name", ["validation", "publication"])
+@pytest.mark.parametrize("name", ["schema", "transforms/ubl-invoice-xhtml"])
 def test_family_manifest_reader_rejects_authored_chains_and_old_envelopes(name):
     text = (MANIFESTS / f"{name}.toml").read_text(encoding="utf-8")
     source = text.encode()

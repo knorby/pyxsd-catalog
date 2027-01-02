@@ -1,0 +1,12 @@
+catalog_version = 1
+manifest_id = "xhtml/providers/xhtml-resources"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[providers.xhtml-resources]
+revision = "1"
+description = "In-process composer of XHTML documents and their verified stylesheet and assets."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "xhtml-resources"
+capabilities = ["compose.xhtml.resources"]

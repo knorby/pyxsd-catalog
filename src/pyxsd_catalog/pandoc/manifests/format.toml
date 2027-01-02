@@ -1,0 +1,26 @@
+catalog_version = 1
+manifest_id = "pandoc/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[resources.pandoc-xml-rnc]
+revision = "3.8"
+url = "https://raw.githubusercontent.com/jgm/pandoc/3.8/tools/pandoc-xml.rnc"
+sha256 = "294e5160e2f2eed05f5bbab53b872ccb8509137522df1fc43b6c4c333af697ae"
+byte_size = 8586
+media_type = "application/relax-ng-compact-syntax"
+license = "GPL-2.0-or-later"
+role = "Upstream Pandoc XML grammar"
+
+[formats.pandoc-xml-ast]
+revision = "1"
+description = "Pandoc XML AST with an unnamespaced Pandoc root and an api-version attribute."
+representation = "xdm-document"
+media_type = "application/vnd.pandoc.ast+xml"
+root_local_names = ["Pandoc"]
+
+[formats.pandoc-json-ast]
+revision = "1"
+description = "Pandoc JSON AST as an XDM map."
+representation = "xdm-map"
+media_type = "application/vnd.pandoc.ast+json"

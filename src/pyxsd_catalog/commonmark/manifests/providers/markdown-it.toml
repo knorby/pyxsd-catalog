@@ -1,0 +1,20 @@
+catalog_version = 1
+manifest_id = "commonmark/providers/markdown-it"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[providers.markdown-it]
+revision = "1"
+description = "Optional in-process markdown-it-py parser for the CommonMark/GFM XML AST."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "markdown-it"
+capabilities = ["parse.commonmark.xdm"]
+
+[requirements.markdown-it-python]
+revision = "1"
+description = "markdown-it-py and linkify-it-py in the environment that runs pyxsd."
+layer = "python"
+kind = "extra"
+requires = { distribution = "pyxsd-catalog", extra = "markdown-it" }
+setup = { summary = "Add the markdown-it extra to the environment that runs pyxsd.", extra = "markdown-it", uvx = "uvx --with 'pyxsd[mcp]' --with 'pyxsd-catalog[markdown-it]' pyxsd-mcp" }

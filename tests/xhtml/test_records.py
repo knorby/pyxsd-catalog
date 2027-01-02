@@ -35,7 +35,6 @@ from pyxsd.catalog import (
     TransformRecord,
 )
 from pyxsd.providers import ProviderRegistry
-from source_inventory import root_manifests
 from xhtml.conftest import NS, PUBLICATION_SOURCE
 from xhtml.fakes import (
     PACKAGE_FORMAT,
@@ -52,7 +51,7 @@ from xhtml.fakes import (
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = Path(pyxsd_catalog.__file__).resolve().parent
-PUBLICATION = PACKAGE / "xhtml" / "manifests" / "publication.toml"
+PUBLICATION = PACKAGE / "xhtml" / "manifests" / "transforms" / "xhtml-resources.toml"
 XHTML_PACKAGE_CSS = f"{NS}/resource/xhtml-package-css@1"
 WEASY_PROVIDER_ID = f"{NS}/provider/weasyprint@1"
 XHTML_MODULES = (
@@ -121,26 +120,39 @@ def test_tests_run_against_the_installed_catalog_distribution():
     assert PACKAGE.is_relative_to(Path(sys.prefix).resolve())
 
 
+def test_xhtml_package_and_renderer_have_independent_owners(catalog: Catalog):
+    assert catalog.get(XHTML_PACKAGE_FORMAT_ID).provenance.manifest_id == "xhtml/format"
+    assert catalog.get(XHTML_PACKAGE_CSS).provenance.manifest_id == (
+        "xhtml/transforms/xhtml-resources"
+    )
+    assert catalog.get(XHTML_RESOURCES_TRANSFORM_ID).provenance.manifest_id == (
+        "xhtml/transforms/xhtml-resources"
+    )
+    renderer = catalog.get(XHTML_PDF_TRANSFORM_ID)
+    assert renderer.provenance.manifest_id == "xhtml/transforms/xhtml-pdf"
+    assert not renderer.resources
+
+
 def test_installed_catalog_discovers_the_shared_publication_records(catalog: Catalog):
     assert PUBLICATION_SOURCE in catalog.sources
-    for ref in (
-        XHTML_PACKAGE_FORMAT_ID,
-        XHTML_PACKAGE_CSS,
-        XHTML_RESOURCES_PROVIDER_ID,
-        XHTML_RESOURCES_TRANSFORM_ID,
-        WEASY_PROVIDER_ID,
-        f"{NS}/requirement/weasyprint-python@1",
-        f"{NS}/requirement/weasyprint-runner@1",
-        f"{NS}/requirement/weasyprint-cli@1",
-        XHTML_PDF_TRANSFORM_ID,
-    ):
+    owners = {
+        XHTML_PACKAGE_FORMAT_ID: "format",
+        XHTML_PACKAGE_CSS: "transforms/xhtml-resources",
+        XHTML_RESOURCES_PROVIDER_ID: "providers/xhtml-resources",
+        XHTML_RESOURCES_TRANSFORM_ID: "transforms/xhtml-resources",
+        WEASY_PROVIDER_ID: "providers/weasyprint",
+        f"{NS}/requirement/weasyprint-python@1": "providers/weasyprint",
+        f"{NS}/requirement/weasyprint-runner@1": "providers/weasyprint",
+        f"{NS}/requirement/weasyprint-cli@1": "providers/weasyprint",
+        XHTML_PDF_TRANSFORM_ID: "transforms/xhtml-pdf",
+    }
+    for ref, owner in owners.items():
         record = catalog.get(ref)
         assert record.namespace == "pyxsd-catalog", ref
         assert record.provenance is not None, ref
-        assert record.provenance.manifest_id == "xhtml/publication", ref
-        assert record.provenance.manifest_path == "xhtml/manifests/publication.toml", ref
-        assert record.provenance.manifest_revision == "2026-12-29", ref
-        assert record.provenance.source_id == PUBLICATION_SOURCE
+        assert record.provenance.manifest_id == f"xhtml/{owner}", ref
+        assert record.provenance.manifest_path == f"xhtml/manifests/{owner}.toml", ref
+        assert record.provenance.source_id == f"installed:pyxsd-catalog:pyxsd-catalog:xhtml/{owner}"
         assert record.provenance.distribution == "pyxsd-catalog"
         assert record.provenance.entry_point == "pyxsd-catalog"
         assert record.provenance.base_directory is None
@@ -150,17 +162,14 @@ def test_installed_catalog_discovers_the_shared_publication_records(catalog: Cat
 def test_publication_manifest_is_version_1_with_a_logical_identity():
     raw = tomllib.loads(PUBLICATION.read_text(encoding="utf-8"))
     assert raw["catalog_version"] == 1
-    assert raw["manifest_id"] == "xhtml/publication"
+    assert raw["manifest_id"] == "xhtml/transforms/xhtml-resources"
     assert raw["namespace"] == "pyxsd-catalog"
-    assert raw["manifest_revision"] == "2026-12-29"
+    assert raw["manifest_revision"] == "1"
     assert set(raw) == {
         "catalog_version",
         "manifest_id",
         "namespace",
         "manifest_revision",
-        "formats",
-        "providers",
-        "requirements",
         "resources",
         "transforms",
     }
@@ -172,14 +181,12 @@ def test_publication_manifest_is_version_1_with_a_logical_identity():
         "formulas",
     }
     manifest = ManifestReader.read(
-        PUBLICATION.read_bytes(), source_id="package:pyxsd_catalog:xhtml/manifests/publication.toml"
+        PUBLICATION.read_bytes(),
+        source_id="package:pyxsd_catalog:xhtml/manifests/transforms/xhtml-resources.toml",
     )
-    assert manifest.manifest_id == "xhtml/publication"
+    assert manifest.manifest_id == "xhtml/transforms/xhtml-resources"
     assert manifest.required_extensions == ()
     assert {record.id.kind.plural for record in manifest.records.values()} == {
-        "formats",
-        "providers",
-        "requirements",
         "resources",
         "transforms",
     }
@@ -389,9 +396,8 @@ def test_old_flat_xhtml_files_and_layout_are_absent():
         "manifests/xhtml-publication.toml",
     ):
         assert not (PACKAGE / relative).exists(), relative
-    # Root manifests are data-only and every root declaration is valid.
     source = ROOT / "src" / "pyxsd_catalog"
-    assert root_manifests(source)
+    assert not list((source / "manifests").glob("*.toml"))
     assert not list(source.glob("**/manifests/__init__.py"))
     for path in sorted((PACKAGE / "xhtml").rglob("*.py")):
         text = path.read_text(encoding="utf-8")
@@ -500,8 +506,9 @@ def test_record_inspection_imports_no_adapter_or_renderer_and_starts_no_transpor
         HttpClientTransport.fetch = deny
         socket.getaddrinfo = deny
         catalog = Catalog.discover()
-        ids = sorted(str(r.id) for r in catalog.records.values() if r.provenance.manifest_id == "xhtml/publication")
-        print(json.dumps({"ids": ids, "sources": [s for s in catalog.sources if "xhtml" in s]}))
+        ids = sorted(str(r.id) for r in catalog.records.values() if r.provenance.manifest_id.startswith("xhtml/"))
+        prefix = "installed:pyxsd-catalog:pyxsd-catalog:xhtml/"
+        print(json.dumps({"ids": ids, "sources": [s for s in catalog.sources if s.startswith(prefix)]}))
         """
     )
     result = subprocess.run(
@@ -516,9 +523,13 @@ def test_record_inspection_imports_no_adapter_or_renderer_and_starts_no_transpor
     payload = json.loads(result.stdout.strip().splitlines()[-1])
     assert payload["sources"] == [
         "installed:pyxsd-catalog:pyxsd-catalog:xhtml/format",
-        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/publication",
+        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/providers/weasyprint",
+        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/providers/xhtml-resources",
+        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/transforms/xhtml-pdf",
+        "installed:pyxsd-catalog:pyxsd-catalog:xhtml/transforms/xhtml-resources",
     ]
     assert set(payload["ids"]) == {
+        XHTML_FORMAT_ID,
         XHTML_PACKAGE_FORMAT_ID,
         XHTML_PACKAGE_CSS,
         XHTML_RESOURCES_PROVIDER_ID,

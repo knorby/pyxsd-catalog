@@ -1,7 +1,7 @@
 catalog_version = 1
 manifest_id = "musicxml/schema"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-25"
+manifest_revision = "2027-01-01"
 
 [resources."musicxml-4.0-xsd"]
 revision = "4.0"
@@ -50,7 +50,7 @@ role = "Bundled XLink schema for the local MusicXML closure"
 [resources."musicxml-oasis-catalog"]
 revision = "1"
 description = "OASIS catalog mapping MusicXML schema URLs to the pinned 4.0 resources."
-url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/51c3133298d1e69acbd6ee38e390e087caa6c64e/components/musicxml/catalog.xml"
+path = "musicxml/assets/catalog.xml"
 sha256 = "c6638aa0fcd67e52e995618560464b0af5944ba3b3dea2e686dc074f3198ad72"
 byte_size = 1156
 media_type = "application/xml"
@@ -69,8 +69,8 @@ closure = [
   "resource/musicxml-oasis-catalog@1",
 ]
 binding = { preset = "lax-namespaced" }
-acquisition = { origins = ["https://codeload.github.com", "https://release-assets.githubusercontent.com", "https://github.com", "https://raw.githubusercontent.com"], max_response_bytes = 83886080 }
-resolver = { kind = "oasis-xml-catalog", resource = "resource/musicxml-oasis-catalog@1" }
+acquisition = { origins = ["https://codeload.github.com", "https://release-assets.githubusercontent.com", "https://github.com"], max_response_bytes = 83886080 }
+resolver = { kind = "oasis-xml-catalog", resource = "resource/musicxml-oasis-catalog@1", base_uri = "https://www.musicxml.org/xsd/catalog.xml" }
 
 [schemas."musicxml-container-4.0"]
 revision = "1"

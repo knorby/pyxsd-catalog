@@ -1,0 +1,12 @@
+catalog_version = 1
+manifest_id = "svg/providers/svg-xhtml"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[providers.svg-xhtml]
+revision = "1"
+description = "In-process composer of validated static SVG drawings into minimal XHTML packages."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "svg-xhtml"
+capabilities = ["compose.svg.xhtml"]

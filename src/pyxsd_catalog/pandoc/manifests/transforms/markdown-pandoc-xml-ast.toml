@@ -1,0 +1,15 @@
+catalog_version = 1
+manifest_id = "pandoc/transforms/markdown-pandoc-xml-ast"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[transforms.markdown-pandoc-xml-ast]
+revision = "1"
+description = "Read Markdown text into the preferred validated Pandoc XML AST."
+input = "format/markdown@1"
+output = "format/pandoc-xml-ast@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-rnc@3.8" }
+settings = { from = "markdown", to = "xml" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]

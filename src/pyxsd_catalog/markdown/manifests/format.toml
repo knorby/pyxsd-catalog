@@ -1,0 +1,11 @@
+catalog_version = 1
+manifest_id = "markdown/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formats.markdown]
+revision = "1"
+description = "Markdown text document."
+representation = "xdm-sequence"
+media_type = "text/markdown"
+extensions = ["md", "markdown"]

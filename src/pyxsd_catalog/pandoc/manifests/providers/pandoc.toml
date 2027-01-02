@@ -1,0 +1,28 @@
+catalog_version = 1
+manifest_id = "pandoc/providers/pandoc"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[providers.pandoc]
+revision = "1"
+description = "Sandboxed Pandoc CLI reader and writer provider."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "pandoc"
+capabilities = ["transform.pandoc"]
+
+[requirements.pandoc]
+revision = "1"
+description = "Pandoc 3 or later executable for JSON AST conversions."
+layer = "non-python"
+kind = "executable"
+requires = { executable = "pandoc", version = ">=3" }
+setup = { summary = "Install Pandoc 3 or later as a system executable where the executor can find it.", channels = { brew = "brew install pandoc", apt = "apt-get install pandoc", manual = "https://pandoc.org/installing.html" } }
+
+[requirements.pandoc-xml]
+revision = "1"
+description = "Pandoc 3.8 or later executable with the XML reader and writer."
+layer = "non-python"
+kind = "executable"
+requires = { executable = "pandoc", version = ">=3.8" }
+setup = { summary = "Install Pandoc 3.8 or later as a system executable with the xml reader and writer.", channels = { brew = "brew install pandoc", apt = "apt-get install pandoc", manual = "https://pandoc.org/installing.html" } }

@@ -1,0 +1,15 @@
+catalog_version = 1
+manifest_id = "pandoc/transforms/pandoc-json-ast-pandoc-xml-ast"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[transforms.pandoc-json-ast-pandoc-xml-ast]
+revision = "1"
+description = "Explicitly convert the Pandoc JSON AST into the validated XML AST format."
+input = "format/pandoc-json-ast@1"
+output = "format/pandoc-xml-ast@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+resources = { schema = "resource/pandoc-xml-rnc@3.8" }
+settings = { from = "json", to = "xml" }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc-xml@1"] }]

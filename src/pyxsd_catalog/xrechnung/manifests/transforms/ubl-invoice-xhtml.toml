@@ -1,0 +1,25 @@
+catalog_version = 1
+manifest_id = "xrechnung/transforms/ubl-invoice-xhtml"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[resources.ubl-invoice-xhtml-xsl]
+revision = "1"
+description = "Catalog-authored UBL invoice to XHTML presentation stylesheet (component revision 1)."
+path = "xrechnung/assets/invoice-xhtml.xsl"
+sha256 = "99b76515e4aebf96764681ba914696fb5f4a436ef1b5feb61b74da8167b88dd4"
+byte_size = 14569
+media_type = "application/xslt+xml"
+license = "Apache-2.0"
+role = "XHTML presentation stylesheet"
+
+[transforms.ubl-invoice-xhtml]
+revision = "1"
+description = "Present the validated UBL invoice as XHTML with the embedded XRechnung stylesheet."
+input = "format/ubl-invoice@1"
+output = "format/xhtml@1"
+provider = "catalog:pyxsd/provider/xslt@1"
+capability = "transform.xslt"
+resources = { stylesheet = "resource/ubl-invoice-xhtml-xsl@1" }
+guarantees = ["valid-invoice"]
+preserves = ["lexical-values"]

@@ -1,0 +1,10 @@
+catalog_version = 1
+manifest_id = "pandoc/formulas/pandoc-xml-ast"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formulas.pandoc-xml-ast]
+revision = "1"
+description = "Parse Markdown into the preferred schema-validated Pandoc XML AST."
+input = "format/markdown@1"
+output = "format/pandoc-xml-ast@1"

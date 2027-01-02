@@ -26,15 +26,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = ROOT / "scripts" / "test_installed_wheel.py"
-BACKEND_EXTRAS = {
-    "html5lib",
-    "markdown-it",
-    "numpy",
-    "reportlab",
-    "scipy",
-    "tinycss2",
-    "weasyprint",
-}
 FILE_SELECTIONS = ("CROSS_FILES", "LAZY_TESTS", "CLEAN_WORKER_TESTS")
 NODE_SELECTIONS = ("CROSS_NODES", "DARWIN_SANDBOX_NODES")
 SVG_WORKFLOW_DIR = "tests/integration/svg"
@@ -194,8 +185,7 @@ def test_suite_deselections_differ_only_by_the_darwin_sandbox_proofs(harness):
 
 def test_suite_installs_the_distribution_extras_and_no_vocabulary(harness):
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert set(harness["CATALOG_EXTRAS"]) == BACKEND_EXTRAS
-    assert set(harness["CATALOG_EXTRAS"]) == set(project["project"]["optional-dependencies"])
+    assert set(harness["catalog_extras"](ROOT)) == set(project["project"]["optional-dependencies"])
     assert set(harness["RENDERERS"]) == {"html5lib", "reportlab", "weasyprint", "pypdfium2"}
     assert set(harness["PARSERS"]) == {"markdown_it", "linkify_it"}
 
@@ -217,6 +207,14 @@ def test_harness_names_no_retired_identity_or_flat_layout():
         assert retired not in source, retired
 
 
+def test_suite_uses_current_project_extra_names(tmp_path, harness):
+    (tmp_path / "pyproject.toml").write_text(
+        '[project.optional-dependencies]\nwidget = ["widget-engine>=2"]\n',
+        encoding="utf-8",
+    )
+    assert harness["catalog_extras"](tmp_path) == ("widget",)
+
+
 def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
     tmp_path, harness, monkeypatch
 ):
@@ -231,6 +229,14 @@ def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
     monkeypatch.delenv("PYXSD_WHEEL_URL", raising=False)
     scope = harness["run_gates"].__globals__
     commands = []
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        '[project.optional-dependencies]\nwidget = ["widget-engine>=2"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setitem(scope, "ROOT", project)
+    monkeypatch.setitem(scope, "export_constraints", lambda work, env: work / "constraints.txt")
 
     class Installed(Exception):
         """Raised once the harness issues its install command."""
@@ -259,7 +265,7 @@ def test_suite_mode_installs_backend_extras_and_application_test_dependencies(
         "--python",
         str(python),
         f"{work / core.name}[mcp,bundles]",
-        f"{catalog}[html5lib,markdown-it,numpy,reportlab,scipy,tinycss2,weasyprint]",
+        f"{catalog}[widget]",
         "pytest",
         "pypdf",
         "pytest-cov",
@@ -712,6 +718,8 @@ def test_configure_suite_env_and_run_gates_modes(mode, example_resources, tmp_pa
         assert install_envs[0]["PYXSD_RESVG_CLI"] == os.path.abspath(real_resvg)
         assert install_envs[0]["PYXSD_REQUIRE_PANDOC"] == "1"
         (catalog_gate,) = [cmd for cmd, _ in run_records if "--junitxml=catalog-only.xml" in cmd]
+        assert "--cov=pyxsd_catalog" in catalog_gate
+        assert f"--cov={ROOT / 'scripts'}" in catalog_gate
         assert catalog_gate[-3:-1] == ["-m", "not example_resources"]
         example_gates = [
             cmd for cmd, _ in run_records if "--junitxml=family-example-resources.xml" in cmd
@@ -846,6 +854,33 @@ def test_required_pytest_gate_reports_properties_and_rejects_skips(
     assert "=== proof: elapsed 2.50s ===" in capsys.readouterr().out
 
 
+def test_known_core_regression_is_the_only_accepted_expected_failure(tmp_path):
+    helpers = runpy.run_path(str(HARNESS))
+    known = (
+        '<testcase file="tests/integration/test_competing_edges.py" '
+        'name="test_indirect_xslt_route_preserves_intermediate_values">'
+        '<skipped type="pytest.xfail" message="pyxsd 1.6.0 strips constructed XSLT '
+        'intermediate trees using placeholder source bytes"/></testcase>'
+    )
+    report = tmp_path / "proof.xml"
+    report.write_text(f"<testsuite>{known}</testsuite>")
+    assert len(helpers["_junit_identities"](report)) == 1
+    helpers["pytest_gate"](lambda *_args: None, tmp_path, "proof", ())
+    report.write_text(f"<testsuite>{known.replace('pytest.xfail', 'pytest.skip')}</testsuite>")
+    with pytest.raises(ValueError, match="skipped"):
+        helpers["_junit_identities"](report)
+    with pytest.raises(ValueError, match="requires every selected test"):
+        helpers["pytest_gate"](lambda *_args: None, tmp_path, "proof", ())
+    report.write_text(f"<testsuite>{known.replace('test_indirect', 'test_other')}</testsuite>")
+    with pytest.raises(ValueError, match="skipped"):
+        helpers["_junit_identities"](report)
+    report.write_text(
+        f"<testsuite>{known.replace('placeholder source bytes', 'other')}</testsuite>"
+    )
+    with pytest.raises(ValueError, match="skipped"):
+        helpers["_junit_identities"](report)
+
+
 def test_catalog_input_cannot_be_a_checkout(tmp_path):
     result = invoke(
         "lazy-base",
@@ -976,6 +1011,79 @@ def test_patch_gate_checks_changed_statements_and_branches(
     else:
         assert result.returncode != 0
         assert expected in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("missing_lines", "missing_branches", "expected"),
+    [
+        ([1], [], ":1: uncovered statement"),
+        ([], [[1, 2]], ":1: uncovered branch to 2"),
+        ([], [], None),
+    ],
+)
+def test_patch_gate_checks_release_metadata_script(
+    tmp_path, missing_lines, missing_branches, expected
+):
+    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True)
+    script = tmp_path / "scripts" / "release_metadata.py"
+    script.parent.mkdir()
+    script.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    base = subprocess.check_output(["git", "-C", str(tmp_path), "write-tree"], text=True).strip()
+    script.write_text("value = 2\n", encoding="utf-8")
+    report = tmp_path / "coverage.json"
+    report.write_text(
+        json.dumps(
+            {
+                "meta": {"branch_coverage": True},
+                "files": {
+                    str(script): {
+                        "executed_lines": [1] if not missing_lines else [],
+                        "missing_lines": missing_lines,
+                        "executed_branches": [],
+                        "missing_branches": missing_branches,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = invoke("patch", "--base", base, "--coverage-json", report, cwd=tmp_path)
+    if expected is None:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0
+        assert f"scripts/release_metadata.py{expected}" in result.stderr
+
+
+def test_patch_gate_rejects_coverage_from_another_release_script(tmp_path):
+    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True)
+    script = tmp_path / "scripts" / "release_metadata.py"
+    script.parent.mkdir()
+    script.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    base = subprocess.check_output(["git", "-C", str(tmp_path), "write-tree"], text=True).strip()
+    script.write_text("value = 2\n", encoding="utf-8")
+    report = tmp_path / "coverage.json"
+    report.write_text(
+        json.dumps(
+            {
+                "meta": {"branch_coverage": True},
+                "files": {
+                    str(tmp_path / "other" / "scripts" / "release_metadata.py"): {
+                        "executed_lines": [1],
+                        "missing_lines": [],
+                        "executed_branches": [],
+                        "missing_branches": [],
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = invoke("patch", "--base", base, "--coverage-json", report, cwd=tmp_path)
+    assert result.returncode != 0
+    assert "missing production coverage data" in result.stderr
 
 
 def test_catalog_groups_cover_selection_once(tmp_path):

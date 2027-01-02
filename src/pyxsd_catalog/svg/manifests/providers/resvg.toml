@@ -1,0 +1,20 @@
+catalog_version = 1
+manifest_id = "svg/providers/resvg"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[providers.resvg]
+revision = "1"
+description = "Confined resvg CLI renderer for validated static SVG drawings."
+kind = "python"
+distribution = "pyxsd-catalog"
+entry_point = "resvg"
+capabilities = ["render.svg.png"]
+
+[requirements.resvg-cli]
+revision = "1"
+description = "Compatible resvg CLI executable with host confinement."
+layer = "non-python"
+kind = "executable"
+requires = { executable = "resvg", version = ">=0.51.0,<0.52" }
+setup = { summary = "Install resvg >=0.51.0,<0.52 and ensure OS confinement (darwin sandbox-exec or linux bubblewrap) is available; resvg is never installed at runtime.", package = "resvg", channels = { manual = "https://github.com/linebender/resvg/releases" } }

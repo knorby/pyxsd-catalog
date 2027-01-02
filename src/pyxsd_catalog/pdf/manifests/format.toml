@@ -1,0 +1,11 @@
+catalog_version = 1
+manifest_id = "pdf/format"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[formats.pdf]
+revision = "1"
+description = "Portable Document Format binary document."
+representation = "binary"
+media_type = "application/pdf"
+extensions = ["pdf"]

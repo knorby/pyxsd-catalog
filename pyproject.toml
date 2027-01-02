@@ -62,8 +62,10 @@ packages = ["src/pyxsd_catalog"]
 
 [tool.hatch.build.targets.sdist]
 include = [
+    "/scripts/build_release_assets.py",
     "/scripts/generate_extension_inventory.py",
     "/scripts/generate_route_matrix.py",
+    "/scripts/release_metadata.py",
     "/src",
     "/tests",
     "/examples",
@@ -100,7 +102,7 @@ markers = [
 
 [tool.coverage.run]
 branch = true
-source = ["pyxsd_catalog"]
+source = ["pyxsd_catalog", "scripts"]
 
 [tool.ruff]
 target-version = "py311"

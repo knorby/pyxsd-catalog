@@ -14,15 +14,11 @@ catalog, schema-source, pipeline, provider, and MCP interfaces this catalog
 requires. Released PyPI pyxsd `1.5.0` predates those interfaces and is
 deliberately excluded.
 
-Candidate verification uses the explicit, digest-verified `1.6.0` core wheel.
-The candidate `uv.lock` records core's version and dependencies without a
-published wheel or sdist. Full `uv sync --locked` cannot install it, and
-publishing core does not change the checked-in lock. After core publication,
-refresh and commit the lock before tagging or publishing the catalog. Check it
+Candidate verification uses an explicit, digest-verified `1.6.0` core wheel.
+The lock records the published core wheel and source distribution. Check it
 using the release environment prepared below:
 
 ```console
-$ uv lock --refresh-package pyxsd --upgrade-package pyxsd
 $ uv sync --locked --dry-run
 $ "$SCRATCH/release-env/bin/python" -I scripts/build_release_assets.py check-lock
 ```
@@ -118,7 +114,7 @@ $ uv pip install --python "$SCRATCH/release-env/bin/python" \
 ```
 
 The standalone release asset builder (`scripts/build_release_assets.py` with
-`pyxsd_catalog.release`) works from that installed snapshot. It enumerates
+`scripts/release_metadata.py`) works from that installed snapshot. It enumerates
 every formula route discovered through core `FormulaPreflight.describe`, builds
 one deterministic selected-route bundle for each structurally eligible route
 whose closure declares content, rebuilds the wheel from the checkout, and
@@ -207,15 +203,7 @@ confinement platforms (`ubuntu-latest` bubblewrap and `macos-15` `sandbox-exec`)
 with `PYXSD_REQUIRE_PANDOC=1` and pinned `resvg` `0.51.0`. No release, upload,
 or tag is part of candidate verification.
 
-## External component publication gates
-
-The catalog-owned OASIS catalog component
-URLs under `raw.githubusercontent.com` pin the component publication commit and
-are not live until that commit is published. Tests exercise verified offline
-acquisition through the checkout component sources or fake transports; they
-never claim an unpublished location is available. The Python wheel and source
-distribution remain Apache-2.0 only. Actual HTTPS availability of those
-components is a post-review publication gate.
+## Release download verification
 
 Before claiming that `pyxsd catalog install --allow-network` works against a
 proposed GitHub release URL, a maintainer-authorized dry run must create the

@@ -1,0 +1,14 @@
+catalog_version = 1
+manifest_id = "pandoc/transforms/pandoc-json-ast-xhtml"
+namespace = "pyxsd-catalog"
+manifest_revision = "1"
+
+[transforms.pandoc-json-ast-xhtml]
+revision = "1"
+description = "Write the Pandoc JSON AST as a standalone XHTML document."
+input = "format/pandoc-json-ast@1"
+output = "format/xhtml@1"
+provider = "provider/pandoc@1"
+capability = "transform.pandoc"
+settings = { from = "json", to = "html", standalone = true }
+modes = [{ transport = "cli", requirements = ["requirement/pandoc@1"] }]

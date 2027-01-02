@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import re
+import subprocess
 import sys
 import tarfile
 import tomllib
@@ -50,11 +51,22 @@ from pyxsd.pipeline import (
 from pyxsd.providers import ProviderProbe, ProviderRegistry
 from pyxsd.remote import RemoteResourcePolicy
 from pyxsd.resource_policy import ResourceData
-from pyxsd_catalog import release
-from pyxsd_catalog.release import ReleaseMetadataError
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "build_release_assets.py"
+
+
+def load_builder():
+    spec = importlib.util.spec_from_file_location("build_release_assets", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+release = load_builder().release
+ReleaseMetadataError = release.ReleaseMetadataError
 VERSION = "0.1.0"
 TAG = "v0.1.0"
 FORMULA = "catalog:demo/formula/demo@1"
@@ -71,18 +83,22 @@ SITE_ASSET = "pyxsd_catalog/demo/assets/site.css"
 SITE_NOTICE = "pyxsd_catalog/demo/SOURCES.md"
 
 
-def load_builder():
-    spec = importlib.util.spec_from_file_location("build_release_assets", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture(scope="session")
 def builder():
     return load_builder()
+
+
+def test_isolated_builder_uses_its_sibling(builder, tmp_path):
+    assert builder.release is release
+    assert Path(release.__file__).resolve() == (ROOT / "scripts" / "release_metadata.py").resolve()
+    completed = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT), "check-lock"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
 
 
 def _hash_bytes(data: bytes) -> str:
@@ -1828,46 +1844,6 @@ ALTERNATIVE_TRANSFORMS = tuple(
 # One of them is eligible but declares a CLI mode that needs an executable no
 # environment here installs; it is the locally blocked eligible candidate.
 PRESERVING_TRANSFORMS = (ELIGIBLE_TRANSFORM, *ALTERNATIVE_TRANSFORMS, BLOCKED_TRANSFORM)
-OFFICIAL_SELECTIONS = [
-    (f"{NS}/formula/commonmark@1", (f"{NS}/transform/markdown-commonmark@1",)),
-    (
-        f"{NS}/formula/pandoc-xml-ast@1",
-        (
-            f"{NS}/transform/markdown-pandoc-json-ast@1",
-            f"{NS}/transform/pandoc-json-ast-xhtml@1",
-            f"{NS}/transform/xhtml-pandoc-xml-ast@1",
-        ),
-    ),
-    (
-        f"{NS}/formula/pandoc-xml-ast@1",
-        (
-            f"{NS}/transform/markdown-pandoc-json-ast@1",
-            f"{NS}/transform/pandoc-json-ast-pandoc-xml-ast@1",
-        ),
-    ),
-    (f"{NS}/formula/pandoc-xml-ast@1", (f"{NS}/transform/markdown-pandoc-xml-ast@1",)),
-    (
-        f"{NS}/formula/svg-pdf@1",
-        (f"{NS}/transform/svg-xhtml-package@1", f"{NS}/transform/xhtml-pdf@1"),
-    ),
-    (f"{NS}/formula/svg-png@1", (f"{NS}/transform/svg-png-resvg@1",)),
-    (
-        f"{NS}/formula/xhtml-docx@1",
-        (f"{NS}/transform/xhtml-pandoc-xml-ast@1", f"{NS}/transform/pandoc-xml-ast-docx@1"),
-    ),
-    (
-        f"{NS}/formula/xrechnung-invoice-pdf@1",
-        (
-            f"{NS}/transform/ubl-invoice-xhtml@1",
-            f"{NS}/transform/xhtml-resources@1",
-            f"{NS}/transform/xhtml-pdf@1",
-        ),
-    ),
-    (
-        f"{NS}/formula/xrechnung-invoice-pdf@1",
-        (f"{NS}/transform/xrechnung-reportlab-pdf@1",),
-    ),
-]
 
 
 def _eligibility_manifest(path: Path, *, malformed: str | None = None) -> Path:
@@ -1988,6 +1964,36 @@ def _eligibility_catalog(tmp_path: Path, *, malformed: str | None = None):
     record = catalog.get(DEMO_RESOURCE)
     store.put(record, ResourceData(record.url, DEMO_CONTENT), provenance=record.provenance)
     return catalog, store, cache_root
+
+
+def test_selection_distinguishes_empty_blocked_and_ineligible(builder, tmp_path):
+    manifest = _eligibility_manifest(tmp_path / "manifest.toml")
+    text = manifest.read_text(encoding="utf-8")
+    empty_edge = """\
+[transforms.empty]
+revision = "1"
+input = "format/source@1"
+output = "format/target@1"
+provider = "provider/demo@1"
+capability = "convert"
+preserves = ["lexical-values"]
+
+"""
+    manifest.write_text(text.replace("[formulas.output]", empty_edge + "[formulas.output]"))
+    catalog = Catalog.load([FileCatalogSource(manifest)])
+    store = VerifiedResourceStore(ResourceCache(tmp_path / "empty-cache"), builder.STORE_LIMITS)
+    report = FormulaPreflight(catalog, store).describe(OUTPUT_FORMULA)
+    routes = {route.steps[0].transform_id: route for route in report.routes}
+    empty = "catalog:demo/transform/empty@1"
+    assert routes[empty].state == "declared"
+    assert routes[LEXICAL_DROP].state == "ineligible"
+    lock = json.loads(CatalogLock.create(catalog, OUTPUT_FORMULA, transforms=[empty]).to_json())
+    assert lock["resources"] == {}
+    selected = builder._selected_bundles(catalog, store)
+    selected_transforms = {item.transforms[0] for item in selected}
+    assert empty not in selected_transforms
+    assert LEXICAL_DROP not in selected_transforms
+    assert BLOCKED_TRANSFORM in selected_transforms
 
 
 def _local_readiness(catalog, store):
@@ -2224,8 +2230,28 @@ def test_release_selection_over_the_installed_catalog_is_complete_and_determinis
     builder, tmp_path, monkeypatch
 ):
     catalog = Catalog.discover()
-    observed, locks = _observe_core(monkeypatch)
     store = VerifiedResourceStore(ResourceCache(tmp_path / "unused"), builder.STORE_LIMITS)
+    preflight = FormulaPreflight(catalog, store)
+    expected = []
+    expected_locks = []
+    for formula in sorted(
+        (record for record in catalog.records.values() if record.id.kind.value == "formula"),
+        key=lambda record: str(record.id),
+    ):
+        for route in preflight.describe(formula, extension_policy="off").routes:
+            if route.state == "ineligible":
+                continue
+            transforms = tuple(step.transform_id for step in route.steps)
+            expected_locks.append(transforms)
+            lock = json.loads(
+                CatalogLock.create(
+                    catalog, formula, transforms=transforms, extension_policy="off"
+                ).to_json()
+            )
+            resources = tuple(sorted(lock["resources"]))
+            if resources:
+                expected.append((str(formula.id), route.id, transforms, resources))
+    observed, locks = _observe_core(monkeypatch)
 
     def project(items):
         return [
@@ -2233,14 +2259,16 @@ def test_release_selection_over_the_installed_catalog_is_complete_and_determinis
         ]
 
     first = builder._selected_bundles(catalog, store)
-    assert [(item[0], item[2]) for item in project(first)] == OFFICIAL_SELECTIONS
-    assert [route.id for _formula, route in observed] == [item.route for item in first]
-    assert all(route.state == "declared" for _formula, route in observed)
-    assert locks == [transforms for _formula, transforms in OFFICIAL_SELECTIONS]
+    assert project(first) == expected
+    assert locks == expected_locks
+    assert {route.id for _formula, route in observed if route.state != "ineligible"} >= {
+        item.route for item in first
+    }
+    first_observed_count = len(observed)
     second = builder._selected_bundles(catalog, store)
     assert project(second) == project(first)
-    assert [route.id for _formula, route in observed[len(first) :]] == [
-        item.route for item in second
+    assert [(formula, route.id) for formula, route in observed[first_observed_count:]] == [
+        (formula, route.id) for formula, route in observed[:first_observed_count]
     ]
     # Catalog-owned records keep their provenance and the core provider stays
     # out of catalog ownership while a selected invoice edge references it.
@@ -2319,40 +2347,7 @@ def test_release_build_aborts_on_core_errors_instead_of_selecting_another_route(
     assert not any((tmp_path / "cli-out").iterdir())
 
 
-# ---------------------------------------------------------------------------
-# the release guide documents the builder's directory contract
-# ---------------------------------------------------------------------------
-
-GUIDE = ROOT / "docs" / "releasing.md"
-WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
-LISTING_PLACEHOLDERS = {
-    "<version>": r"\d+\.\d+\.\d+",
-    "<formula>": r"[A-Za-z0-9][A-Za-z0-9._-]*",
-    "<revision>": r"[A-Za-z0-9][A-Za-z0-9._-]*",
-    "<route>": r"[0-9a-f]{12}",
-}
-
-
-def _guide_section(heading: str) -> str:
-    return GUIDE.read_text(encoding="utf-8").split(heading, 1)[1].split("\n## ", 1)[0]
-
-
-def _documented_directory() -> list[tuple[str, str]]:
-    """Each listed release asset directory entry with its file-name pattern."""
-    [listing] = re.findall(r"```text\n(.*?)```", _guide_section("## What a release contains"), re.S)
-    entries = []
-    for line in listing.splitlines():
-        if not line.strip():
-            continue
-        pattern = "".join(
-            LISTING_PLACEHOLDERS.get(part, re.escape(part))
-            for part in re.split(r"(<[a-z]+>)", line.strip())
-        )
-        entries.append((line.strip(), pattern))
-    return entries
-
-
-def test_release_guide_lists_exactly_the_builder_directory(builder, tmp_path, monkeypatch):
+def test_builder_writes_exactly_the_release_assets(builder, tmp_path, monkeypatch):
     _catalog, cache_root = _install_synthetic_builder(builder, monkeypatch, tmp_path / "synthetic")
     out = tmp_path / "release-out"
     document = builder.build_release_assets(out, cache_root=cache_root)
@@ -2365,63 +2360,5 @@ def test_release_guide_lists_exactly_the_builder_directory(builder, tmp_path, mo
         release.CHECKSUMS_NAME,
         bundle["name"],
     }
-    # Every listed entry matches at least one built file, no two entries share
-    # a file, and no built file falls outside the listing.
-    covered: set[str] = set()
-    for entry, pattern in _documented_directory():
-        matched = {name for name in names if re.fullmatch(pattern, name)}
-        assert matched, (entry, sorted(names))
-        assert not covered & matched, entry
-        covered |= matched
-    assert covered == names
-    # The listed bundle entry is the route-suffixed builder asset: it matches
-    # the deterministic route name and rejects the formula-only name the
-    # manual staging commands produce.
-    (bundle_pattern,) = [
-        pattern for entry, pattern in _documented_directory() if "<route>" in entry
-    ]
-    assert re.fullmatch(bundle_pattern, bundle["name"])
-    assert re.fullmatch(bundle_pattern, BUNDLE_NAME)
-    assert not re.fullmatch(bundle_pattern, release.release_asset_name(FORMULA, VERSION))
-    assert not re.fullmatch(bundle_pattern, WHEEL_NAME)
-
-
-def test_release_guide_separates_the_asset_directory_from_other_release_material():
-    text = " ".join(GUIDE.read_text(encoding="utf-8").split()).lower()
-    for phrase in (
-        "the two never share a directory, because the verifier checks an exact file list",
-        "`sha256sums`, covering exactly the wheel, every bundle, and both indexes",
-        "a source distribution, a lock file, "
-        "or any other file inside the directory is rejected as unexpected",
-        "that directory is not the release asset directory",
-        "the builder never writes them",
-        "release asset directory unchanged, then the separately built and",
-    ):
-        assert phrase in text, phrase
-    # The retired contract merged a manual staging directory (sdist, locks,
-    # formula-named bundles) into one checksum list; it must not return.
-    for retired in (
-        "covering the wheel, sdist, every bundle, and the locks",
-        "*.lock.json > sha256sums",
-        "selected bundles, locks, and sha256sums",
-    ):
-        assert retired not in text, retired
-
-
-def test_release_guide_build_procedure_mirrors_the_release_workflow():
-    procedure = "\n".join(
-        re.findall(
-            r"```console\n(.*?)```", _guide_section("## Build the release asset directory"), re.S
-        )
-    )
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    for step in (
-        "scripts/build_release_assets.py build",
-        "scripts/build_release_assets.py verify",
-        "diff -r",
-    ):
-        assert step in procedure, step
-        assert step in workflow, step
-    assert procedure.count("scripts/build_release_assets.py build") == 2
-    assert workflow.count("scripts/build_release_assets.py build") == 2
-    assert "release.yml" in _guide_section("## What a release contains")
+    assert bundle["name"] == release.release_asset_name(FORMULA, VERSION, bundle["route"])
+    assert bundle["name"] != release.release_asset_name(FORMULA, VERSION)

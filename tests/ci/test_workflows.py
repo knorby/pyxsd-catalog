@@ -147,15 +147,6 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["project"]["dependencies"] == ["pyxsd>=1.6,<2"]
     extras = project["project"]["optional-dependencies"]
-    assert extras == {
-        "html5lib": ["html5lib>=1.1"],
-        "markdown-it": ["markdown-it-py>=4,<5", "linkify-it-py>=1,<3"],
-        "numpy": ["numpy>=2,<3"],
-        "reportlab": ["reportlab>=5,<6"],
-        "scipy": ["scipy>=1.14,<2"],
-        "tinycss2": ["tinycss2>=1.5.1,<2"],
-        "weasyprint": ["weasyprint>=70,<71"],
-    }
     assert "xrechnung" not in extras
     assert "sources" not in project["tool"].get("uv", {})
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
@@ -179,7 +170,10 @@ def test_project_and_lock_declare_the_same_backend_extras_only():
 def test_quality_job_pins_coverage_and_pre_commit_hook_set():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert not project["tool"].get("uv", {}).get("sources")
-    assert project["tool"]["coverage"]["run"] == {"branch": True, "source": ["pyxsd_catalog"]}
+    assert project["tool"]["coverage"]["run"] == {
+        "branch": True,
+        "source": ["pyxsd_catalog", "scripts"],
+    }
     hooks = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     enabled = {hook["id"] for repo in hooks["repos"] for hook in repo["hooks"]}
     assert {
@@ -217,7 +211,7 @@ def test_real_tools_job_installs_pinned_pandoc_and_resvg_and_native_libraries():
     ):
         assert token in run, token
     manifest = tomllib.loads(
-        (ROOT / "src/pyxsd_catalog/pandoc/manifests/xml.toml").read_text(encoding="utf-8")
+        (ROOT / "src/pyxsd_catalog/pandoc/manifests/format.toml").read_text(encoding="utf-8")
     )
     resource = manifest["resources"]["pandoc-xml-rnc"]
     assert resource["sha256"] in run

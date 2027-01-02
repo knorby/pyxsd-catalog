@@ -1,7 +1,7 @@
 catalog_version = 1
 manifest_id = "citygml/schema"
 namespace = "pyxsd-catalog"
-manifest_revision = "2026-12-25"
+manifest_revision = "2027-01-01"
 
 [resources."citygml-2.0-citygmlbase-xsd"]
 revision = "2012-03-09"
@@ -607,7 +607,7 @@ role = "Official CityGML 2.0 XSD modules, the xAL schema, and the OGC example ci
 [resources."citygml-oasis-catalog"]
 revision = "1"
 description = "OASIS catalog mapping CityGML, GML, W3C XML/XLink, and OASIS xAL schema URLs to the pinned resources."
-url = "https://raw.githubusercontent.com/knorby/pyxsd-catalog/51c3133298d1e69acbd6ee38e390e087caa6c64e/components/citygml/catalog.xml"
+path = "citygml/assets/catalog.xml"
 sha256 = "208099e84be26880b17346c607828045c93e6b0cd90127b1e9c253a9c7b7d700"
 byte_size = 12904
 media_type = "application/xml"
@@ -678,8 +678,8 @@ closure = [
   "resource/citygml-oasis-catalog@1",
 ]
 binding = { preset = "namespaced" }
-acquisition = { origins = ["https://schemas.opengis.net", "https://www.w3.org", "https://docs.oasis-open.org", "https://raw.githubusercontent.com"], max_response_bytes = 83886080 }
-resolver = { kind = "oasis-xml-catalog", resource = "resource/citygml-oasis-catalog@1" }
+acquisition = { origins = ["https://schemas.opengis.net", "https://www.w3.org", "https://docs.oasis-open.org"], max_response_bytes = 83886080 }
+resolver = { kind = "oasis-xml-catalog", resource = "resource/citygml-oasis-catalog@1", base_uri = "https://schemas.opengis.net/citygml/catalog.xml" }
 
 [formats.citygml]
 revision = "1"
